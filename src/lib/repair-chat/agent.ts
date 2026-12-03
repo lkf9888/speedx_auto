@@ -7,6 +7,7 @@ import { WorldpacError } from "@/lib/worldpac/client";
 import { detectCustomerLanguage, safetyWarning, SYSTEM_PROMPT, turnContext } from "./prompt";
 import { hideHourlyRate } from "./hourly-rate";
 import { stripInternalNotes } from "./leak-filter";
+import { scriptedReply, withOilGuideline } from "./scripted";
 import { matchScript } from "./script";
 import type { CouponState } from "./coupon";
 import { runTool, statusForTool, TOOLS, type AdjustCard, type ChatEvent, type ToolOutcome } from "./tools";
@@ -93,6 +94,10 @@ export interface ChatProfile<E extends { type: string }> {
   preface?(message: string, language: string): string | null;
   /** Last check on the reply text before it is shown (public: no hourly labor rate). */
   checkReply?(text: string, language: string): string;
+  /** A reply the server writes itself, without asking the model (public: oil change with no vehicle named). */
+  scriptedReply?(message: string, earlierCustomerMessages: string[], language: string, vehicleKey: string | null): string | null;
+  /** The reply text once the turn's cards are known (public: an oil-change price always carries the mileage guideline). */
+  completeReply?(text: string, events: E[], language: string): string;
   /** What the model is told when a lookup fails. */
   toolFailure(catalogDown: boolean): string;
   /** Cards added once the reply's tools have run (the order's minimum labor). */
@@ -215,6 +220,13 @@ export const PUBLIC_PROFILE: ChatProfile<ChatEvent> = {
   statusEvent: (name) => ({ type: "status", status: statusForTool(name) }),
   preface: (message, language) => safetyWarning(message, language),
   checkReply: (text, language) => hideHourlyRate(stripInternalNotes(text, language), language),
+  scriptedReply,
+  completeReply: (text, events, language) =>
+    withOilGuideline(
+      text,
+      events.some((e) => e.type === "estimate" && (e.estimate as { kind?: string; flatService?: string }).kind === "flat" && (e.estimate as { flatService?: string }).flatService === "oil_change"),
+      language,
+    ),
   toolFailure: (catalogDown) =>
     catalogDown
       ? "The parts catalog is temporarily unavailable. Offer to have the team confirm the price by WhatsApp or phone."
@@ -294,6 +306,10 @@ export async function runChat<E extends { type: string } = ChatEvent>(
     onEvent(event);
   };
 
+  // Some questions have one fixed answer that doesn't need the model at all.
+  const scripted = profile.scriptedReply?.(request.message, earlierCustomerMessages, language, request.vehicleKey) ?? null;
+  if (scripted) return { text: scripted, events };
+
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const response = await client.beta.messages.create({
       model: profile.model,
@@ -327,7 +343,8 @@ export async function runChat<E extends { type: string } = ChatEvent>(
           .join("\n"),
       );
       const answer = matchScript(profile.checkReply ? profile.checkReply(plain, language) : plain, language);
-      const text = warning ? `${warning}\n\n${answer}` : answer;
+      const complete = profile.completeReply ? profile.completeReply(answer, events, language) : answer;
+      const text = warning ? `${warning}\n\n${complete}` : complete;
       return { text, events };
     }
 

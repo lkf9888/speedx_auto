@@ -3,6 +3,7 @@ import { couponLine } from "@/lib/repair-chat/coupon-line";
 import { PUBLIC_PROFILE, withCoupon } from "@/lib/repair-chat/agent";
 import { hasTeamQuote, jobCategory } from "@/lib/repair-chat/http";
 import { isInternalNote, stripInternalNotes } from "@/lib/repair-chat/leak-filter";
+import { scriptedReply, withOilGuideline } from "@/lib/repair-chat/scripted";
 import { SYSTEM_PROMPT } from "@/lib/repair-chat/prompt";
 import { buildTeamQuoteCard, estimateRanges, type EstimateCard } from "@/lib/repair-chat/pricing";
 import { en } from "@/i18n/en";
@@ -184,5 +185,50 @@ describe("review fixes: filter, vehicles, jobs, discounts", () => {
     const range = estimateRanges(base);
     expect(range.totalLow).toBeGreaterThanOrEqual(0);
     expect(range.totalHigh).toBeGreaterThanOrEqual(0);
+  });
+});
+
+// Codex retest 3, 2026-12-03 (flows 4 and 9): a second wording of the leak, and the mileage line missing half the time.
+describe("oil change with no vehicle is answered by the server", () => {
+  const leak2 = 'Oil change does not have a named vehicle yet, so give the "from $80" line and ask for the vehicle.';
+
+  it("catches the second wording, in a Chinese reply and in an English one", () => {
+    expect(stripInternalNotes(`${leak2}\n\n换机油起价 $80。`, "Simplified Chinese")).toBe("换机油起价 $80。");
+    expect(stripInternalNotes(`${leak2}\n\nAn oil change starts from $80. What year, make and model is your car?`, "English")).toBe("An oil change starts from $80. What year, make and model is your car?");
+    // Any English narration inside a Chinese reply goes; a sentence spoken to or as a person stays.
+    expect(isInternalNote("Oil change has no vehicle yet so quote the starting price and ask the year make and model.", "Simplified Chinese")).toBe(true);
+    expect(isInternalNote("Please send me the repair estimate for my car after the inspection.", "Simplified Chinese")).toBe(false);
+    expect(isInternalNote("Give us a call and we can tell you more about it.", "English")).toBe(false);
+    expect(isInternalNote("Come by anytime, so give the team a line first.", "English")).toBe(false);
+  });
+
+  it("answers an oil-change price question without a vehicle with the fixed text, in all three languages", () => {
+    for (const [message, language, needle] of [
+      ["换机油多少钱", "Simplified Chinese", "起价 $80"],
+      ["換機油多少錢", "Traditional Chinese", "起價 $80"],
+      ["how much is an oil change", "English", "starts from $80"],
+    ] as const) {
+      const text = scriptedReply(message, [], language, null) ?? "";
+      expect(text).toContain(needle);
+      expect(text).toContain("5,000–6,000");
+      expect(text).toContain("8,000–10,000");
+      expect(text.split("\n\n")).toHaveLength(3);
+    }
+  });
+
+  it("leaves it to the model when a vehicle, another service or a vehicle key is known", () => {
+    expect(scriptedReply("2019 Camry 换机油多少钱", [], "Simplified Chinese", null)).toBeNull();
+    expect(scriptedReply("换机油多少钱", ["我有一辆本田"], "Simplified Chinese", null)).toBeNull();
+    expect(scriptedReply("换机油多少钱", [], "Simplified Chinese", "abc")).toBeNull();
+    expect(scriptedReply("换机油和刹车片多少钱", [], "Simplified Chinese", null)).toBeNull();
+    expect(scriptedReply("刹车响", [], "Simplified Chinese", null)).toBeNull();
+  });
+
+  it("adds the mileage guideline to an oil price that lacks it, and only then", () => {
+    expect(withOilGuideline("Oil change: $95–$120.", true, "English")).toContain("8,000–10,000 km");
+    expect(withOilGuideline("机油 $95。", true, "Simplified Chinese")).toContain("5,000–6,000 公里");
+    const already = "Regular oil every 5,000–6,000 km.";
+    expect(withOilGuideline(already, true, "English")).toBe(already);
+    expect(withOilGuideline("Brakes $200.", false, "English")).toBe("Brakes $200.");
   });
 });

@@ -15,10 +15,13 @@ const SELF_NOTE_OPENER =
 
 /** Imperatives aimed at itself ("Say oil change starts from $80 ... ask for year/make/model ... One question only."): only with wording a customer-facing sentence never has. */
 const SELF_INSTRUCTION =
-  /\b(one question only|usage guideline line|no specific vehicle (is )?named|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|ask for (the )?year\/make\/model|add the (usage )?guideline)\b/i;
+  /\b(one question only|usage guideline line|no specific vehicle (is )?named|named vehicle|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|ask for (the )?(year\/make\/model|vehicle|year|car)|add the (usage )?guideline|give the [\u201c"][^"\u201d]{0,30}[\u201d"] line|so don'?t call)\b/i;
 
 /** How the model talks about the customer or its own next move, which a sentence meant for the customer doesn't. */
 const SELF_TALK = /^\s*(say|ask|don'?t|do not|never|call|add|keep|reply|answer|mention|quote|give)\b|\b(i should|i need to|i will|i'?ll|i must|the customer|the user|customer'?s|user'?s)\b/i;
+
+/** A sentence meant for the customer (or one they asked to have written) speaks to or as a person. */
+const FIRST_OR_SECOND_PERSON = /\b(i|i'm|my|me|we|our|us|you|your|please|thanks?)\b/i;
 
 const ONLY_ENGLISH_WORDS = /^[\x20-\x7e\s]+$/;
 
@@ -34,7 +37,7 @@ export function isInternalNote(paragraph: string, language: string): boolean {
   // An English sentence of instructions, whatever the language the customer writes in.
   if (SELF_INSTRUCTION.test(text) && words(text) >= 6 && /^[^一-鿿]*$/.test(text)) return true;
   // A whole paragraph in plain English inside a Chinese reply: not for this customer either.
-  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && SELF_TALK.test(text)) return true;
+  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && (SELF_TALK.test(text) || !FIRST_OR_SECOND_PERSON.test(text))) return true;
   return false;
 }
 
