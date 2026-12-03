@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { RateLimiter } from "@/lib/repair-chat/rate-limit";
+import { SessionStore } from "@/lib/repair-chat/session";
+
+// Codex retest 2026-12-03: the model's note to itself came out in front of the real reply. Through the real route, the
+// customer's stream, the stored transcript and the copy for the workbench must all be free of it.
+const LEAK =
+  "Per the rules: no specific vehicle named, so don't call get_flat_price. Say oil change starts from $80, price depends on vehicle, ask for year/make/model, add the usage guideline line. One question only.";
+const REAL = "换机油起价 $80，具体价格要看车型。您的车是哪一年、什么品牌和型号？";
+
+describe("the repair-chat route never shows the model's notes to itself", () => {
+  it("drops the leaked block from the stream and from the stored conversation", async () => {
+    const client = { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: LEAK }, { type: "text", text: REAL }] }) } } };
+    const sessions = new SessionStore(async () => {});
+    const deps = { configured: () => true, limiter: new RateLimiter(), notify: async () => {}, sessions, catalog: () => ({ get: async () => ({}), post: async () => ({}) }) as never, client: () => client as never, houseRules: async () => [] };
+    const { handleChat } = await import("@/lib/repair-chat/http");
+    const response = await handleChat(
+      new Request("https://speedxrental.com/api/repair-chat", { method: "POST", headers: { "Content-Type": "application/json", origin: "https://speedxrental.com" }, body: JSON.stringify({ locale: "zh-CN", history: [], message: "换机油多少钱", vehicleKey: null, lead: null, sessionId: null }) }),
+      deps as never,
+    );
+    const body = await response.text();
+    const events = body.trim().split("\n").map((line) => JSON.parse(line));
+    const message = events.find((e) => e.type === "message");
+    expect(message.text).toBe(REAL);
+    expect(body).not.toContain("Per the rules");
+    expect(body).not.toContain("get_flat_price");
+    const id = events.find((e) => e.type === "session")?.id as string;
+    expect(JSON.stringify(sessions.get(id)?.transcript)).not.toContain("Per the rules");
+  });
+});
