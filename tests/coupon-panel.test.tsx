@@ -73,9 +73,9 @@ describe("redeem screen", () => {
 });
 
 describe("oil change wording", () => {
-  it("says from $80 without a vehicle and quotes the tool price plus the coupon line with one", () => {
+  it("says from $80 without a vehicle and quotes the tool price with one", () => {
     expect(SYSTEM_PROMPT).toMatch(/NOT named a specific vehicle[\s\S]*starts from \$80/);
-    expect(SYSTEM_PROMPT).toMatch(/specific vehicle[\s\S]*get_flat_price result[\s\S]*\$10 welcome coupon/);
+    expect(SYSTEM_PROMPT).toMatch(/specific vehicle[\s\S]*get_flat_price result/);
   });
 });
 

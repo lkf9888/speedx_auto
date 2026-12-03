@@ -183,10 +183,10 @@ describe("RepairChat", () => {
     expect(beacon).toHaveBeenCalledWith("/api/repair-lead/finish", expect.any(Blob));
   });
 
-  it("takes an email as the contact too, and tells the customer the coupon is on its way", async () => {
+  it("takes an email as the contact too, and says the code was emailed when an email went out", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/repair-lead") {
-        return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [estimate] }, coupon: { amount: 10, applied: true } });
+        return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [estimate] }, coupon: { amount: 10, applied: true, via: "email" } });
       }
       return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
     });
@@ -195,11 +195,26 @@ describe("RepairChat", () => {
     await ask("front pads for a 2019 camry");
     await giveContact(en, "sam@example.com");
     expect(await screen.findByText("About $291.")).toBeInTheDocument();
-    expect(await screen.findByText(en.repairChat.gate.couponSent)).toBeInTheDocument();
+    expect(await screen.findByText(`${en.repairChat.gate.couponEmailed}${en.repairChat.gate.couponApplied}`)).toBeInTheDocument();
     const unlock = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead");
     expect(bodyOf(unlock).lead).toEqual({ name: "", phone: "", email: "sam@example.com" });
     // The code itself is never in the chat.
     expect(screen.queryByText(/SX-[A-Z0-9]{6}/)).not.toBeInTheDocument();
+  });
+
+  it("tells staff will send the code when only a phone was left and no text can go out", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/repair-lead") {
+        return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [estimate] }, coupon: { amount: 10, applied: true, via: "none" } });
+      }
+      return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+    await ask("front pads for a 2019 camry");
+    await giveContact(en, "604-555-0182");
+    expect(await screen.findByText(`${en.repairChat.gate.couponFromStaff}${en.repairChat.gate.couponApplied}`)).toBeInTheDocument();
+    expect(screen.queryByText(/text or email|texted|emailed/i)).not.toBeInTheDocument();
   });
 
   it("keeps a question that comes with the contact, and asks it right after", async () => {

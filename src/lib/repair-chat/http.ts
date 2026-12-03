@@ -234,6 +234,14 @@ function couponFor(session: ChatSession, now = new Date()): CouponState | undefi
   return coupon && usable(coupon, now) ? couponState(couponConfig(), session.couponUsed === true, now) : undefined;
 }
 
+/** Case, spacing and punctuation don't matter, but a model's "+" does (Prius and Prius+ are different cars). */
+const jobKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, " ").trim();
+
+/** A team-quote card for the same job and vehicle is already in the conversation. */
+export function hasTeamQuote(existing: readonly EstimateCard[], card: EstimateCard): boolean {
+  return existing.some((e) => e.kind === "team_quote" && jobKey(e.service) === jobKey(card.service) && jobKey(e.vehicle) === jobKey(card.vehicle));
+}
+
 type Teaser = { service: "tire_repair" | "oil_change"; low: number; high: number };
 
 /** One price the page can say while the full quote waits for contact details: a tire patch or an oil change. */
@@ -425,7 +433,7 @@ export async function handleLead(
     ok: true,
     sessionId: session.id,
     pending,
-    coupon: session.coupon && usable(session.coupon, new Date()) ? { amount: session.coupon.amount, applied: session.couponUsed === true } : null,
+    coupon: session.coupon && usable(session.coupon, new Date()) ? { amount: session.coupon.amount, applied: session.couponUsed === true, via: session.coupon.sentVia ?? null } : null,
   });
 }
 
@@ -536,6 +544,8 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
       const teamCards: EstimateCard[] = [];
       let contactOfferedNow = false;
       const shown: EstimateCard[] = [];
+      /** Team-quote cards the model asked for again for a job that already has one: not shown twice, but the visitor is still invited to leave contact details. */
+      let repeatedTeamQuotes = 0;
       let vehicle: { key: string; label: string } | undefined;
       let appointmentHeld = false;
       // The welcome coupon as the cards of this turn see it: it comes off one card, once per visit.
@@ -572,6 +582,12 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
           return;
         }
         if (event.type === "estimate") {
+          // The same job for the same car already has its team-quote card in this conversation (the model asked again after a
+          // later question): one card per job, so nothing is shown, recorded or sent to the shop a second time.
+          if (event.estimate.kind === "team_quote" && hasTeamQuote(session.estimates, event.estimate)) {
+            repeatedTeamQuotes += 1;
+            return;
+          }
           sessions.recordEstimate(session.id, event.estimate);
           shown.push(event.estimate);
           // A job with no online price has nothing to hold back behind the contact form: its card goes out with the reply
@@ -629,7 +645,7 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
           for (const card of teamCards) controller.enqueue(encoder.encode(`${JSON.stringify({ type: "estimate", estimate: forCustomer(card) })}\n`));
           // Offered only when this reply really didn't price anything. A new team-quote card always asks again for contact details
           // (the visitor may have reset the chat), without a second offer for follow-up messages.
-          const onlyTeamQuotes = shown.length > 0 && shown.every((card) => card.kind === "team_quote");
+          const onlyTeamQuotes = (shown.length > 0 || repeatedTeamQuotes > 0) && shown.every((card) => card.kind === "team_quote");
           if ((askForContact && shown.length === 0) || (onlyTeamQuotes && !session.lead)) {
             sessions.markContactOffered(session.id);
             contactOfferedNow = true;

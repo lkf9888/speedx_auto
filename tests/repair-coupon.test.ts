@@ -229,10 +229,25 @@ describe("the chat flow", () => {
     const response = await handleLead(post("/api/repair-lead", { locale: "en", sessionId: session.id, lead: { name: "", phone: "", email: "amy@example.com" } }), d);
     expect(response.status).toBe(200);
     const data = await response.json();
-    expect(data.coupon).toEqual({ amount: 10, applied: false });
+    expect(data.coupon).toEqual({ amount: 10, applied: false, via: "email" });
     expect(JSON.stringify(data)).not.toMatch(/SX-[A-Z0-9]{6}/);
     expect(notes.join(" ")).toMatch(/SX-[A-Z0-9]{6}/);
     expect(notes.join(" ")).toContain("已用邮件发给客人");
+  });
+
+  it("tells the browser how the code went out, so the chat never claims a channel that was not used", async () => {
+    const lead = (contact: Record<string, string>) => ({ locale: "en", lead: { name: "", phone: "", ...contact } });
+    const run = async (contact: Record<string, string>, delivery?: RouteDeps["couponDelivery"]) => {
+      const { d, sessions } = deps();
+      const response = await handleLead(post("/api/repair-lead", { ...lead(contact), sessionId: sessions.create(null, "en").id }), delivery ? ({ ...d, couponDelivery: delivery } as RouteDeps) : d);
+      return (await response.json()).coupon;
+    };
+    expect(await run({ email: "amy@example.com" })).toMatchObject({ via: "email" });
+    expect(await run({ phone: "604-555-0182" })).toMatchObject({ via: "sms" });
+    // Twilio not set up and only a phone left: nothing could be sent, the chat says staff will send it.
+    expect(await run({ phone: "604-555-0182" }, { sms: null, mailer: null })).toMatchObject({ via: "none" });
+    // No channel at all, even with an email: still "none", never a claim of an email.
+    expect(await run({ email: "amy@example.com" }, { sms: null, mailer: null })).toMatchObject({ via: "none" });
   });
 
   it("gives a returning contact the coupon it already has, with no second message", async () => {

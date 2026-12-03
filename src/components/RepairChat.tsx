@@ -11,6 +11,7 @@ import { extractContact, hasQuestion, type ExtractedContact } from "@/lib/repair
 import { RepairBooking } from "./RepairBooking";
 import { QuoteSheet } from "./QuoteSheet";
 import { TrackedContactLink } from "./TrackedContactLink";
+import { couponLine } from "@/lib/repair-chat/coupon-line";
 
 type ChatCopy = Dictionary["repairChat"];
 type StatusKey = keyof ChatCopy["status"];
@@ -345,7 +346,7 @@ export function RepairChat({
   /** The phone number or email the visitor typed: tell the server, show the reply that was held, and mention the coupon. */
   async function acceptContact(next: Lead, options: { callback: boolean }): Promise<{ ok: boolean; released: boolean; shown: string }> {
     let held: { text: string; estimates: EstimateCard[] } | null = null;
-    let coupon: { amount: number; applied: boolean } | null = null;
+    let coupon: { amount: number; applied: boolean; via?: "sms" | "email" | "none" | null } | null = null;
     try {
       const response = await fetch("/api/repair-lead", {
         method: "POST",
@@ -363,7 +364,7 @@ export function RepairChat({
       const data = (await response.json()) as {
         sessionId?: string;
         pending?: { text: string; estimates: EstimateCard[] } | null;
-        coupon?: { amount: number; applied: boolean } | null;
+        coupon?: { amount: number; applied: boolean; via?: "sms" | "email" | "none" | null } | null;
       };
       if (typeof data.sessionId === "string") setSessionId(data.sessionId);
       held = data.pending ?? null;
@@ -381,7 +382,7 @@ export function RepairChat({
     // A reply held for contact details: show it now.
     if (held) await showReply(held.text, held.estimates);
     if (options.callback) appendReply(copy.callback.thanks, [], true);
-    if (coupon) appendReply(coupon.applied ? copy.gate.couponSent : copy.gate.couponSentLater, [], true);
+    if (coupon) appendReply(couponLine(copy.gate, coupon), [], true);
     return { ok: true, released: Boolean(held), shown: held?.text ?? "" };
   }
 

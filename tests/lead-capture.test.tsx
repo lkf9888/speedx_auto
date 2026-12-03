@@ -367,6 +367,18 @@ describe("a job that needs the team's quote", () => {
     const second = await chat(again, "and a dent on the bumper", first.sessionId);
     expect(second.events.some((e) => e.type === "contact_offer")).toBe(true);
   });
+
+  // Kevin, 2026-12-03: the bumper card showed twice (paint, then a door): one team-quote card per job and car.
+  it("asked for the same job again, the card is not shown or recorded twice, and contact is still invited", async () => {
+    const requests: string[] = [];
+    const sessions = new SessionStore(async () => {});
+    const first = await chat({ ...make(requests), sessions }, "paint scratches on my 2019 Subaru Outback", null);
+    expect(first.events.filter((e) => e.type === "estimate")).toHaveLength(1);
+    const second = await chat({ ...make(requests), sessions }, "and also the door", first.sessionId);
+    expect(second.events.filter((e) => e.type === "estimate")).toHaveLength(0);
+    expect(second.events.some((e) => e.type === "contact_offer")).toBe(true);
+    expect(sessions.get(first.sessionId)?.estimates.filter((e) => e.kind === "team_quote")).toHaveLength(1);
+  });
 });
 
 describe("the page for a job that needs the team's quote", () => {
