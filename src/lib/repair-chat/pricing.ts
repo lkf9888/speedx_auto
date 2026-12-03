@@ -89,11 +89,15 @@ export function estimateRanges(card: EstimateCard): EstimateRanges {
   if (card.kind === "flat" || card.kind === "tires" || card.kind === "team_quote") {
     return { partsLow, partsHigh, totalLow: Math.round(card.totalLow), totalHigh: Math.round(card.totalHigh) };
   }
+  // A discount (the $10 coupon, an owner's offer) comes off after the allowance, so it moves both ends of the range by its own
+  // amount: taking it off first would shrink it by 10% at the low end and grow it by 10% at the high end ($9 and $11 for a $10 coupon).
+  const off = card.discount;
+  const undiscounted = off ? { low: card.totalLow + off.low, high: card.totalHigh + off.high } : { low: card.totalLow, high: card.totalHigh };
   return {
     partsLow,
     partsHigh,
-    totalLow: Math.round(card.totalLow * (1 - ESTIMATE_SWING)),
-    totalHigh: Math.round(card.totalHigh * (1 + ESTIMATE_SWING)),
+    totalLow: Math.round(undiscounted.low * (1 - ESTIMATE_SWING)) - (off ? Math.round(off.low) : 0),
+    totalHigh: Math.round(undiscounted.high * (1 + ESTIMATE_SWING)) - (off ? Math.round(off.high) : 0),
   };
 }
 

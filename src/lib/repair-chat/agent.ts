@@ -6,6 +6,7 @@ import { applyDiscounts, applyPriceOverrides, closedDays, discountLabel, houseNo
 import { WorldpacError } from "@/lib/worldpac/client";
 import { detectCustomerLanguage, safetyWarning, SYSTEM_PROMPT, turnContext } from "./prompt";
 import { hideHourlyRate } from "./hourly-rate";
+import { stripInternalNotes } from "./leak-filter";
 import { matchScript } from "./script";
 import type { CouponState } from "./coupon";
 import { runTool, statusForTool, TOOLS, type AdjustCard, type ChatEvent, type ToolOutcome } from "./tools";
@@ -213,7 +214,7 @@ export const PUBLIC_PROFILE: ChatProfile<ChatEvent> = {
   runTool: (api, name, input, newEstimateId, cardLocale, knownVehicleKey) => publicTool(api, name, input, newEstimateId, cardLocale, knownVehicleKey),
   statusEvent: (name) => ({ type: "status", status: statusForTool(name) }),
   preface: (message, language) => safetyWarning(message, language),
-  checkReply: (text, language) => hideHourlyRate(text, language),
+  checkReply: (text, language) => hideHourlyRate(stripInternalNotes(text, language), language),
   toolFailure: (catalogDown) =>
     catalogDown
       ? "The parts catalog is temporarily unavailable. Offer to have the team confirm the price by WhatsApp or phone."

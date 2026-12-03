@@ -117,7 +117,7 @@ describe("applyDiscounts", () => {
     const card = applyDiscounts(laborCard(1), [rule({ amount: 20 })], label);
     const summary = summarizeEstimateForModel(card);
     expect(summary).toContain('Discount shown on the card: "Test offer", $20 off');
-    expect(summary).toContain("$90–$110");
+    expect(summary).toContain("$88–$112"); // the 10% allowance first, then the $20 off both ends
   });
 });
 

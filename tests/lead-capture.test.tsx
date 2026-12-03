@@ -269,21 +269,19 @@ describe("the server counts answers without a price", () => {
     return { events, sessionId: events.find((e) => e.type === "session")?.id ?? sessionId };
   };
 
-  it("invites contact after three customer messages (on the fourth), once, and not before", async () => {
+  it("hands over to the team on the third customer message (Kevin, 2026-12-03), once, and not before", async () => {
     const requests: string[] = [];
     const deps = make(requests);
     const one = await chat(deps, "cv boot 2010 civic", null);
     const two = await chat(deps, "right side", one.sessionId);
+    expect(one.events.some((e) => e.type === "contact_offer")).toBe(false);
     expect(two.events.some((e) => e.type === "contact_offer")).toBe(false);
     expect(requests.join()).not.toContain("Do NOT ask another question");
     const three = await chat(deps, "not sure", two.sessionId);
-    expect(three.events.some((e) => e.type === "contact_offer")).toBe(false);
-    expect(requests.at(-1)).not.toContain("Do NOT ask another question");
-    const threeAndAHalf = await chat(deps, "no idea", three.sessionId);
-    expect(threeAndAHalf.events.some((e) => e.type === "contact_offer")).toBe(true);
+    expect(three.events.some((e) => e.type === "contact_offer")).toBe(true);
     expect(requests.at(-1)).toContain("Do NOT ask another question");
     // The customer keeps going: the assistant helps as usual, no second invitation.
-    const four = await chat(deps, "what about the engine", threeAndAHalf.sessionId);
+    const four = await chat(deps, "what about the engine", three.sessionId);
     expect(four.events.some((e) => e.type === "contact_offer")).toBe(false);
     expect(requests.at(-1)).not.toContain("Do NOT ask another question");
   });

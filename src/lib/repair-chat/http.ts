@@ -41,7 +41,7 @@ const MAX_TURN_TEXT = 4000;
 const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?speedxrental\.com$/, /^http:\/\/localhost(:\d+)?$/];
 
 /** Customer messages the assistant may take, still without a clear request or a price, before it stops asking and invites a phone or email (Kevin, 2026-12-02: after 3 messages). */
-export const ASK_CONTACT_AFTER = 3;
+export const ASK_CONTACT_AFTER = 2;
 
 export type StreamEvent =
   | ChatEvent
@@ -237,9 +237,44 @@ function couponFor(session: ChatSession, now = new Date()): CouponState | undefi
 /** Case, spacing and punctuation don't matter, but a model's "+" does (Prius and Prius+ are different cars). */
 const jobKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, " ").trim();
 
-/** A team-quote card for the same job and vehicle is already in the conversation. */
+/** The parts of the car a body job is about; the model's wording around them ("repair and repaint", "after collision damage") varies. */
+const BODY_PARTS: Array<[string, RegExp]> = [
+  ["door", /\bdoors?\b/],
+  ["bumper", /\b(bumpers?|fascia)\b/],
+  ["fender", /\bfenders?\b/],
+  ["hood", /\b(hood|bonnet)\b/],
+  ["trunk", /\b(trunk|tailgate|liftgate|boot lid)\b/],
+  ["quarter", /\bquarter panels?\b/],
+  ["roof", /\broof\b/],
+  ["mirror", /\b(side )?mirrors?\b/],
+  ["light", /\b(head|tail)\s?(lights?|lamps?)|headlights?|taillights?\b/],
+  ["rocker", /\b(rocker|sill)\b/],
+];
+
+/** What a team-quote job is, as a key: the body parts it names (sorted), else any paint/body work, else its own words. */
+export function jobCategory(service: string): string {
+  const text = jobKey(service);
+  const parts = BODY_PARTS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
+  if (parts.length) return parts.sort().join("+");
+  if (/\b(paint|repaint|respray|scratch\w*|scuff\w*|dent\w*|body|collision|panel)\b/.test(text)) return "body";
+  return text;
+}
+
+/** The same car: equal text, or one description holds all the words of the other ("2019 Camry" inside "2019 Toyota Camry"); an unknown car matches any. */
+function sameVehicle(a: string, b: string): boolean {
+  const x = jobKey(a);
+  const y = jobKey(b);
+  if (x === y) return true;
+  if (!x || !y || x === "" || /^—?$/.test(x) || /^—?$/.test(y)) return true;
+  const tx = new Set(x.split(" "));
+  const ty = new Set(y.split(" "));
+  const [small, big] = tx.size <= ty.size ? [tx, ty] : [ty, tx];
+  return [...small].every((word) => big.has(word));
+}
+
+/** A team-quote card for the same kind of job on the same vehicle is already in the conversation. */
 export function hasTeamQuote(existing: readonly EstimateCard[], card: EstimateCard): boolean {
-  return existing.some((e) => e.kind === "team_quote" && jobKey(e.service) === jobKey(card.service) && jobKey(e.vehicle) === jobKey(card.vehicle));
+  return existing.some((e) => e.kind === "team_quote" && jobCategory(e.service) === jobCategory(card.service) && sameVehicle(e.vehicle, card.vehicle));
 }
 
 type Teaser = { service: "tire_repair" | "oil_change"; low: number; high: number };
