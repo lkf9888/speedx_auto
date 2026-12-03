@@ -23,6 +23,7 @@ import { AlldataDocuments } from "./AlldataDocuments";
 import { ConnectionButton, ConnectionStatus, useConnectionSummary } from "./ConnectionStatus";
 import { HouseRulesPanel } from "./HouseRulesPanel";
 import { StaffPanel } from "./StaffPanel";
+import { CouponPanel } from "./CouponPanel";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { SharePanel } from "./SharePanel";
 import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
@@ -172,6 +173,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const [showStatus, setShowStatus] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showStaff, setShowStaff] = useState(false);
+  const [showCoupons, setShowCoupons] = useState(false);
   const [followFilter, setFollowFilter] = useState<FollowFilter>("all");
   const [showFollowSummary, setShowFollowSummary] = useState(false);
   const [showMore, setShowMore] = useState(false);
@@ -995,6 +997,16 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               <span className="sm:hidden">调教</span>
               <span className="hidden sm:inline">调教对外助手</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setShowCoupons((v) => !v)}
+              aria-expanded={showCoupons}
+              aria-label="核销优惠券"
+              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
+            >
+              <span className="sm:hidden">优惠券</span>
+              <span className="hidden sm:inline">核销优惠券</span>
+            </button>
             {isOwner && (
               <button
                 type="button"
@@ -1032,6 +1044,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   {[
                     { label: "记忆", run: () => setShowMemory(true) },
                     { label: "调教对外助手", run: () => setShowRules(true) },
+                    { label: "核销优惠券", run: () => setShowCoupons(true) },
                     ...(isOwner ? [{ label: "员工账号", run: () => setShowStaff(true) }] : []),
                     { label: "ALLDATA 单据", run: () => setShowDocuments(true) },
                   ].map((item) => (
@@ -1411,6 +1424,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       {showFollowSummary && (
         <Modal label="跟进汇总" onClose={() => setShowFollowSummary(false)}>
           <FollowSummaryPanel list={summaries} now={nowMs} onClose={() => setShowFollowSummary(false)} />
+        </Modal>
+      )}
+      {showCoupons && (
+        <Modal label="核销优惠券" onClose={() => setShowCoupons(false)}>
+          <CouponPanel onClose={() => setShowCoupons(false)} />
         </Modal>
       )}
       {showStaff && isOwner && (
