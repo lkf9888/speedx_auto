@@ -112,7 +112,7 @@ export class WebsiteInbox {
     };
     // What the customer was shown besides the reply, for the staff reading the log (Kevin, 2026-11-17).
     const notes: Turn[] = entry.contactOffered
-      ? [{ id: newTurnId(), role: "assistant", text: "已向客人弹出留联系方式的表单（这单暂时没有价格，要店里报价）", author: ASSISTANT, at: at + 2, quotes: [], source: "website", event: true, localOnly: true }]
+      ? [{ id: newTurnId(), role: "assistant", text: "已在聊天里请客人留联系方式（这单暂时没有价格，要店里报价）", author: ASSISTANT, at: at + 2, quotes: [], source: "website", event: true, localOnly: true }]
       : [];
     await this.store
       .change(
@@ -128,6 +128,31 @@ export class WebsiteInbox {
         true,
       )
       .catch(log);
+  }
+
+  /** The estimate cards as the customer finally saw them (a discount or the welcome coupon came off after they were logged). Never throws. */
+  async reprice(thread: string, cards: Array<{ id: string }>): Promise<void> {
+    await this.store
+      .change(websiteConversationId(thread), WEBSITE_CUSTOMER, (c) => {
+        for (const turn of c.turns) {
+          if (!turn.estimates) continue;
+          turn.estimates = turn.estimates.map((old) => (cards.find((card) => card.id === old.id) ?? old) as typeof old);
+        }
+      })
+      .catch((error) => {
+        if (!(error instanceof ConversationError && error.kind === "not_found")) log(error);
+      });
+  }
+
+  /** A line staff read in the conversation (the customer's coupon, say); never shown to the customer. Never throws. */
+  async note(thread: string, text: string): Promise<void> {
+    await this.store
+      .change(websiteConversationId(thread), WEBSITE_CUSTOMER, (c) => {
+        c.turns.push({ id: newTurnId(), role: "assistant", text, author: ASSISTANT, at: this.now(), quotes: [], source: "website", event: true, localOnly: true });
+      }, true)
+      .catch((error) => {
+        if (!(error instanceof ConversationError && error.kind === "not_found")) log(error);
+      });
   }
 
   /**

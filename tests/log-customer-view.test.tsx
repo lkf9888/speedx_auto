@@ -115,15 +115,15 @@ describe("the shared page", () => {
 describe("what the log records", () => {
   const base = { thread: "t".repeat(32), contact: { name: "", phone: "", locale: "zh-CN" }, question: "paint scratches", photos: [], reply: "The team will confirm the price.", estimates: [], held: false };
 
-  it("notes the contact form that opened under a reply, and keeps it out of the assistant's history and the list preview", async () => {
+  it("notes the request for contact details made in the chat, and keeps it out of the assistant's history and the list preview", async () => {
     const store = new ConversationStore(memoryKv());
     const inbox = new WebsiteInbox(store);
     await inbox.exchange({ ...base, contactOffered: true });
     const c = (await store.get(websiteConversationId(base.thread)))!;
     const event = c.turns.find((t) => t.event)!;
-    expect(event.text).toContain("弹出留联系方式的表单");
+    expect(event.text).toContain("请客人留联系方式");
     expect(event.localOnly).toBe(true);
-    expect(historyFromTurns(c.turns).map((t) => t.text).join("|")).not.toContain("弹出留联系方式");
+    expect(historyFromTurns(c.turns).map((t) => t.text).join("|")).not.toContain("请客人留联系方式");
     expect(summarize(c).last).toBe("The team will confirm the price.");
   });
 

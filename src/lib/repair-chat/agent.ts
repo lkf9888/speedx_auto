@@ -7,6 +7,7 @@ import { WorldpacError } from "@/lib/worldpac/client";
 import { detectCustomerLanguage, safetyWarning, SYSTEM_PROMPT, turnContext } from "./prompt";
 import { hideHourlyRate } from "./hourly-rate";
 import { matchScript } from "./script";
+import type { CouponState } from "./coupon";
 import { runTool, statusForTool, TOOLS, type AdjustCard, type ChatEvent, type ToolOutcome } from "./tools";
 
 /**
@@ -127,19 +128,39 @@ const SCRIPT_FOR_LOCALE: Record<string, string> = { en: "English", "zh-CN": "Sim
  */
 export function rediscountHeld(
   cards: EstimateCard[],
-  house: { rules: readonly HouseRule[]; customerPhone: string | null; now?: Date },
+  house: { rules: readonly HouseRule[]; customerPhone: string | null; now?: Date; coupon?: CouponState },
 ): { cards: EstimateCard[]; changed: boolean } {
   const running = rulesFor(house.rules, shopNow(house.now ?? new Date()).date, house.customerPhone);
   let changed = false;
   const next = cards.map((card) => {
     const locale = card.lang ?? "en";
-    const priced = applyDiscounts(withoutDiscount(card), running, (rule) =>
-      matchScript(discountLabel(rule, locale), SCRIPT_FOR_LOCALE[locale] ?? "English"),
-    );
+    const label = (rule: HouseRule) => matchScript(discountLabel(rule, locale), SCRIPT_FOR_LOCALE[locale] ?? "English");
+    const priced = withCoupon(withoutDiscount(card), running, label, house.coupon);
     if (JSON.stringify(priced.discount ?? null) !== JSON.stringify(card.discount ?? null)) changed = true;
     return priced;
   });
   return { cards: next, changed };
+}
+
+/**
+ * The owner's best discount on the card, or the welcome coupon when that is
+ * bigger and no card of the conversation has it yet (it comes off once, the
+ * discounts don't stack). Marks the coupon taken.
+ */
+export function withCoupon(
+  card: EstimateCard,
+  running: readonly HouseRule[],
+  label: (rule: HouseRule) => string,
+  coupon?: CouponState,
+): EstimateCard {
+  const base = applyDiscounts(card, running, label);
+  if (!coupon || coupon.taken || (card.kind ?? "labor") === "team_quote" || card.totalLow < coupon.config.minTotal) return base;
+  const better = applyDiscounts(card, [...running, coupon.rule], label);
+  if (better.discount && better.discount.label !== base.discount?.label) {
+    coupon.taken = true;
+    return better;
+  }
+  return base;
 }
 
 /**
@@ -148,15 +169,16 @@ export function rediscountHeld(
  * instructions and discounts onto the cards before the model sees them.
  */
 export function publicProfile(
-  house: { rules: readonly HouseRule[]; customerPhone: string | null; now?: Date } | null,
+  house: { rules: readonly HouseRule[]; customerPhone: string | null; now?: Date; coupon?: CouponState; couponOffered?: boolean } | null,
 ): ChatProfile<ChatEvent> {
   if (!house) return PUBLIC_PROFILE;
   const today = shopNow(house.now ?? new Date()).date;
   const running = rulesFor(house.rules, today, house.customerPhone);
   // Closed days are told ahead of time, not only on the day.
   const upcomingClosed = house.rules.filter((r) => r.kind === "closed" && (r.endDate || r.startDate) >= today);
-  if (running.length === 0 && upcomingClosed.length === 0) return PUBLIC_PROFILE;
-  const notes = houseNotesPrompt(running, upcomingClosed);
+  const couponOff = house.couponOffered === false;
+  if (running.length === 0 && upcomingClosed.length === 0 && !house.coupon && !couponOff) return PUBLIC_PROFILE;
+  const notes = [houseNotesPrompt(running, upcomingClosed), couponOff ? "The $10 welcome coupon is not running right now: never mention a coupon or a discount for leaving contact details." : ""].filter(Boolean).join("\n");
   const prices = priceOverrides(running);
   const closed = closedDays(house.rules, today);
   return {
@@ -171,8 +193,11 @@ export function publicProfile(
         cardLocale,
         knownVehicleKey,
         (card: EstimateCard) =>
-          applyDiscounts(applyPriceOverrides(card, prices), running, (rule) =>
-            matchScript(discountLabel(rule, cardLocale), SCRIPT_FOR_LOCALE[cardLocale] ?? "English"),
+          withCoupon(
+            applyPriceOverrides(card, prices),
+            running,
+            (rule) => matchScript(discountLabel(rule, cardLocale), SCRIPT_FOR_LOCALE[cardLocale] ?? "English"),
+            house.coupon,
           ),
         closed,
       ),

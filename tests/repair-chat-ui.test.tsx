@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RepairChat } from "@/components/RepairChat";
+import { RepairChat, contactAsk, splitReply } from "@/components/RepairChat";
 import { en } from "@/i18n/en";
 import { zhCN } from "@/i18n/zh-CN";
 import { zhTW } from "@/i18n/zh-TW";
@@ -38,7 +38,7 @@ function ndjson(events: unknown[], status = 200) {
   });
 }
 
-const lead = { name: "Kevin", phone: "604-555-0182" };
+const lead = { name: "", phone: "604-555-0182" };
 const SESSION = "c".repeat(32);
 
 const BOOKING_DAYS = [
@@ -68,7 +68,7 @@ function api(...chatResponses: Array<Response | { held: { text: string; estimate
     if (!next) throw new Error("no chat response queued");
     if (next instanceof Response) return next;
     pending = next.held;
-    return ndjson([{ type: "session", id: SESSION }, { type: "status", status: "estimate" }, { type: "lead_required" }, { type: "done" }]);
+    return ndjson([{ type: "session", id: SESSION }, { type: "status", status: "estimate" }, { type: "lead_required", coupon: true }, { type: "done" }]);
   });
 }
 
@@ -78,10 +78,9 @@ async function ask(text: string, dict = en) {
   await userEvent.type(screen.getByLabelText(dict.repairChat.placeholder), `${text}{Enter}`);
 }
 
-async function giveContact(dict = en, phone = lead.phone) {
-  await userEvent.type(await screen.findByLabelText(dict.repairChat.gate.name), lead.name);
-  await userEvent.type(screen.getByLabelText(dict.repairChat.gate.phone), phone);
-  await userEvent.click(screen.getByRole("button", { name: dict.repairChat.gate.submit }));
+/** The visitor types a phone number (or email) into the chat; there is no form. */
+async function giveContact(dict = en, contact: string = lead.phone) {
+  await userEvent.type(await screen.findByLabelText(dict.repairChat.placeholder), `${contact}{Enter}`);
 }
 
 const bodyOf = (call: unknown) => JSON.parse(((call as [string, RequestInit])[1].body as string));
@@ -113,7 +112,7 @@ describe("RepairChat", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     expect(screen.getByText(en.repairChat.greeting)).toBeInTheDocument();
-    expect(screen.queryByLabelText(en.repairChat.gate.name)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("contact-help")).not.toBeInTheDocument();
 
     await ask("brake noise");
     expect(await screen.findByText("Which car is it?")).toBeInTheDocument();
@@ -127,7 +126,7 @@ describe("RepairChat", () => {
     });
   });
 
-  it("asks for name and phone when the estimate is ready, then shows it", async () => {
+  it("asks for a phone number or email in the chat when the estimate is ready, then shows it", async () => {
     const fetchMock = api(
       held("Front pads are about $291 before tax.", estimate),
       ndjson([{ type: "message", text: "Rear pads too?" }, { type: "done" }]),
@@ -136,17 +135,16 @@ describe("RepairChat", () => {
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     await userEvent.click(screen.getByRole("button", { name: en.repairChat.starters[0] }));
 
-    const gate = await screen.findByTestId("lead-gate");
-    expect(gate).toHaveTextContent(en.repairChat.gate.title);
+    // No form: the assistant asks in a bubble, the input stays open, WhatsApp is the way out.
+    expect(await screen.findByText(en.repairChat.gate.chatAsk)).toBeInTheDocument();
+    expect(screen.getByTestId("contact-help")).toHaveTextContent(en.repairChat.gate.whatsappButton);
+    expect(screen.queryByTestId("lead-gate")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Name$/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("estimate-card")).not.toBeInTheDocument();
     expect(screen.queryByText(/Front pads are about/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(en.repairChat.placeholder)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(en.repairChat.placeholder)).toBeInTheDocument();
 
-    await giveContact(en, "917-0710");
-    expect(screen.getByRole("alert")).toHaveTextContent(en.repairChat.gate.invalidPhone);
-    await userEvent.clear(screen.getByLabelText(en.repairChat.gate.phone));
-    await userEvent.type(screen.getByLabelText(en.repairChat.gate.phone), lead.phone);
-    await userEvent.click(screen.getByRole("button", { name: en.repairChat.gate.submit }));
+    await giveContact(en);
 
     expect(await screen.findByText("Front pads are about $291 before tax.")).toBeInTheDocument();
     const card = screen.getByTestId("estimate-card");
@@ -157,13 +155,18 @@ describe("RepairChat", () => {
     expect(card).toHaveTextContent(en.repairChat.demo.remarkRange);
     expect(screen.getByTestId("screenshot-tip")).toHaveTextContent("E-ABC123");
     const whatsapp = screen.getByRole("link", { name: en.repairChat.estimate.book });
-    expect(decodeURIComponent(whatsapp.getAttribute("href")!)).toContain("this is Kevin");
-    expect(screen.queryByTestId("lead-gate")).not.toBeInTheDocument();
+    expect(decodeURIComponent(whatsapp.getAttribute("href")!)).toContain(en.repairChat.whatsappIntroNoName);
+    expect(screen.queryByTestId("contact-help")).not.toBeInTheDocument();
 
+    // The contact goes to /api/repair-lead, never to the model.
     const unlock = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead");
-    expect(bodyOf(unlock)).toEqual({ locale: "en", lead, sessionId: SESSION });
+    expect(bodyOf(unlock)).toMatchObject({ locale: "en", lead, sessionId: SESSION });
+    for (const call of fetchMock.mock.calls.filter(([url]) => url === "/api/repair-chat")) {
+      const body = bodyOf(call);
+      expect(JSON.stringify({ message: body.message, history: body.history })).not.toContain("555-0182");
+    }
 
-    // Later messages carry the contact details and the released reply.
+    // Later messages carry the contact details and the released reply, without the contact message.
     await ask("ok");
     await screen.findByText("Rear pads too?");
     const later = bodyOf(fetchMock.mock.calls.filter(([url]) => url === "/api/repair-chat")[1]);
@@ -178,6 +181,73 @@ describe("RepairChat", () => {
     Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true });
     window.dispatchEvent(new Event("pagehide"));
     expect(beacon).toHaveBeenCalledWith("/api/repair-lead/finish", expect.any(Blob));
+  });
+
+  it("takes an email as the contact too, and tells the customer the coupon is on its way", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/repair-lead") {
+        return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [estimate] }, coupon: { amount: 10, applied: true } });
+      }
+      return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+    await ask("front pads for a 2019 camry");
+    await giveContact(en, "sam@example.com");
+    expect(await screen.findByText("About $291.")).toBeInTheDocument();
+    expect(await screen.findByText(en.repairChat.gate.couponSent)).toBeInTheDocument();
+    const unlock = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead");
+    expect(bodyOf(unlock).lead).toEqual({ name: "", phone: "", email: "sam@example.com" });
+    // The code itself is never in the chat.
+    expect(screen.queryByText(/SX-[A-Z0-9]{6}/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a question that comes with the contact, and asks it right after", async () => {
+    const fetchMock = api(
+      ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]),
+      ndjson([{ type: "message", text: "Front or rear?" }, { type: "done" }]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+    await ask("camry brake pads");
+    await screen.findByText(en.repairChat.gate.chatAsk);
+    await giveContact(en, "604-555-0182 how long does the job take?");
+    await screen.findByText("Front or rear?");
+    const chat = fetchMock.mock.calls.filter(([url]) => url === "/api/repair-chat");
+    expect(bodyOf(chat[1]).message).toBe("how long does the job take?");
+    expect(JSON.stringify(bodyOf(chat[1]).history)).not.toContain("555-0182");
+    expect(bodyOf(chat[1]).lead).toEqual(lead);
+  });
+
+  it("tells the model what the customer is looking at when a question comes with the contact", async () => {
+    const fetchMock = api(
+      held("Two oil options: $95 or $120.", estimate),
+      ndjson([{ type: "message", text: "The first one." }, { type: "done" }]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+    await ask("oil change for my camry");
+    await screen.findByText(en.repairChat.gate.chatAsk);
+    await giveContact(en, "604-555-0182 which option is cheaper please");
+    await screen.findByText("The first one.");
+    const chat = fetchMock.mock.calls.filter(([url]) => url === "/api/repair-chat");
+    expect(bodyOf(chat[1]).history).toEqual([
+      { role: "user", text: "oil change for my camry" },
+      { role: "assistant", text: "Two oil options: $95 or $120." },
+    ]);
+  });
+
+  it("asks again, shorter, if the customer carries on chatting without giving contact details", async () => {
+    const fetchMock = api(
+      ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]),
+      ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+    await ask("camry brake pads");
+    await screen.findByText(en.repairChat.gate.chatAsk);
+    await ask("how much roughly");
+    expect(await screen.findByText(en.repairChat.gate.chatAskAgain)).toBeInTheDocument();
   });
 
   it("asks the last question again if the server lost the held reply", async () => {
@@ -364,12 +434,9 @@ describe("RepairChat", () => {
     );
     render(<RepairChat locale="zh-CN" dict={zhCN} pagePath="/zh-CN/auto-repair" />);
     await ask("明天下午3点过来", zhCN);
-    const gate = await screen.findByTestId("lead-gate");
-    expect(gate).toHaveTextContent(zhCN.repairChat.gate.appointmentTitle);
-    expect(gate).not.toHaveTextContent(zhCN.repairChat.gate.title);
-    await userEvent.type(screen.getByLabelText(zhCN.repairChat.gate.name), lead.name);
-    await userEvent.type(screen.getByLabelText(zhCN.repairChat.gate.phone), lead.phone);
-    await userEvent.click(screen.getByRole("button", { name: zhCN.repairChat.gate.appointmentSubmit }));
+    expect(await screen.findByText(zhCN.repairChat.gate.chatAskAppointment)).toBeInTheDocument();
+    expect(screen.queryByText(zhCN.repairChat.gate.chatAsk)).not.toBeInTheDocument();
+    await giveContact(zhCN);
     expect(await screen.findByText("已把周三 15:00 的预约请求发给店里。")).toBeInTheDocument();
     expect(released).toBe(true);
     expect(screen.queryByTestId("booking-card")).not.toBeInTheDocument();
@@ -459,5 +526,25 @@ describe("RepairChat photos", () => {
     // Photos are prepared one by one: wait for the notice and both previews, not the first render.
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(zhCN.repairChat.photo.max));
     await waitFor(() => expect(screen.getAllByRole("button", { name: new RegExp(zhCN.repairChat.photo.remove) })).toHaveLength(2));
+  });
+});
+
+describe("short messages and the ask for contact", () => {
+  it("splits a reply at blank lines, three messages at most", () => {
+    expect(splitReply("One.")).toEqual(["One."]);
+    expect(splitReply("One.\n\nTwo.")).toEqual(["One.", "Two."]);
+    expect(splitReply("One.\n\nTwo.\n\nThree.\n\nFour.")).toEqual(["One.", "Two.", "Three.\n\nFour."]);
+    expect(splitReply("A line\nwith a soft break")).toEqual(["A line\nwith a soft break"]);
+  });
+
+  it("words the ask: appointment, teaser with a price, plain; with or without the coupon", () => {
+    const c = en.repairChat;
+    expect(contactAsk(c, "appointment", undefined, true)).toBe(c.gate.chatAskAppointment);
+    expect(contactAsk(c, "estimate", undefined, true)).toBe(c.gate.chatAsk);
+    expect(contactAsk(c, "estimate", undefined, false)).toBe(c.gate.chatAskPlain);
+    const tire = contactAsk(c, "estimate", { service: "tire_repair", low: 20, high: 30 }, true);
+    expect(tire).toContain("$20–$30");
+    expect(tire).toContain("$10 coupon");
+    expect(contactAsk(c, "estimate", { service: "oil_change", low: 95, high: 95 }, false)).toContain("$95");
   });
 });

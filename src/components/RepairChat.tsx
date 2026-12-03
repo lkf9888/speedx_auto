@@ -7,6 +7,7 @@ import { prepareAttachment, type PreparedAttachment } from "@/lib/workbench/prep
 import { company, telLink, whatsappLink } from "@/lib/company";
 import type { Locale } from "@/lib/site-routes";
 import { emitRepairGateShown, emitRepairLead } from "@/lib/analytics";
+import { extractContact, hasQuestion, type ExtractedContact } from "@/lib/repair-chat/contact-text";
 import { RepairBooking } from "./RepairBooking";
 import { QuoteSheet } from "./QuoteSheet";
 import { TrackedContactLink } from "./TrackedContactLink";
@@ -26,6 +27,8 @@ interface Turn {
   at?: number;
   /** Thumbnails of photos the customer sent with this message (this visit only). */
   photos?: string[];
+  /** The message is the customer's phone number or email: shown, but never sent to the server's AI call. */
+  contact?: boolean;
 }
 
 const MAX_PHOTOS = 2;
@@ -75,10 +78,6 @@ const shownRange = (card: EstimateCard) => {
   return totalLow === totalHigh ? `$${totalLow}` : `$${totalLow} – $${totalHigh}`;
 };
 const fill = (template: string, name: string) => template.replaceAll("{name}", name);
-
-function phoneDigits(phone: string): number {
-  return phone.replace(/\D/g, "").length;
-}
 
 function whatsappHref(copy: ChatCopy, card: EstimateCard, name: string): string {
   const lines = [
@@ -163,146 +162,57 @@ function EstimateView({
   );
 }
 
-function LeadGate({
-  copy,
-  onStart,
-  reason = "estimate",
-  whatsappText,
-  locale,
-  pagePath,
-}: {
-  copy: ChatCopy;
-  onStart: (lead: Lead) => Promise<boolean>;
-  /** Pre-filled WhatsApp message for the "rather not leave a number" way out; none hides it. */
-  whatsappText?: string;
-  locale?: Locale;
-  pagePath?: string;
-  /** Why we're asking: to show a ready estimate, to pass an appointment request on, or to call the customer back. */
-  reason?: "estimate" | "appointment" | "callback";
-}) {
-  const appointment = reason === "appointment";
-  const callback = reason === "callback";
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [wechat, setWechat] = useState("");
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    // The name is optional (Kevin, 2026-11-16): a phone number is enough.
-    const cleanName = name.trim();
-    const cleanWechat = wechat.trim();
-    const cleanEmail = email.trim();
-    const digits = phoneDigits(phone);
-    // The callback form takes a phone number or an email; the other forms need the phone.
-    const phoneOk = digits >= 10 && digits <= 15 && /^\+?[\d\s().-]+$/.test(phone.trim());
-    if (callback && !phone.trim() && !cleanEmail) return setError(copy.gate.invalidContact);
-    if (!(callback && !phone.trim() && cleanEmail) && !phoneOk) return setError(copy.gate.invalidPhone);
-    if (cleanWechat && !/^[A-Za-z0-9_+.-]{1,40}$/.test(cleanWechat)) return setError(copy.gate.invalidWechat);
-    if (cleanEmail && !/^[^\s@<>]{1,64}@[^\s@<>]+\.[^\s@<>]{2,}$/.test(cleanEmail)) return setError(copy.gate.invalidEmail);
-    setError(null);
-    setSubmitting(true);
-    const started = await onStart({
-      name: cleanName,
-      phone: phone.trim(),
-      ...(cleanWechat ? { wechat: cleanWechat } : {}),
-      ...(cleanEmail ? { email: cleanEmail } : {}),
-    });
-    setSubmitting(false);
-    if (!started) setError(copy.gate.failed);
-  }
-
+/** Under the assistant's request for a phone number or email: the way out to WhatsApp, and the consent line. The details themselves are typed into the chat. */
+function ContactHelp({ copy, whatsappText, locale, pagePath }: { copy: ChatCopy; whatsappText: string; locale: Locale; pagePath: string }) {
   return (
-    <form onSubmit={submit} noValidate className="space-y-4" aria-labelledby="repair-gate-title">
-      <div>
-        <h3 id="repair-gate-title" className="text-lg font-semibold text-ink-900">
-          {callback ? copy.gate.callbackTitle : appointment ? copy.gate.appointmentTitle : copy.gate.title}
-        </h3>
-        <p className="mt-1 text-sm leading-6 text-ink-600">{callback ? copy.gate.callbackIntro : appointment ? copy.gate.appointmentIntro : copy.gate.intro}</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-medium text-ink-700">
-          {copy.gate.name}
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            autoComplete="name"
-            maxLength={60}
-            className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-brand-400 focus:outline-none"
-          />
-        </label>
-        <label className="block text-sm font-medium text-ink-700">
-          {copy.gate.phone}
-          <input
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            maxLength={25}
-            className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-brand-400 focus:outline-none"
-          />
-        </label>
-        <label className="block text-sm font-medium text-ink-700">
-          {copy.gate.wechat}
-          <input
-            value={wechat}
-            onChange={(event) => setWechat(event.target.value)}
-            autoComplete="off"
-            maxLength={40}
-            className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-brand-400 focus:outline-none"
-          />
-        </label>
-        <label className="block text-sm font-medium text-ink-700">
-          {copy.gate.email}
-          <input
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            maxLength={120}
-            className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-brand-400 focus:outline-none"
-          />
-        </label>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-amber-800">
-          {error}
-        </p>
-      )}
-      {whatsappText && locale && (
-        <p data-testid="gate-whatsapp" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-600">
-          <span>{copy.gate.whatsappPrompt}</span>
-          <TrackedContactLink
-            href={`${whatsappLink}?text=${encodeURIComponent(whatsappText)}`}
-            method="whatsapp"
-            intent="auto_repair"
-            locale={locale}
-            placement="chat_gate"
-            pagePath={pagePath ?? ""}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-[#008069] underline underline-offset-2 hover:text-[#00a884]"
-          >
-            {copy.gate.whatsappButton}
-          </TrackedContactLink>
-        </p>
-      )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs leading-5 text-ink-400 sm:max-w-md">{copy.gate.consent}</p>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="shrink-0 rounded-full bg-ink-900 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-40"
+    <div data-testid="contact-help" className="rounded-xl bg-white/90 px-3 py-2 text-xs leading-5 text-[#3b4a54] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+      <p data-testid="gate-whatsapp" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <span>{copy.gate.whatsappPrompt}</span>
+        <TrackedContactLink
+          href={`${whatsappLink}?text=${encodeURIComponent(whatsappText)}`}
+          method="whatsapp"
+          intent="auto_repair"
+          locale={locale}
+          placement="chat_gate"
+          pagePath={pagePath}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-[#008069] underline underline-offset-2 hover:text-[#00a884]"
         >
-          {callback ? copy.gate.callbackSubmit : appointment ? copy.gate.appointmentSubmit : copy.gate.submit}
-        </button>
-      </div>
-    </form>
+          {copy.gate.whatsappButton}
+        </TrackedContactLink>
+      </p>
+      <p className="mt-1 text-ink-400">{copy.gate.consent}</p>
+    </div>
   );
+}
+
+/** A reply as the short messages it is sent in: split at blank lines, three at most (the rest joins the last). */
+export function splitReply(text: string): string[] {
+  const parts = text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length <= 1) return [text];
+  return parts.length > 3 ? [parts[0], parts[1], parts.slice(2).join("\n\n")] : parts;
+}
+
+/** The pause before the next short message: about how long a person takes to type it, never more than a second and a bit. */
+const pauseBefore = (part: string) => Math.min(1200, 450 + part.length * 12);
+
+const money = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
+
+/** What the assistant says while the quote waits for a phone number or email: Kevin's wording, with the one price it can already tell. */
+export function contactAsk(
+  copy: ChatCopy,
+  reason: "estimate" | "appointment",
+  teaser: { service: "tire_repair" | "oil_change"; low: number; high: number } | undefined,
+  coupon: boolean,
+): string {
+  if (reason === "appointment") return copy.gate.chatAskAppointment;
+  if (teaser) {
+    const range = teaser.low === teaser.high ? money(teaser.low) : `${money(teaser.low)}–${money(teaser.high)}`;
+    const line = (teaser.service === "tire_repair" ? copy.gate.teaserTire : copy.gate.teaserOil).replace("{range}", range);
+    return (coupon ? copy.gate.chatAskTeaser : copy.gate.chatAskTeaserPlain).replace("{teaser}", line);
+  }
+  return coupon ? copy.gate.chatAsk : copy.gate.chatAskPlain;
 }
 
 export function RepairChat({
@@ -402,9 +312,40 @@ export function RepairChat({
     });
   }
 
-  /** Contact details from the "call me back" form: the shop is emailed to call; nothing is held. */
-  async function requestCallback(next: Lead): Promise<boolean> {
+  /** A long reply goes out as several short messages, the way a person chats (Kevin, 2026-12-02): split at blank lines, at most three, a short pause between them. */
+  async function showReply(text: string, estimates: EstimateCard[], localOnly = false) {
+    const parts = splitReply(text);
+    for (let i = 0; i < parts.length; i += 1) {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, pauseBefore(parts[i])));
+      appendReply(parts[i], i === parts.length - 1 ? estimates : [], localOnly);
+    }
+  }
+
+  /** The WhatsApp message offered beside the request for contact details: the car and what the customer asked, so the shop can pick it up there. */
+  function gateWhatsapp(): string {
+    const asked = [...turns].reverse().find((t) => t.role === "user" && !t.contact && t.text.trim())?.text.trim();
+    // By code point, so a cut never splits an emoji (encodeURIComponent throws on half of one).
+    return [copy.gate.whatsappIntro, vehicle?.label, asked ? Array.from(asked).slice(0, 300).join("") : ""].filter(Boolean).join("\n");
+  }
+
+  // Once per time the request for contact details appears, so the shown count lines up with the leads and WhatsApp clicks.
+  useEffect(() => {
+    if (awaitingLead === "estimate" || awaitingLead === "appointment") emitRepairGateShown(locale, awaitingLead);
+  }, [awaitingLead, locale]);
+
+  /** How many times the assistant asked for contact details this visit: the first ask is the full one, later ones are shorter. */
+  const asks = useRef(0);
+
+  /** Ask for a phone number or an email in the chat (no form: the visitor just types it). */
+  function askForContact(text: string) {
+    asks.current += 1;
+    appendReply(asks.current > 1 ? copy.gate.chatAskAgain : text, [], true);
+  }
+
+  /** The phone number or email the visitor typed: tell the server, show the reply that was held, and mention the coupon. */
+  async function acceptContact(next: Lead, options: { callback: boolean }): Promise<{ ok: boolean; released: boolean; shown: string }> {
     let held: { text: string; estimates: EstimateCard[] } | null = null;
+    let coupon: { amount: number; applied: boolean } | null = null;
     try {
       const response = await fetch("/api/repair-lead", {
         method: "POST",
@@ -413,16 +354,22 @@ export function RepairChat({
           locale,
           lead: next,
           sessionId,
-          reason: "callback",
-          history: turns.filter((t) => t.text.trim() && !t.localOnly).map((t) => ({ role: t.role, text: t.text })),
+          ...(options.callback ? { reason: "callback" } : {}),
+          // For a session the server lost (a restart): the conversation so far goes into the shop's email. Never the contact message itself.
+          history: turns.filter((t) => t.text.trim() && !t.localOnly && !t.contact).map((t) => ({ role: t.role, text: t.text })),
         }),
       });
-      if (!response.ok) return false;
-      const data = (await response.json()) as { sessionId?: string; pending?: { text: string; estimates: EstimateCard[] } | null };
+      if (!response.ok) return { ok: false, released: false, shown: "" };
+      const data = (await response.json()) as {
+        sessionId?: string;
+        pending?: { text: string; estimates: EstimateCard[] } | null;
+        coupon?: { amount: number; applied: boolean } | null;
+      };
       if (typeof data.sessionId === "string") setSessionId(data.sessionId);
       held = data.pending ?? null;
+      coupon = data.coupon ?? null;
     } catch {
-      return false;
+      return { ok: false, released: false, shown: "" };
     }
     setLead(next);
     setCallbackOpen(false);
@@ -431,57 +378,41 @@ export function RepairChat({
       leadReported.current = true;
       emitRepairLead("estimate_lead", locale);
     }
-    // A reply held for contact details while the callback form was open: show it now.
-    if (held) appendReply(held.text, held.estimates);
-    appendReply(copy.callback.thanks, [], true);
-    return true;
+    // A reply held for contact details: show it now.
+    if (held) await showReply(held.text, held.estimates);
+    if (options.callback) appendReply(copy.callback.thanks, [], true);
+    if (coupon) appendReply(coupon.applied ? copy.gate.couponSent : copy.gate.couponSentLater, [], true);
+    return { ok: true, released: Boolean(held), shown: held?.text ?? "" };
   }
 
-  /** The WhatsApp message offered on the "estimate ready" form: the car and what the customer asked, so the shop can pick it up there. */
-  function gateWhatsapp(): string {
-    const asked = [...turns].reverse().find((t) => t.role === "user" && t.text.trim())?.text.trim();
-    // By code point, so a cut never splits an emoji (encodeURIComponent throws on half of one).
-    return [copy.gate.whatsappIntro, vehicle?.label, asked ? Array.from(asked).slice(0, 300).join("") : ""].filter(Boolean).join("\n");
-  }
-
-  // Once per time the form appears, so the shown count lines up with the leads and WhatsApp clicks.
-  useEffect(() => {
-    if (awaitingLead === "estimate" || awaitingLead === "appointment") emitRepairGateShown(locale, awaitingLead);
-  }, [awaitingLead, locale]);
-
-  /** Name and phone given on the "estimate ready" form: release the held reply. */
-  async function unlock(next: Lead): Promise<boolean> {
-    let held: { text: string; estimates: EstimateCard[] } | null = null;
-    try {
-      const response = await fetch("/api/repair-lead", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale, lead: next, sessionId }),
-      });
-      if (!response.ok) return false;
-      const data = (await response.json()) as {
-        sessionId?: string;
-        pending?: { text: string; estimates: EstimateCard[] } | null;
-      };
-      if (typeof data.sessionId === "string") setSessionId(data.sessionId);
-      held = data.pending ?? null;
-    } catch {
-      return false;
+  /**
+   * A message that is a phone number or an email (maybe with a question around it): it becomes the visitor's contact.
+   * The message is shown but never sent on to the AI; a question that came with it is asked right after.
+   */
+  async function typedContact(message: string, found: ExtractedContact) {
+    setTurns((prev) => [...prev, { role: "user", text: message, estimates: [], at: Date.now(), contact: true }]);
+    setInput("");
+    setPending(true);
+    setStatus("thinking");
+    const next: Lead = { name: "", phone: found.phone ?? "", ...(found.email ? { email: found.email } : {}) };
+    const question = hasQuestion(found.rest) ? found.rest : "";
+    const waiting = awaitingLead !== false;
+    // A number given with nothing else, when no reply was waiting for it, is a request to be called back.
+    const result = await acceptContact(next, { callback: !waiting && !question });
+    setPending(false);
+    setStatus(null);
+    if (!result.ok) {
+      appendReply(copy.gate.failed, [], true);
+      return;
     }
-    setLead(next);
-    setAwaitingLead(false);
-    if (!leadReported.current) {
-      leadReported.current = true;
-      emitRepairLead("estimate_lead", locale);
-    }
-    if (held) {
-      appendReply(held.text, held.estimates);
-    } else {
+    if (question) {
+      // The reply that was just released isn't in this render's turns yet: hand it over so the model knows what the customer is looking at.
+      await send(question, { contact: next, after: result.shown ? [{ role: "assistant", text: result.shown }] : [] });
+    } else if (waiting && !result.released) {
       // The server lost the held reply (e.g. it restarted): ask again, now with the contact details.
-      const lastQuestion = [...turns].reverse().find((t) => t.role === "user");
-      if (lastQuestion) void send(lastQuestion.text, { repeat: true, contact: next });
+      const lastQuestion = [...turns].reverse().find((t) => t.role === "user" && !t.contact);
+      if (lastQuestion) await send(lastQuestion.text, { repeat: true, contact: next });
     }
-    return true;
   }
 
   async function addPhotos(picked: FileList | File[]) {
@@ -499,13 +430,19 @@ export function RepairChat({
     if (added.length) setPhotos((current) => [...current, ...added].slice(0, MAX_PHOTOS));
   }
 
-  async function send(text: string, options: { repeat?: boolean; contact?: Lead } = {}) {
+  async function send(text: string, options: { repeat?: boolean; contact?: Lead; after?: Array<{ role: "assistant"; text: string }> } = {}) {
     const message = text.trim();
     const attached = options.repeat ? lastPhotos.current : photos;
     if ((!message && attached.length === 0) || pending) return;
+    // A phone number or email typed into the chat is the visitor's contact (no form any more): keep it out of the AI call.
+    const found = !lead && !options.repeat && !options.contact && attached.length === 0 ? extractContact(message) : null;
+    if (found) {
+      await typedContact(message, found);
+      return;
+    }
     // Sending the question just answered again (e.g. the reply was missed):
     // show that reply instead of paying for the same answer twice.
-    const lastAsked = [...turns].reverse().find((t) => t.role === "user");
+    const lastAsked = [...turns].reverse().find((t) => t.role === "user" && !t.contact);
     const lastTurn = turns[turns.length - 1];
     if (
       !options.repeat &&
@@ -523,10 +460,11 @@ export function RepairChat({
     const contact = options.contact ?? lead;
     const earlier = options.repeat ? turns.slice(0, turns.map((t) => t.role).lastIndexOf("user")) : turns;
     const history = earlier
-      .filter((t) => (t.text.trim() || t.photos?.length) && !t.localOnly)
+      .filter((t) => (t.text.trim() || t.photos?.length) && !t.localOnly && !t.contact)
       .slice(-MAX_TURNS)
       // Earlier photos aren't sent again; the model is told there were some.
       .map((t) => ({ role: t.role, text: t.photos?.length ? `${t.text} [${copy.photo.sent} ×${t.photos.length}]`.trim() : t.text }));
+    history.push(...(options.after ?? []));
     while (history.length > 0 && history[0].role !== "user") history.shift();
 
     if (!options.repeat) {
@@ -547,6 +485,8 @@ export function RepairChat({
     let needsLead = false;
     let offerContact = false;
     let gateReason: "estimate" | "appointment" = "estimate";
+    let gateTeaser: { service: "tire_repair" | "oil_change"; low: number; high: number } | undefined;
+    let couponRunning = false;
 
     try {
       const response = await fetch("/api/repair-chat", {
@@ -583,7 +523,7 @@ export function RepairChat({
               | { type: "estimate"; estimate: EstimateCard }
               | { type: "message"; text: string }
               | { type: "session"; id: string }
-              | { type: "lead_required"; reason?: "estimate" | "appointment" }
+              | { type: "lead_required"; reason?: "estimate" | "appointment"; teaser?: { service: "tire_repair" | "oil_change"; low: number; high: number }; coupon?: boolean }
               | { type: "contact_offer" }
               | { type: "capped" }
               | { type: "error"; code: "busy" | "unavailable" | "invalid" }
@@ -596,6 +536,8 @@ export function RepairChat({
             else if (event.type === "lead_required") {
               needsLead = true;
               gateReason = event.reason ?? "estimate";
+              gateTeaser = event.teaser;
+              couponRunning = event.coupon === true;
             }
             else if (event.type === "contact_offer") offerContact = true;
             else if (event.type === "capped") setCapped(true);
@@ -611,9 +553,12 @@ export function RepairChat({
     if (!failure && !needsLead && !reply && estimates.length === 0) failure = "empty";
     setVehicle(nextVehicle);
     if (failure) appendReply(copy.errors[failure], estimates, true);
-    else if (needsLead) setAwaitingLead(gateReason);
-    else {
-      appendReply(reply, estimates);
+    else if (needsLead) {
+      // The reply and its estimates stay on the server; the assistant asks for a phone number or email right in the chat.
+      setAwaitingLead(gateReason);
+      askForContact(contactAsk(copy, gateReason, gateTeaser, couponRunning));
+    } else {
+      await showReply(reply, estimates);
       // The assistant just invited a phone or email: open the form under its reply.
       if (offerContact && estimates.every((card) => card.kind === "team_quote") && !lead) setCallbackOpen(true);
     }
@@ -758,22 +703,18 @@ export function RepairChat({
                 <p className={`w-full text-right text-xs text-[#667781] ${hero ? "hidden" : ""}`}>📷 {copy.photo.tip}</p>
               </div>
             )}
-            {awaitingLead && (
-              <div data-testid="lead-gate" className="rounded-xl bg-white p-4 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
-                <LeadGate copy={copy} onStart={unlock} reason={awaitingLead || "estimate"} whatsappText={gateWhatsapp()} locale={locale} pagePath={pagePath} />
-              </div>
-            )}
-            {!lead && !awaitingLead && !capped && callbackOpen && (
-              <div data-testid="callback-form" className="rounded-xl bg-white p-4 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
-                <LeadGate copy={copy} onStart={requestCallback} reason="callback" />
-              </div>
+            {!lead && !capped && !pending && (awaitingLead || callbackOpen) && (
+              <ContactHelp copy={copy} whatsappText={gateWhatsapp()} locale={locale} pagePath={pagePath} />
             )}
             {!lead && !awaitingLead && !capped && !callbackOpen && !pending && turns.length > 1 && turns[turns.length - 1].role === "assistant" && turns[turns.length - 1].estimates.length === 0 && (
               <div data-testid="callback-offer" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 text-sm text-[#3b4a54] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
                 <span>{copy.callback.offer}</span>
                 <button
                   type="button"
-                  onClick={() => setCallbackOpen(true)}
+                  onClick={() => {
+                    setCallbackOpen(true);
+                    askForContact(copy.gate.chatAskCallback);
+                  }}
                   className="shrink-0 rounded-full bg-[#008069] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#006e5a]"
                 >
                   📞 {copy.callback.button}
@@ -793,7 +734,7 @@ export function RepairChat({
             <div ref={endRef} />
           </div>
 
-          {!capped && !awaitingLead && (
+          {!capped && (
             <form onSubmit={onSubmit} className="bg-[#f0f2f5] px-2.5 py-2">
               {(photos.length > 0 || photoNotice) && (
                 <div className="mb-2 flex flex-wrap items-center gap-2">

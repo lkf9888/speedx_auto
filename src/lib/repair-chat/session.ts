@@ -8,6 +8,7 @@
  * their follow-up is handed off.
  */
 import { randomBytes } from "node:crypto";
+import type { Coupon } from "./coupon";
 import type { Lead } from "./lead";
 import type { EstimateCard } from "./pricing";
 
@@ -52,6 +53,12 @@ export interface ChatSession {
   contactOffered?: boolean;
   /** The shop was already emailed to call this visitor back. */
   callbackRequested?: boolean;
+  /** The welcome coupon of this visitor's contact (made, or found, once the contact is known). */
+  coupon?: Coupon;
+  /** The coupon was looked up (or made) for this session already. */
+  couponChecked?: boolean;
+  /** The coupon already came off an estimate card of this visit. */
+  couponUsed?: boolean;
   pending?: PendingReply;
 }
 

@@ -34,6 +34,17 @@ function setup() {
 }
 
 describe("website inbox", () => {
+  it("keeps a staff note even when the first message was the customer's contact, and updates cards to the price the customer saw", async () => {
+    const { store, inbox } = setup();
+    await inbox.note(thread, "客人的 $10 优惠券：SX-ABC234");
+    const noted = (await store.get(websiteConversationId(thread)))!;
+    expect(noted.turns.map((t) => t.text)).toEqual(["客人的 $10 优惠券：SX-ABC234"]);
+    await inbox.exchange({ thread, contact: { name: "", phone: "", locale: "en" }, question: "tires", photos: [], reply: "ok", estimates: [card], held: true });
+    await inbox.reprice(thread, [{ ...card, totalLow: 1110, totalHigh: 1110 } as EstimateCard]);
+    const c = (await store.get(websiteConversationId(thread)))!;
+    expect(c.turns.find((t) => t.estimates)?.estimates?.[0]).toMatchObject({ id: card.id, totalLow: 1110 });
+  });
+
   it("saves each question and reply as one website conversation, held until contact is given", async () => {
     const { store, inbox } = setup();
     inbox.asking(thread);

@@ -13,16 +13,15 @@ import { zhCN } from "@/i18n/zh-CN";
 // The repair search campaigns optimize for these two conversions: each is reported once, and only after the server accepted it.
 
 const SESSION = "c".repeat(32);
-const lead = { name: "Kevin", phone: "604-555-0182" };
+const lead = { name: "", phone: "604-555-0182" };
 
 function ndjson(events: unknown[]) {
   return new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", { headers: { "Content-Type": "application/x-ndjson" } });
 }
 
+/** The phone number is typed into the chat as a message (there is no form). */
 async function giveContact() {
-  await userEvent.type(await screen.findByLabelText(en.repairChat.gate.name), lead.name);
-  await userEvent.type(screen.getByLabelText(en.repairChat.gate.phone), lead.phone);
-  await userEvent.click(screen.getByRole("button", { name: en.repairChat.gate.submit }));
+  await userEvent.type(await screen.findByLabelText(en.repairChat.placeholder), `${lead.phone}{Enter}`);
 }
 
 beforeEach(() => {
@@ -42,18 +41,19 @@ describe("estimate lead conversion", () => {
           return leadAttempts === 1 ? new Response("down", { status: 503 }) : Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [] } });
         }
         if (url === "/api/repair-booking") return Response.json({ days: [] });
-        return ndjson([{ type: "session", id: SESSION }, { type: "lead_required" }, { type: "done" }]);
+        return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
       }),
     );
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "front brake pads{Enter}");
 
     await giveContact();
-    // The first attempt failed: nothing reported, the form stays.
+    // The first attempt failed: nothing reported, the customer is told, and the same ask stays open.
     await waitFor(() => expect(leadAttempts).toBe(1));
+    expect(await screen.findByText(en.repairChat.gate.failed)).toBeInTheDocument();
     expect(emitRepairLead).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: en.repairChat.gate.submit }));
+    await giveContact();
     expect(await screen.findByText("About $291.")).toBeInTheDocument();
     expect(emitRepairLead).toHaveBeenCalledTimes(1);
     expect(emitRepairLead).toHaveBeenCalledWith("estimate_lead", "en");

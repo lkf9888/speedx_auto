@@ -6,6 +6,9 @@ import { locales, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { company } from "@/lib/company";
 import { publicProfile, rediscountHeld, runChat, type ChatTurn, type MessagesClient } from "@/lib/repair-chat/agent";
+import { redactContact } from "@/lib/repair-chat/contact-text";
+import { couponConfig, couponState, getCouponStore, usable, type CouponState, type CouponStore } from "@/lib/repair-chat/coupon";
+import { deliverCoupon, type CouponDeliveryDeps } from "@/lib/repair-chat/coupon-delivery";
 import { closedDays, type HouseRule } from "@/lib/repair-chat/house-rules";
 import { getHouseRulesStore } from "@/lib/workbench/house-rules-store";
 import {
@@ -37,15 +40,18 @@ const MAX_MESSAGE = 1500;
 const MAX_TURN_TEXT = 4000;
 const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?speedxrental\.com$/, /^http:\/\/localhost(:\d+)?$/];
 
-/** Customer answers the assistant may take before it stops asking and invites a phone or email. */
-export const ASK_CONTACT_AFTER = 2;
+/** Customer messages the assistant may take, still without a clear request or a price, before it stops asking and invites a phone or email (Kevin, 2026-12-02: after 3 messages). */
+export const ASK_CONTACT_AFTER = 3;
 
 export type StreamEvent =
   | ChatEvent
   | { type: "message"; text: string }
-  /** The reply is held until the browser collects name and phone (for an estimate or an appointment). */
-  | { type: "lead_required"; reason: "estimate" | "appointment" }
-  /** The assistant asked the visitor to leave a phone or email: the page opens the contact form. */
+  /**
+   * The reply is held until the visitor types a phone number or email in the chat (for an estimate or an appointment).
+   * `teaser`: a one-line price the page may say meanwhile (a tire patch, an oil change); `coupon`: the welcome coupon is running.
+   */
+  | { type: "lead_required"; reason: "estimate" | "appointment"; teaser?: { service: "tire_repair" | "oil_change"; low: number; high: number }; coupon: boolean }
+  /** The assistant asked the visitor to leave a phone or email in the chat: what they type next is taken as their contact. */
   | { type: "contact_offer" }
   /** Over today's limit: the reply is the fixed "please call us" text. */
   | { type: "capped" }
@@ -81,7 +87,8 @@ export function parseBody(raw: unknown): ChatRequestBody | null {
   const attached = parseAttachments(body.photos);
   if (!attached || attached.length > MAX_PHOTOS || attached.some((f) => attachmentKind(f.mediaType) !== "image")) return null;
   // A photo alone is a question ("what is this light?").
-  const message = body.message.trim() || (attached.length ? (PHOTO_ONLY[body.locale] ?? PHOTO_ONLY.en) : "");
+  // A phone number or email typed into the chat is the visitor's contact, not something for the model: the page takes it out, and this is the backstop.
+  const message = redactContact(body.message.trim() || (attached.length ? (PHOTO_ONLY[body.locale] ?? PHOTO_ONLY.en) : ""));
   if (!message || message.length > MAX_MESSAGE) return null;
   if (!Array.isArray(body.history) || body.history.length > MAX_HISTORY) return null;
   const history: ChatTurn[] = [];
@@ -89,7 +96,7 @@ export function parseBody(raw: unknown): ChatRequestBody | null {
     const t = turn as Record<string, unknown>;
     if ((t?.role !== "user" && t?.role !== "assistant") || typeof t.text !== "string") return null;
     if (!t.text.trim()) continue;
-    history.push({ role: t.role, text: t.text.slice(0, MAX_TURN_TEXT) });
+    history.push({ role: t.role, text: redactContact(t.text.slice(0, MAX_TURN_TEXT)) });
   }
   if (history.length > 0 && history[0].role !== "user") return null;
   const vehicleKey =
@@ -165,6 +172,78 @@ export interface RouteDeps {
   inbox?: () => WebsiteInbox | null;
   /** The owner's notes and discounts for the assistant (set in the workbench). */
   houseRules?: () => Promise<readonly HouseRule[]>;
+  /** The $10 welcome coupons; null (or absent) when the coupon isn't running or the store isn't configured. */
+  coupons?: () => CouponStore | null;
+  /** How a coupon code reaches the customer (text, email); tests replace it. */
+  couponDelivery?: CouponDeliveryDeps;
+}
+
+let couponStore: CouponStore | null | undefined;
+/** The shared coupon store (built once; null when switched off or KV isn't set up). */
+export function sharedCouponStore(): CouponStore | null {
+  if (couponStore === undefined) couponStore = getCouponStore();
+  return couponStore;
+}
+
+/**
+ * The visitor's welcome coupon, made on first sight of their contact (and the code sent to them, once), found otherwise.
+ * Looked up once per session; never throws, and the chat goes on without a coupon when the store is down.
+ */
+async function ensureCoupon(session: ChatSession, lead: Lead, deps: Pick<RouteDeps, "coupons" | "couponDelivery" | "inbox">): Promise<{ delivered: Promise<void> }> {
+  const none = { delivered: Promise.resolve() };
+  if (session.couponChecked) return none;
+  const store = deps.coupons?.() ?? null;
+  if (!store) return none;
+  session.couponChecked = true;
+  try {
+    const issued = await store.issue(lead, session.thread);
+    if (!issued) return none;
+    session.coupon = issued.coupon;
+    if (!issued.fresh) return none;
+    // The coupon is on the session now (the cards use it at once); sending the code can take a while, so the caller decides how long to wait.
+    const delivered = (async () => {
+      try {
+        const via = await deliverCoupon(issued.coupon, lead, session.locale, deps.couponDelivery);
+        session.coupon = { ...issued.coupon, sentVia: via };
+        await store.recordDelivery(issued.coupon.code, via);
+        await deps.inbox?.()?.note(session.thread, couponNote(issued.coupon.code, issued.coupon.amount, issued.coupon.expiresAt, via));
+      } catch (error) {
+        console.error("repair-chat coupon delivery failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+      }
+    })();
+    return { delivered };
+  } catch (error) {
+    console.error("repair-chat coupon failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return none;
+  }
+}
+
+/** Wait for a slow step, but not past `ms`: the visitor is waiting for their quote. */
+const atMost = (work: Promise<unknown>, ms: number) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms).unref?.())]);
+
+const VIA_TEXT = { sms: "已用短信发给客人", email: "已用邮件发给客人", none: "没能自动发出，请员工用客人留的电话/邮箱把码发给他" } as const;
+
+/** What staff read in the workbench conversation about the customer's coupon. */
+function couponNote(code: string, amount: number, expiresAt: string, via: keyof typeof VIA_TEXT): string {
+  return `客人的 $${amount} 优惠券：${code}（${expiresAt.slice(0, 10)} 前有效，一次性）。${VIA_TEXT[via]}。报价单上已减，到店核销该码后不要再减。`;
+}
+
+/** The coupon as the estimate cards should see it, when this visitor has a usable one. */
+function couponFor(session: ChatSession, now = new Date()): CouponState | undefined {
+  const coupon = session.coupon;
+  return coupon && usable(coupon, now) ? couponState(couponConfig(), session.couponUsed === true, now) : undefined;
+}
+
+type Teaser = { service: "tire_repair" | "oil_change"; low: number; high: number };
+
+/** One price the page can say while the full quote waits for contact details: a tire patch or an oil change. */
+function teaserFor(cards: readonly EstimateCard[]): Teaser | undefined {
+  const priced = cards.filter((card) => card.kind !== "team_quote");
+  const first = priced[0];
+  if (!first || first.kind !== "flat" || (first.flatService !== "tire_repair" && first.flatService !== "oil_change")) return undefined;
+  if (priced.some((card) => card.flatService !== first.flatService)) return undefined;
+  const totals = priced.flatMap((card) => card.partOptions.map((p) => p.total)).filter((n) => Number.isFinite(n) && n > 0);
+  return totals.length ? { service: first.flatService, low: Math.min(...totals), high: Math.max(...totals) } : undefined;
 }
 
 /**
@@ -205,6 +284,7 @@ const defaultDeps: RouteDeps = {
   mailer: shared().mailer,
   inbox: () => getWebsiteInbox(),
   houseRules: async () => (await getHouseRulesStore()?.list()) ?? [],
+  coupons: () => sharedCouponStore(),
 };
 
 /** Added to a held reply when the customer's own discount changed the cards it talks about. */
@@ -265,7 +345,7 @@ function foreignOrigin(request: Request): boolean {
  */
 export async function handleLead(
   request: Request,
-  deps: Pick<RouteDeps, "configured" | "notify" | "sessions" | "opens" | "allowlist" | "mailer" | "inbox" | "houseRules"> & { limiter: RateLimiter },
+  deps: Pick<RouteDeps, "configured" | "notify" | "sessions" | "opens" | "allowlist" | "mailer" | "inbox" | "houseRules" | "coupons" | "couponDelivery"> & { limiter: RateLimiter },
 ): Promise<Response> {
   if (foreignOrigin(request)) return Response.json({ error: "forbidden" }, { status: 403 });
   if (!deps.configured()) return Response.json({ error: "unavailable" }, { status: 503 });
@@ -275,10 +355,11 @@ export async function handleLead(
   } catch {
     raw = null;
   }
-  const lead = parseLead(raw?.lead, { nameOptional: true, phoneOptional: raw?.reason === "callback" });
+  // The visitor types a phone number or an email in the chat; no name is asked for (Kevin, 2026-12-02).
+  const lead = parseLead(raw?.lead, { nameOptional: true, phoneOptional: true });
   const locale = typeof raw?.locale === "string" && (locales as readonly string[]).includes(raw.locale) ? raw.locale : null;
   if (!lead || !locale) return Response.json({ error: "invalid" }, { status: 400 });
-  if (isEvalRequest(request)) return Response.json({ ok: true, sessionId: null, pending: null });
+  if (isEvalRequest(request)) return Response.json({ ok: true, sessionId: null, pending: null, coupon: null });
   const ip = clientIp(request);
   if (!trusted(request, deps.allowlist) && deps.limiter.check(ip)) {
     return Response.json({ error: "busy" }, { status: 429 });
@@ -293,6 +374,8 @@ export async function handleLead(
   if (!known) deps.sessions.seed(session.id, readHistory(raw?.history));
   const firstTime = !session.lead || session.id !== sessionId;
   deps.sessions.attachLead(session.id, lead);
+  // The $10 welcome coupon for this contact, before the held estimates are priced below.
+  const couponDelivered = (await ensureCoupon(session, lead, deps)).delivered;
   // Whether a held reply really goes out to the customer now (a session lost to a restart has none).
   await deps.inbox?.()?.contact(session.thread, { ...lead, locale, ...(callback ? { callback: true } : {}) }, Boolean(session.pending));
   if (firstTime) {
@@ -319,13 +402,31 @@ export async function handleLead(
   let pending: { text: string; estimates: EstimateCard[] } | null = null;
   if (held) {
     // Now that the phone is known, a customer's own discount can apply to the held estimates.
+    const coupon = couponFor(session);
     const priced = held.estimates.length
-      ? rediscountHeld(held.estimates, { rules: await readHouseRules(deps), customerPhone: lead.phone })
+      ? rediscountHeld(held.estimates, { rules: await readHouseRules(deps), customerPhone: lead.phone, ...(coupon ? { coupon } : {}) })
       : { cards: held.estimates, changed: false };
+    if (coupon?.taken) session.couponUsed = true;
+    // The shop's own copies (the follow-up email, the workbench log) show the price the customer was shown.
+    if (priced.changed) {
+      for (const card of priced.cards) {
+        const at = session.estimates.findIndex((e) => e.id === card.id);
+        if (at >= 0) session.estimates[at] = card;
+      }
+      await deps.inbox?.()?.reprice(session.thread, priced.cards);
+    }
     const note = priced.changed ? `\n\n${DISCOUNT_UPDATED[priced.cards[0]?.lang ?? locale] ?? DISCOUNT_UPDATED.en}` : "";
     pending = { text: `${held.text}${note}`, estimates: priced.cards.map(forCustomer) };
   }
-  return Response.json({ ok: true, sessionId: session.id, pending });
+  await atMost(couponDelivered, 2500);
+  // `coupon`: the customer now has a welcome coupon (the page says its code is on its way, and the cards already show it).
+  // `applied`: it already came off one of the estimates the visitor is shown now.
+  return Response.json({
+    ok: true,
+    sessionId: session.id,
+    pending,
+    coupon: session.coupon && usable(session.coupon, new Date()) ? { amount: session.coupon.amount, applied: session.couponUsed === true } : null,
+  });
 }
 
 /** The browser's copy of the conversation, for a lead whose session the server lost. */
@@ -336,7 +437,7 @@ function readHistory(raw: unknown): Array<{ role: "user" | "assistant"; text: st
     .flatMap((t) => {
       const turn = t as Record<string, unknown>;
       return (turn?.role === "user" || turn?.role === "assistant") && typeof turn.text === "string" && turn.text.trim()
-        ? [{ role: turn.role, text: turn.text.slice(0, MAX_TURN_TEXT) }]
+        ? [{ role: turn.role, text: redactContact(turn.text.slice(0, MAX_TURN_TEXT)) }]
         : [];
     });
 }
@@ -370,6 +471,8 @@ export function handleDefaultLead(request: Request): Promise<Response> {
     mailer: defaultDeps.mailer,
     inbox: defaultDeps.inbox,
     houseRules: defaultDeps.houseRules,
+    coupons: defaultDeps.coupons,
+    couponDelivery: defaultDeps.couponDelivery,
     limiter: leadLimiter,
   });
 }
@@ -409,6 +512,8 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
   const notify: LeadNotifier = evaluation ? async () => {} : deps.notify;
   const session = known ?? sessions.create(request_.lead, request_.locale, { opensToday, capped, thread: request_.sessionId });
   if (!session.lead && request_.lead) sessions.attachLead(session.id, request_.lead);
+  // A visitor whose contact is known (it came with the request, e.g. after a restart) gets their welcome coupon looked up before pricing.
+  const couponDelivered = !evaluation && !capped && session.lead ? (await ensureCoupon(session, session.lead, deps)).delivered : Promise.resolve();
   // A session this process doesn't know was opened before a restart: keep
   // the earlier part of the conversation for the shop's email.
   if (!known) sessions.seed(session.id, request_.history);
@@ -424,8 +529,8 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const pendingNotices: Array<Promise<void>> = [];
-      // Without name and phone, estimates (and the reply quoting them) stay on the server.
+      const pendingNotices: Array<Promise<void>> = [couponDelivered];
+      // Without a phone number or email, estimates (and the reply quoting them) stay on the server.
       const held: EstimateCard[] = [];
       // Cards for jobs with no online price: sent once the turn is over, so they travel with the priced cards if those are held back.
       const teamCards: EstimateCard[] = [];
@@ -433,6 +538,8 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
       const shown: EstimateCard[] = [];
       let vehicle: { key: string; label: string } | undefined;
       let appointmentHeld = false;
+      // The welcome coupon as the cards of this turn see it: it comes off one card, once per visit.
+      const couponCtx = couponFor(session);
       const copyToWorkbench = (reply: string, failed = false) => {
         if (!inbox) return;
         pendingNotices.push(
@@ -502,12 +609,13 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
           send,
           () => `E-${randomBytes(4).toString("hex").toUpperCase()}`,
           // Test runs see the assistant as built, without the owner's current notes and discounts.
-          evaluation ? undefined : publicProfile({ rules: await readHouseRules(deps), customerPhone: session.lead?.phone ?? null }),
+          evaluation ? undefined : publicProfile({ rules: await readHouseRules(deps), customerPhone: session.lead?.phone ?? null, coupon: couponCtx, couponOffered: Boolean(deps.coupons?.()) }),
           evaluation && request.headers.get("x-repair-eval-trace") === "1"
             ? (tool, input, output) => send({ type: "trace", tool, input, output: output.slice(0, 4000) })
             : undefined,
         );
         sessions.record(session.id, { role: "assistant", text: result.text });
+        if (couponCtx?.taken) session.couponUsed = true;
         if (evaluation) await sessions.finish(session.id, "idle"); // drop the throwaway session's timer
         if (capped) send({ type: "capped" });
         if (held.length > 0 || appointmentHeld) {
@@ -515,11 +623,12 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
           const reason = held.length > 0 ? "estimate" : "appointment";
           held.push(...teamCards);
           sessions.holdReply(session.id, { text: result.text, estimates: held });
-          send({ type: "lead_required", reason });
+          const teaser = teaserFor(held);
+          send({ type: "lead_required", reason, ...(teaser ? { teaser } : {}), coupon: Boolean(deps.coupons?.()) });
         } else {
           for (const card of teamCards) controller.enqueue(encoder.encode(`${JSON.stringify({ type: "estimate", estimate: forCustomer(card) })}\n`));
-          // Offered only when this reply really didn't price anything. A new team-quote card always brings the form back
-          // (the visitor may have closed it or reset the chat), without a second offer for follow-up messages.
+          // Offered only when this reply really didn't price anything. A new team-quote card always asks again for contact details
+          // (the visitor may have reset the chat), without a second offer for follow-up messages.
           const onlyTeamQuotes = shown.length > 0 && shown.every((card) => card.kind === "team_quote");
           if ((askForContact && shown.length === 0) || (onlyTeamQuotes && !session.lead)) {
             sessions.markContactOffered(session.id);

@@ -205,7 +205,7 @@ describe("appointments asked for in the chat", () => {
   it("asks for name and phone first, then emails once", async () => {
     const { sent, sessions, deps, chat } = chatSetup(false);
     const lines = await chat();
-    expect(lines.find((l) => l.type === "lead_required")).toEqual({ type: "lead_required", reason: "appointment" });
+    expect(lines.find((l) => l.type === "lead_required")).toMatchObject({ type: "lead_required", reason: "appointment" });
     expect(lines.some((l) => l.type === "message")).toBe(false);
     expect(sent).toHaveLength(0);
 

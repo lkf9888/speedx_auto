@@ -117,7 +117,7 @@ describe("the website chat", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("offers a callback under a reply with no estimate, and sends it with the optional details", async () => {
+  it("offers a callback under a reply with no estimate; the customer types the number into the chat", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/repair-lead") return Response.json({ ok: true, sessionId: SESSION, pending: null });
       if (url === "/api/repair-booking") return Response.json({ days: [] });
@@ -131,49 +131,36 @@ describe("the website chat", () => {
     const offer = await screen.findByTestId("callback-offer");
     expect(offer).toHaveTextContent(zhCN.repairChat.callback.offer);
 
+    // No form: the button makes the assistant ask in the chat, and the number is typed as a message.
     await userEvent.click(within(offer).getByRole("button", { name: /请师傅回电/ }));
-    const form = screen.getByTestId("callback-form");
-    expect(form).toHaveTextContent(zhCN.repairChat.gate.callbackTitle);
-    await userEvent.type(within(form).getByLabelText(zhCN.repairChat.gate.name), "Wang");
-    await userEvent.type(within(form).getByLabelText(zhCN.repairChat.gate.phone), "604-555-0100");
-    await userEvent.type(within(form).getByLabelText(zhCN.repairChat.gate.wechat), "wang_c230");
-    await userEvent.click(within(form).getByRole("button", { name: zhCN.repairChat.gate.callbackSubmit }));
+    expect(screen.getByText(zhCN.repairChat.gate.chatAskCallback)).toBeInTheDocument();
+    expect(screen.queryByTestId("callback-form")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(zhCN.repairChat.placeholder), "604-555-0100{Enter}");
 
     expect(await screen.findByText(zhCN.repairChat.callback.thanks)).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead") as unknown as [string, RequestInit];
     const body = JSON.parse(call[1].body as string);
-    expect(body).toMatchObject({ reason: "callback", sessionId: SESSION, lead: { name: "Wang", phone: "604-555-0100", wechat: "wang_c230" } });
+    expect(body).toMatchObject({ reason: "callback", sessionId: SESSION, lead: { name: "", phone: "604-555-0100" } });
     expect(body.history).toEqual([
       { role: "user", text: "2003 C230 打不着火" },
       { role: "assistant", text: "Is the check engine light flashing?" },
     ]);
     expect(emitRepairLead).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId("callback-offer")).not.toBeInTheDocument());
-    expect(screen.queryByTestId("callback-form")).not.toBeInTheDocument();
+    // The number never goes to the model.
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/repair-chat")).toHaveLength(1);
   });
 
-  it("checks the optional email before sending the estimate form", async () => {
+  it("does not take a half-typed email as contact details; it is just a message", async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (url === "/api/repair-lead") return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [] } });
-      return ndjson([{ type: "session", id: SESSION }, { type: "lead_required" }, { type: "done" }]);
+      if (url === "/api/repair-lead") return Response.json({ ok: true, sessionId: SESSION, pending: null });
+      return ndjson([{ type: "session", id: SESSION }, { type: "message", text: "Which car is it?" }, { type: "done" }]);
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
-    await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "front pads{Enter}");
-    const gate = await screen.findByTestId("lead-gate");
-    expect(screen.queryByTestId("callback-offer")).not.toBeInTheDocument();
-    await userEvent.type(within(gate).getByLabelText(en.repairChat.gate.name), "Amy");
-    await userEvent.type(within(gate).getByLabelText(en.repairChat.gate.phone), "604-555-0182");
-    await userEvent.type(within(gate).getByLabelText(en.repairChat.gate.email), "amy@");
-    await userEvent.click(within(gate).getByRole("button", { name: en.repairChat.gate.submit }));
-    expect(await within(gate).findByRole("alert")).toHaveTextContent(en.repairChat.gate.invalidEmail);
+    await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "my email is amy@{Enter}");
+    await screen.findByText("Which car is it?");
     expect(fetchMock.mock.calls.some(([url]) => url === "/api/repair-lead")).toBe(false);
-
-    await userEvent.type(within(gate).getByLabelText(en.repairChat.gate.email), "example.com");
-    await userEvent.click(within(gate).getByRole("button", { name: en.repairChat.gate.submit }));
-    expect(await screen.findByText("About $291.")).toBeInTheDocument();
-    const call = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead") as unknown as [string, RequestInit];
-    expect(JSON.parse(call[1].body as string).lead).toEqual({ name: "Amy", phone: "604-555-0182", email: "amy@example.com" });
   });
 });
 
@@ -189,32 +176,30 @@ describe("the workbench", () => {
   });
 });
 
-// Kevin, 2026-11-16: half of the customers who reached an estimate left at the form.
-// The name is optional, the form says what the number is for, and there is a WhatsApp way out.
-describe("the lighter estimate form", () => {
+// Kevin, 2026-11-16: half of the customers who reached an estimate left at the form. 2026-12-02: no form at all, the
+// assistant asks in the chat; the number is all that's needed, and WhatsApp is still offered with the car and question filled in.
+describe("asking for the contact in the chat", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("needs only a phone number, offers WhatsApp with the car and question filled in, and is counted", async () => {
+  it("needs only a phone number typed as a message, offers WhatsApp with the question filled in, and is counted", async () => {
     emitRepairGateShown.mockClear();
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/repair-lead") return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [] } });
-      return ndjson([{ type: "session", id: SESSION }, { type: "lead_required" }, { type: "done" }]);
+      return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "front pads on my 2015 Civic{Enter}");
-    const gate = await screen.findByTestId("lead-gate");
+    const help = await screen.findByTestId("contact-help");
+    expect(screen.getByText(en.repairChat.gate.chatAsk)).toBeInTheDocument();
     expect(emitRepairGateShown).toHaveBeenCalledWith("en", "estimate");
-    expect(gate).toHaveTextContent(en.repairChat.gate.intro);
-    const link = within(gate).getByRole("link", { name: en.repairChat.gate.whatsappButton });
+    const link = within(help).getByRole("link", { name: en.repairChat.gate.whatsappButton });
     const text = decodeURIComponent((link.getAttribute("href") ?? "").split("?text=")[1]);
     expect(link.getAttribute("href")).toContain("wa.me/");
     expect(text).toContain(en.repairChat.gate.whatsappIntro);
     expect(text).toContain("front pads on my 2015 Civic");
-    expect(link).toHaveAttribute("href");
 
-    await userEvent.type(within(gate).getByLabelText(en.repairChat.gate.phone), "604-555-0182");
-    await userEvent.click(within(gate).getByRole("button", { name: en.repairChat.gate.submit }));
+    await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "604-555-0182{Enter}");
     expect(await screen.findByText("About $291.")).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead") as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string).lead).toEqual({ name: "", phone: "604-555-0182" });
@@ -240,28 +225,23 @@ describe("asking for contact instead of a third question", () => {
     expect(contactLines({ name: NO_NAME, phone: "", email: "amy@example.com" })).toContain("客户电话：（未留）");
   });
 
-  it("tells the assistant not to ask a third question", async () => {
+  it("tells the assistant not to ask another question", async () => {
     const { turnContext } = await import("@/lib/repair-chat/prompt");
-    expect(turnContext("en", null, "not sure", ["2010 civic", "right side"], new Date(), true)).toContain("Do NOT ask a third question");
-    expect(turnContext("en", null, "hi", [], new Date(), false)).not.toContain("third question");
+    expect(turnContext("en", null, "not sure", ["2010 civic", "right side", "dunno"], new Date(), true)).toContain("Do NOT ask another question");
+    expect(turnContext("en", null, "hi", [], new Date(), false)).not.toContain("Do NOT ask another question");
   });
 
-  it("opens the contact form under the reply and sends an email-only request", async () => {
+  it("shows the WhatsApp way out under the reply and takes an email-only request typed into the chat", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/repair-lead") return Response.json({ ok: true, sessionId: SESSION, pending: null });
       if (url === "/api/repair-booking") return Response.json({ days: [] });
-      return ndjson([{ type: "session", id: SESSION }, { type: "contact_offer" }, { type: "message", text: "The team will work out the price and send it to you. Leave a phone or email below." }, { type: "done" }]);
+      return ndjson([{ type: "session", id: SESSION }, { type: "contact_offer" }, { type: "message", text: "The team will work out the price and send it to you. Leave a phone or email here." }, { type: "done" }]);
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "cv boot 2010 civic{Enter}");
-    const form = await screen.findByTestId("callback-form");
-    expect(form).toHaveTextContent(en.repairChat.gate.callbackIntro);
-    // Neither phone nor email: refused with a plain message.
-    await userEvent.click(within(form).getByRole("button", { name: en.repairChat.gate.callbackSubmit }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent(en.repairChat.gate.invalidContact);
-    await userEvent.type(within(form).getByLabelText(en.repairChat.gate.email), "amy@example.com");
-    await userEvent.click(within(form).getByRole("button", { name: en.repairChat.gate.callbackSubmit }));
+    expect(await screen.findByTestId("contact-help")).toHaveTextContent(en.repairChat.gate.whatsappButton);
+    await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "amy@example.com{Enter}");
     expect(await screen.findByText(en.repairChat.callback.thanks)).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/repair-lead") as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toMatchObject({ reason: "callback", lead: { phone: "", email: "amy@example.com" } });
@@ -289,20 +269,23 @@ describe("the server counts answers without a price", () => {
     return { events, sessionId: events.find((e) => e.type === "session")?.id ?? sessionId };
   };
 
-  it("invites contact on the third customer message, once, and not before", async () => {
+  it("invites contact after three customer messages (on the fourth), once, and not before", async () => {
     const requests: string[] = [];
     const deps = make(requests);
     const one = await chat(deps, "cv boot 2010 civic", null);
     const two = await chat(deps, "right side", one.sessionId);
     expect(two.events.some((e) => e.type === "contact_offer")).toBe(false);
-    expect(requests.join()).not.toContain("third question");
+    expect(requests.join()).not.toContain("Do NOT ask another question");
     const three = await chat(deps, "not sure", two.sessionId);
-    expect(three.events.some((e) => e.type === "contact_offer")).toBe(true);
-    expect(requests.at(-1)).toContain("Do NOT ask a third question");
+    expect(three.events.some((e) => e.type === "contact_offer")).toBe(false);
+    expect(requests.at(-1)).not.toContain("Do NOT ask another question");
+    const threeAndAHalf = await chat(deps, "no idea", three.sessionId);
+    expect(threeAndAHalf.events.some((e) => e.type === "contact_offer")).toBe(true);
+    expect(requests.at(-1)).toContain("Do NOT ask another question");
     // The customer keeps going: the assistant helps as usual, no second invitation.
-    const four = await chat(deps, "what about the engine", three.sessionId);
+    const four = await chat(deps, "what about the engine", threeAndAHalf.sessionId);
     expect(four.events.some((e) => e.type === "contact_offer")).toBe(false);
-    expect(requests.at(-1)).not.toContain("third question");
+    expect(requests.at(-1)).not.toContain("Do NOT ask another question");
   });
 });
 
@@ -335,7 +318,7 @@ describe("a job that needs the team's quote", () => {
     return { events, sessionId: events.find((e) => e.type === "session")?.id ?? sessionId };
   };
 
-  it("shows the card without the gate, invites contact once, and tells the model to ask for photos and contact", async () => {
+  it("shows the card without the gate, invites contact once, and tells the model to ask for contact in the chat, not photos", async () => {
     const requests: string[] = [];
     const deps = make(requests);
     const first = await chat(deps, "paint scratches on my 2019 Subaru Outback", null);
@@ -344,8 +327,8 @@ describe("a job that needs the team's quote", () => {
     expect(first.events.find((e) => e.type === "estimate")?.estimate).toMatchObject({ kind: "team_quote" });
     expect(types.indexOf("contact_offer")).toBeGreaterThan(-1);
     expect(types.indexOf("contact_offer")).toBeLessThan(types.indexOf("message"));
-    expect(requests.join()).toContain("leave a phone number, WhatsApp or email");
-    expect(requests.join()).toContain("Do not ask which panels");
+    expect(requests.join()).toContain("leave a phone number or email right here in the chat");
+    expect(requests.join()).toContain("don't ask which panels");
     const second = await chat(deps, "just the door", first.sessionId);
     expect(second.events.some((e) => e.type === "contact_offer")).toBe(false);
   });
@@ -387,7 +370,7 @@ describe("a job that needs the team's quote", () => {
 });
 
 describe("the page for a job that needs the team's quote", () => {
-  it("shows the card and the reply, with the contact form open under them", async () => {
+  it("shows the card and the reply, with the way to leave contact details open under them", async () => {
     const team = { id: "E-TEAM", kind: "team_quote", service: "Paint scratch repair", position: "", vehicle: "2019 Subaru Outback", partOptions: [], totalLow: 0, totalHigh: 0, partsLow: 0, partsHigh: 0, laborHours: 0, laborRate: 0, laborWalkIn: 0, laborReferral: 0, referralTotalLow: 0, referralTotalHigh: 0, laborNote: "", partsNote: "" };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/repair-booking") return Response.json({ days: [] });
@@ -395,7 +378,8 @@ describe("the page for a job that needs the team's quote", () => {
     }));
     render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
     await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "paint scratches 2019 Subaru Outback{Enter}");
-    expect(await screen.findByTestId("callback-form")).toBeInTheDocument();
+    expect(await screen.findByTestId("contact-help")).toBeInTheDocument();
+    expect(screen.queryByTestId("callback-form")).not.toBeInTheDocument();
     expect(screen.getByText(/The team will confirm the price/)).toBeInTheDocument();
     expect(screen.queryByTestId("lead-gate")).not.toBeInTheDocument();
   });
