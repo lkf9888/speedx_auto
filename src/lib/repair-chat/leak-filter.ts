@@ -14,16 +14,29 @@ const SELF_NOTE_OPENER =
   /^\s*(per|according to|as per)\s+(the|my|these)\s+(rules?|instructions?|prompt|guidelines?|system)\b|^\s*(rules?|note to self|reasoning|thinking|plan|internal|instruction|next step)\s*[:：]/i;
 
 /** Imperatives aimed at itself ("Say oil change starts from $80 ... ask for year/make/model ... One question only."): only with wording a customer-facing sentence never has. */
-const SELF_INSTRUCTION =
-  /\b(one question only|usage guideline line|no specific vehicle (is )?named|named vehicle|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|ask for (the )?(year\/make\/model|vehicle|year|car)|add the (usage )?guideline|give the [\u201c"][^"\u201d]{0,30}[\u201d"] line|so don'?t call)\b/i;
+const SELF_INSTRUCTION = new RegExp(
+  [
+    "\\b(one question only|usage guideline line|no specific vehicle (is )?named|named vehicle|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|add the (usage )?guideline)\\b",
+    // Commands to itself only at the start of a sentence (or after "so"), never inside "We ask for the vehicle details".
+    "(^|[.!?]\\s+|,\\s*so\\s+)(ask for (the )?(year\\/make\\/model|vehicle|year|car)\\b|give the [\\u201c\"][^\"\\u201d]{0,30}[\\u201d\"] line)",
+  ].join("|"),
+  "i",
+);
 
 /** How the model talks about the customer or its own next move, which a sentence meant for the customer doesn't. */
-const SELF_TALK = /^\s*(say|ask|don'?t|do not|never|call|add|keep|reply|answer|mention|quote|give)\b|\b(i should|i need to|i will|i'?ll|i must|the customer|the user|customer'?s|user'?s)\b/i;
+const SELF_TALK =
+  /^\s*(say|ask|don'?t|do not|never|call|add|keep|reply|answer|mention|quote|give)\b|\b(i should|i need to|i will|i'?ll|i must|the customer|the user|customer'?s|user'?s)\b|\b(we|i) (should|need to|must|will|can) (quote|ask|call|say|give|add|request|reply|answer)\b/i;
+
+/** The model planning its own next move in the first person, in any reply language. */
+const OWN_PLAN = /\b(we|i) (should|need to|must|will now) (quote|ask for|request|say|give|add|reply|answer)\b[^.]*\b(starting price|the customer|the vehicle|the model|details next|the line)\b/i;
+
+/** Vocabulary of a note about the conversation itself (a plain sentence like the shop's opening hours has none of it). */
+const NOTE_WORDS = /\b(vehicle|quote|price|customer|reply|answer|ask|say|line|rules?|tool|question|estimate|oil change|mention)\b/i;
 
 /** A sentence meant for the customer (or one they asked to have written) speaks to or as a person. */
 const FIRST_OR_SECOND_PERSON = /\b(i|i'm|my|me|we|our|us|you|your|please|thanks?)\b/i;
 
-const ONLY_ENGLISH_WORDS = /^[\x20-\x7e\s]+$/;
+const ONLY_ENGLISH_WORDS = /^[\x20-\x7e\s\u2010-\u2015\u2018-\u201d\u2026]+$/;
 
 function words(text: string): number {
   return (text.match(/[a-z]{2,}/gi) ?? []).length;
@@ -33,11 +46,11 @@ function words(text: string): number {
 export function isInternalNote(paragraph: string, language: string): boolean {
   const text = paragraph.trim();
   if (!text) return false;
-  if (INTERNAL_TERMS.test(text) || SELF_NOTE_OPENER.test(text)) return true;
+  if (INTERNAL_TERMS.test(text) || SELF_NOTE_OPENER.test(text) || (OWN_PLAN.test(text) && /^[^\u4e00-\u9fff]*$/.test(text))) return true;
   // An English sentence of instructions, whatever the language the customer writes in.
   if (SELF_INSTRUCTION.test(text) && words(text) >= 6 && /^[^一-鿿]*$/.test(text)) return true;
   // A whole paragraph in plain English inside a Chinese reply: not for this customer either.
-  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && (SELF_TALK.test(text) || !FIRST_OR_SECOND_PERSON.test(text))) return true;
+  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && (SELF_TALK.test(text) || (!FIRST_OR_SECOND_PERSON.test(text) && NOTE_WORDS.test(text)))) return true;
   return false;
 }
 

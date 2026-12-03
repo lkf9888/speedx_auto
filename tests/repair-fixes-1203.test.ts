@@ -227,8 +227,69 @@ describe("oil change with no vehicle is answered by the server", () => {
   it("adds the mileage guideline to an oil price that lacks it, and only then", () => {
     expect(withOilGuideline("Oil change: $95–$120.", true, "English")).toContain("8,000–10,000 km");
     expect(withOilGuideline("机油 $95。", true, "Simplified Chinese")).toContain("5,000–6,000 公里");
-    const already = "Regular oil every 5,000–6,000 km.";
+    const already = "Regular oil every 5,000–6,000 km, synthetic every 8,000–10,000 km.";
     expect(withOilGuideline(already, true, "English")).toBe(already);
     expect(withOilGuideline("Brakes $200.", false, "English")).toBe("Brakes $200.");
+  });
+});
+
+// Codex review of 82c28b7 (2026-12-03)
+describe("scripted oil reply: only a plain price question, and never past safety, photos or hand-over", () => {
+  it("goes to the model for anything that is not just 'how much is an oil change'", () => {
+    for (const message of [
+      "How long does an oil change take?",
+      "No oil change, just an oil filter please",
+      "How much for an oil change and spark plugs?",
+      "How much for an oil change and windshield replacement?",
+      "My engine is smoking. How much is an oil change?",
+      "换机油和火花塞多少钱",
+      "换机油要多久",
+    ]) {
+      expect(scriptedReply(message, [], "English", null), message).toBeNull();
+    }
+  });
+
+  it("knows a car was named in the history ('18 F-150, Land Rover) and is not fooled by 'afford'", () => {
+    expect(scriptedReply("how much is an oil change?", ["It's an '18 F-150"], "English", null)).toBeNull();
+    expect(scriptedReply("how much is an oil change?", ["I have a Land Rover"], "English", null)).toBeNull();
+    expect(scriptedReply("How much is an oil change? I cannot afford much.", [], "English", null)).not.toBeNull();
+  });
+
+  it("is skipped for photos and for the hand-over turn, and the safety warning leads when there is one", async () => {
+    const { runChat } = await import("@/lib/repair-chat/agent");
+    let calls = 0;
+    const client = { beta: { messages: { create: async () => (calls += 1, { stop_reason: "end_turn", content: [{ type: "text", text: "Which year?" }] }) } } };
+    const run = (extra: object, message = "How much is an oil change?") =>
+      runChat(client as never, { get: async () => ({}), post: async () => ({}) } as never, { history: [], message, locale: "en", vehicleKey: null, ...extra }, () => {}, () => "E-1");
+    expect((await run({})).text).toContain("starts from $80");
+    expect(calls).toBe(0);
+    await run({ attachments: [{ type: "text", text: "x" }] });
+    await run({ askForContact: true });
+    expect(calls).toBe(2);
+    const smoking = (await run({}, "Smoke is coming from the hood. How much is an oil change?")).text;
+    expect(calls).toBe(3); // "smok" goes to the model, whose reply carries the warning
+    expect(smoking).toContain("stop driving");
+  });
+});
+
+describe("oil guideline detection", () => {
+  it("a stray 15000 km doesn't count, other digit groupings do", () => {
+    expect(withOilGuideline("At 15000 km, your oil change is $95-$120.", true, "English")).toContain("8,000–10,000");
+    const spaced = "Regular 5 000–6 000 km, synthetic 8 000–10 000 km.";
+    expect(withOilGuideline(spaced, true, "English")).toBe(spaced);
+    expect(withOilGuideline("Only regular: 5,000–6,000 km.", true, "English")).toContain("8,000–10,000");
+  });
+});
+
+describe("leak filter, third pass", () => {
+  it("keeps plain English sentences, drops first-person plans and dash-joined notes", () => {
+    for (const text of ["We ask for the vehicle details to find the correct filter.", "We are closed on Sunday, so don't call until Monday."]) {
+      expect(stripInternalNotes(text, "English")).toBe(text);
+    }
+    expect(isInternalNote("The shop is open Monday through Saturday and closed on Sunday.", "Simplified Chinese")).toBe(false);
+    for (const leak of ["We should quote the starting price and request the model next.", "Oil change has no vehicle yet — quote the starting price and request details."]) {
+      expect(isInternalNote(leak, "Simplified Chinese"), leak).toBe(true);
+    }
+    expect(isInternalNote("We should quote the starting price and request the model next.", "English")).toBe(true);
   });
 });

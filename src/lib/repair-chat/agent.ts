@@ -307,8 +307,12 @@ export async function runChat<E extends { type: string } = ChatEvent>(
   };
 
   // Some questions have one fixed answer that doesn't need the model at all.
-  const scripted = profile.scriptedReply?.(request.message, earlierCustomerMessages, language, request.vehicleKey) ?? null;
-  if (scripted) return { text: scripted, events };
+  // Not with photos (the model reads them), and not when the page is handing the customer over to the team.
+  const scripted = request.attachments?.length || request.askForContact ? null : (profile.scriptedReply?.(request.message, earlierCustomerMessages, language, request.vehicleKey) ?? null);
+  if (scripted) {
+    const warning = profile.preface?.(request.message, language) ?? null;
+    return { text: warning ? `${warning}\n\n${scripted}` : scripted, events };
+  }
 
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const response = await client.beta.messages.create({
