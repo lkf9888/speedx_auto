@@ -96,8 +96,8 @@ export function estimateRanges(card: EstimateCard): EstimateRanges {
   return {
     partsLow,
     partsHigh,
-    totalLow: Math.round(undiscounted.low * (1 - ESTIMATE_SWING)) - (off ? Math.round(off.low) : 0),
-    totalHigh: Math.round(undiscounted.high * (1 + ESTIMATE_SWING)) - (off ? Math.round(off.high) : 0),
+    totalLow: Math.max(0, Math.round(undiscounted.low * (1 - ESTIMATE_SWING)) - (off ? Math.round(off.low) : 0)),
+    totalHigh: Math.max(0, Math.round(undiscounted.high * (1 + ESTIMATE_SWING)) - (off ? Math.round(off.high) : 0)),
   };
 }
 

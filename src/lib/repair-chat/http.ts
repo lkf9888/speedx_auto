@@ -254,22 +254,24 @@ const BODY_PARTS: Array<[string, RegExp]> = [
 /** What a team-quote job is, as a key: the body parts it names (sorted), else any paint/body work, else its own words. */
 export function jobCategory(service: string): string {
   const text = jobKey(service);
+  // Mechanical parts of a door or body are other jobs than the panel itself.
+  if (/\b(lock|actuator|handle|window|regulator|latch|seal|weatherstrip|speaker|wiper)\b/.test(text)) return text;
   const parts = BODY_PARTS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
+  // "Door mirror" and "side mirror" are the same part.
+  if (parts.includes("mirror")) parts.splice(parts.indexOf("door"), parts.includes("door") ? 1 : 0);
   if (parts.length) return parts.sort().join("+");
   if (/\b(paint|repaint|respray|scratch\w*|scuff\w*|dent\w*|body|collision|panel)\b/.test(text)) return "body";
   return text;
 }
 
-/** The same car: equal text, or one description holds all the words of the other ("2019 Camry" inside "2019 Toyota Camry"); an unknown car matches any. */
+const MAKE_WORDS = new Set(["toyota", "honda", "ford", "chevrolet", "chevy", "nissan", "hyundai", "kia", "mazda", "subaru", "volkswagen", "vw", "bmw", "mercedes", "benz", "audi", "lexus", "acura", "infiniti", "tesla", "jeep", "dodge", "ram", "gmc", "buick", "cadillac", "volvo", "mitsubishi", "byd", "genesis", "lincoln", "chrysler", "porsche", "mini", "land", "rover"]);
+
+/** The same car: equal once the make is left out ("2019 Camry" and "2019 Toyota Camry"), or one of them is unknown. A different trim or model name ("Prius" and "Prius Prime") is a different car. */
 function sameVehicle(a: string, b: string): boolean {
-  const x = jobKey(a);
-  const y = jobKey(b);
-  if (x === y) return true;
-  if (!x || !y || x === "" || /^—?$/.test(x) || /^—?$/.test(y)) return true;
-  const tx = new Set(x.split(" "));
-  const ty = new Set(y.split(" "));
-  const [small, big] = tx.size <= ty.size ? [tx, ty] : [ty, tx];
-  return [...small].every((word) => big.has(word));
+  const core = (text: string) => jobKey(text).split(" ").filter((word) => word && !MAKE_WORDS.has(word)).join(" ");
+  const x = core(a);
+  const y = core(b);
+  return x === "" || y === "" || x === y;
 }
 
 /** A team-quote card for the same kind of job on the same vehicle is already in the conversation. */

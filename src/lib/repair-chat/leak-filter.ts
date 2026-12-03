@@ -11,11 +11,14 @@ const INTERNAL_TERMS =
 
 /** Openers of a note to itself. */
 const SELF_NOTE_OPENER =
-  /^\s*(per|according to|following|as per|under)\s+(the|my|these|our)\s+(rules?|instructions?|prompt|guidelines?|system)\b|^\s*(rules?|note to self|reasoning|thinking|plan|internal|instruction|next step)\s*[:：]/i;
+  /^\s*(per|according to|as per)\s+(the|my|these)\s+(rules?|instructions?|prompt|guidelines?|system)\b|^\s*(rules?|note to self|reasoning|thinking|plan|internal|instruction|next step)\s*[:：]/i;
 
 /** Imperatives aimed at itself ("Say oil change starts from $80 ... ask for year/make/model ... One question only."): only with wording a customer-facing sentence never has. */
 const SELF_INSTRUCTION =
   /\b(one question only|usage guideline line|no specific vehicle (is )?named|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|ask for (the )?year\/make\/model|add the (usage )?guideline)\b/i;
+
+/** How the model talks about the customer or its own next move, which a sentence meant for the customer doesn't. */
+const SELF_TALK = /^\s*(say|ask|don'?t|do not|never|call|add|keep|reply|answer|mention|quote|give)\b|\b(i should|i need to|i will|i'?ll|i must|the customer|the user|customer'?s|user'?s)\b/i;
 
 const ONLY_ENGLISH_WORDS = /^[\x20-\x7e\s]+$/;
 
@@ -31,7 +34,7 @@ export function isInternalNote(paragraph: string, language: string): boolean {
   // An English sentence of instructions, whatever the language the customer writes in.
   if (SELF_INSTRUCTION.test(text) && words(text) >= 6 && /^[^一-鿿]*$/.test(text)) return true;
   // A whole paragraph in plain English inside a Chinese reply: not for this customer either.
-  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && !/[•$]/.test(text)) return true;
+  if (language !== "English" && ONLY_ENGLISH_WORDS.test(text) && words(text) >= 8 && SELF_TALK.test(text)) return true;
   return false;
 }
 
@@ -45,8 +48,17 @@ const FALLBACK: Record<string, string> = {
 export function stripInternalNotes(text: string, language: string): string {
   const paragraphs = text.split(/\n{2,}/);
   const kept = paragraphs.flatMap((paragraph) => {
-    // A paragraph may mix lines: judge each line, so one leaked line doesn't take a real reply with it.
-    const lines = paragraph.split("\n").filter((line) => !isInternalNote(line, language));
+    // Once a line opens as a note to itself, the lines after it that are still instructions belong to that note
+    // (the real reply, in the customer's language or as a normal sentence, follows and stays).
+    let inNote = false;
+    const lines = paragraph.split("\n").filter((line) => {
+      if (isInternalNote(line, language) || (inNote && !/[\u4e00-\u9fff]/.test(line) && (SELF_TALK.test(line) || SELF_INSTRUCTION.test(line)))) {
+        inNote = true;
+        return false;
+      }
+      inNote = false;
+      return true;
+    });
     return lines.length ? [lines.join("\n")] : [];
   });
   const cleaned = kept.join("\n\n").trim();

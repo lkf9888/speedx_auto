@@ -155,3 +155,34 @@ describe("a coupon moves both ends of the range by its own amount", () => {
     expect(before.totalHigh - after.totalHigh).toBe(10);
   });
 });
+
+// Codex review 2026-12-03 (second pass)
+describe("review fixes: filter, vehicles, jobs, discounts", () => {
+  const card = (service: string, vehicle: string) => buildTeamQuoteCard(vehicle, service, "x", "E-1");
+
+  it("filter keeps customer sentences and drops multi-line notes", () => {
+    expect(stripInternalNotes("According to our rules, the inspection fee is waived if you have the repair done here.", "English")).toBe(
+      "According to our rules, the inspection fee is waived if you have the repair done here.",
+    );
+    const insured = "请把下面这句发给保险公司：\n\nPlease send me the repair estimate for my car after the inspection.";
+    expect(stripInternalNotes(insured, "Simplified Chinese")).toBe(insured);
+    expect(stripInternalNotes("Per the rules:\nSay oil change starts from $80.\nOne question only.\n\n您的车是什么型号？", "Simplified Chinese")).toBe("您的车是什么型号？");
+  });
+
+  it("Prius and Prius Prime are different cars; the make alone doesn't matter", () => {
+    expect(hasTeamQuote([card("Door repair", "2019 Toyota Prius")], card("Door repair", "2019 Toyota Prius Prime"))).toBe(false);
+    expect(hasTeamQuote([card("Door repair", "2019 Toyota Camry")], card("Door repair", "2019 Camry"))).toBe(true);
+  });
+
+  it("a door lock is not a door panel, and a door mirror is a side mirror", () => {
+    expect(jobCategory("Door lock actuator replacement")).not.toBe(jobCategory("Door replacement after collision"));
+    expect(jobCategory("Door mirror replacement")).toBe(jobCategory("Side mirror replacement"));
+  });
+
+  it("a discount never takes the range below zero", () => {
+    const base = { ...buildTeamQuoteCard("Car", "Labor", "x", "E-2"), kind: "labor" as const, totalLow: 0, totalHigh: 0, discount: { label: "free", low: 120, high: 120 } };
+    const range = estimateRanges(base);
+    expect(range.totalLow).toBeGreaterThanOrEqual(0);
+    expect(range.totalHigh).toBeGreaterThanOrEqual(0);
+  });
+});

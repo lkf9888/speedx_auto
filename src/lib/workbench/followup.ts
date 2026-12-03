@@ -66,7 +66,10 @@ export function offerPrices(card: EstimateCard, offer: Pick<FollowUpOffer, "kind
   const seen = estimateRanges(card);
   const base = withoutDiscount(card);
   const off = (total: number) => (offer.kind === "percent" ? cents((total * offer.value) / 100) : Math.min(offer.value, total));
-  const after = estimateRanges({ ...base, totalLow: cents(base.totalLow - off(base.totalLow)), totalHigh: cents(base.totalHigh - off(base.totalHigh)) });
+  // Worked out like the chat's own cards: the allowance on the undiscounted total, the offer off both ends after it.
+  const low = cents(off(base.totalLow));
+  const high = cents(off(base.totalHigh));
+  const after = estimateRanges({ ...base, totalLow: cents(base.totalLow - low), totalHigh: cents(base.totalHigh - high), discount: { label: "", low, high } });
   return {
     before: { low: seen.totalLow, high: seen.totalHigh },
     after: { low: after.totalLow, high: after.totalHigh },

@@ -68,21 +68,21 @@ const req = (body: unknown) => new Request("https://repair.speedxrental.com/api/
 
 describe("the offer and the email", () => {
   it("takes the offer off the range the customer saw", () => {
-    // Off the card's totals ($291.05–$317.84), then the ±10% allowance, as the website will show it.
-    expect(offerPrices(card(), { kind: "amount", value: 30 })).toMatchObject({ before: { low: 262, high: 350 }, after: { low: 235, high: 317 } });
-    expect(offerPrices(card(), { kind: "percent", value: 10 }).after).toEqual({ low: 236, high: 315 });
+    // The ±10% allowance on the card's totals ($291.05–$317.84), then the offer off both ends, as the website shows it ($30 off $262–$350).
+    expect(offerPrices(card(), { kind: "amount", value: 30 })).toMatchObject({ before: { low: 262, high: 350 }, after: { low: 232, high: 320 } });
+    expect(offerPrices(card(), { kind: "percent", value: 10 }).after).toEqual({ low: 233, high: 318 });
   });
 
   it("renders template C with the quote, the offer, the shop and an unsubscribe link, in the customer's language", () => {
     const zh = renderFollowUpEmail({ locale: "zh-CN", customerName: "Lin Wei", card: card(), offer: offer(), unsubscribeUrl: "https://speedxrental.com/unsubscribe/tok" });
     expect(zh.html).toContain("$262 – $350");
     expect(zh.html).toContain("− $30");
-    expect(zh.html).toContain("$235 – $317");
+    expect(zh.html).toContain("$232 – $320");
     expect(zh.html).toContain("Lin专属优惠");
     expect(zh.html).toContain("2026-11-30 前有效");
     expect(zh.html).toContain("https://speedxrental.com/unsubscribe/tok");
     expect(zh.html).toContain("2980 Number 3 Rd");
-    expect(zh.text).toContain("$235 – $317");
+    expect(zh.text).toContain("$232 – $320");
     const tw = renderFollowUpEmail({ locale: "zh-TW", customerName: "Lin", card: card(), offer: offer(), unsubscribeUrl: "u", toTraditional: (t) => t.replace("优惠", "優惠") });
     expect(tw.html).toContain("優惠");
     const en = renderFollowUpEmail({ locale: "en", customerName: "Lin", card: card(), offer: offer({ subject: "Your quote" }), unsubscribeUrl: "u" });
