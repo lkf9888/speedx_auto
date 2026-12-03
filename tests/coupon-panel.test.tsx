@@ -99,3 +99,17 @@ describe("a slow lookup", () => {
     expect(screen.queryByRole("button", { name: "核销这张券" })).not.toBeInTheDocument();
   });
 });
+
+describe("local KV for testing", () => {
+  it("is shared in one process, and never used in production or next to real credentials", async () => {
+    const { cloudflareKv } = await import("@/lib/workbench/kv");
+    const local = { WORKBENCH_KV_LOCAL: "1", NODE_ENV: "development" } as NodeJS.ProcessEnv;
+    const a = cloudflareKv(local)!;
+    await a.put("k", "v");
+    expect(await cloudflareKv(local)!.get("k")).toBe("v");
+    expect(cloudflareKv({ ...local, NODE_ENV: "production" } as NodeJS.ProcessEnv)).toBeNull();
+    expect(cloudflareKv({ NODE_ENV: "development" } as NodeJS.ProcessEnv)).toBeNull();
+    const real = cloudflareKv({ ...local, WORKBENCH_KV_ACCOUNT_ID: "a", WORKBENCH_KV_NAMESPACE_ID: "n", WORKBENCH_KV_API_TOKEN: "t" } as NodeJS.ProcessEnv, (async () => new Response("x", { status: 404 })) as never)!;
+    expect(await real.get("k")).toBeNull();
+  });
+});

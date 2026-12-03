@@ -24,6 +24,9 @@ export function cloudflareKv(env: NodeJS.ProcessEnv = process.env, fetchImpl: ty
   const account = env.WORKBENCH_KV_ACCOUNT_ID?.trim();
   const namespace = env.WORKBENCH_KV_NAMESPACE_ID?.trim();
   const token = env.WORKBENCH_KV_API_TOKEN?.trim();
+  // Local testing without Cloudflare: WORKBENCH_KV_LOCAL=1 keeps everything in this one server process's memory (lost on
+  // restart). Never in production, and never when real KV credentials are set, so it can't touch live data.
+  if ((!account || !namespace || !token) && env.WORKBENCH_KV_LOCAL === "1" && env.NODE_ENV !== "production") return localKv();
   if (!account || !namespace || !token) return null;
   const base = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/storage/kv/namespaces/${encodeURIComponent(namespace)}`;
 
@@ -76,6 +79,12 @@ export function cloudflareKv(env: NodeJS.ProcessEnv = process.env, fetchImpl: ty
       return keys;
     },
   };
+}
+
+/** One in-process store shared by every caller (the routes ask for a client on each request), for WORKBENCH_KV_LOCAL=1. */
+function localKv(): KvClient {
+  const shared = globalThis as { __workbenchLocalKv?: KvClient };
+  return (shared.__workbenchLocalKv ??= memoryKv());
 }
 
 /** In-memory KV for tests and local development. */
