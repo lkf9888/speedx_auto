@@ -9,7 +9,7 @@ import { runChat, type ChatTurn, type MessagesClient } from "@/lib/repair-chat/a
 import { estimateRanges, type EstimateCard } from "@/lib/repair-chat/pricing";
 import { RateLimiter } from "@/lib/repair-chat/rate-limit";
 import type { CatalogApi } from "@/lib/worldpac/catalog";
-import { getWorldpacClient } from "@/lib/worldpac/client";
+import { getCatalogApi, worldpacAvailable } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { signedInStaff } from "./staff-roster";
 import { attachmentBlocks, parseAttachments, type WorkbenchAttachment } from "./attachments";
@@ -158,10 +158,10 @@ let anthropic: MessagesClient | null = null;
 const defaultDeps: WorkbenchDeps = {
   user: (request) => signedInStaff(request.headers),
   client: () => (anthropic ??= new Anthropic()),
-  catalog: () => getWorldpacClient(),
+  catalog: () => getCatalogApi(),
   // Per staff member, generous: it's a work tool, but it still spends money.
   limiter: new RateLimiter({ perIpWindowMs: 10 * 60 * 1000, perIpWindowMax: 80, perIpDailyMax: 600, globalDailyMax: 3000 }),
-  configured: () => Boolean(process.env.ANTHROPIC_API_KEY && process.env.WORLDPAC_USERNAME && process.env.WORLDPAC_PASSWORD),
+  configured: () => Boolean(process.env.ANTHROPIC_API_KEY && worldpacAvailable()),
   log: (entry) => console.info("workbench", JSON.stringify(entry)),
   memory: () => getMemoryStore(),
   conversations: () => getConversationStore(),

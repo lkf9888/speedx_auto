@@ -32,7 +32,7 @@ import {
 import { forCustomer, type EstimateCard } from "@/lib/repair-chat/pricing";
 import type { ChatEvent } from "@/lib/repair-chat/tools";
 import type { CatalogApi } from "@/lib/worldpac/catalog";
-import { getWorldpacClient } from "@/lib/worldpac/client";
+import { getCatalogApi, worldpacAvailable } from "@/lib/worldpac/api";
 import { getWebsiteInbox, type WebsiteInbox } from "@/lib/workbench/website-inbox";
 
 const MAX_HISTORY = 30;
@@ -109,8 +109,7 @@ export function parseBody(raw: unknown): ChatRequestBody | null {
 export function isConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
     env.ANTHROPIC_API_KEY &&
-      env.WORLDPAC_USERNAME &&
-      env.WORLDPAC_PASSWORD &&
+      worldpacAvailable(env) &&
       env.REPAIR_CHAT_ENABLED !== "false",
   );
 }
@@ -131,11 +130,12 @@ export function isEvalRequest(request: Request, expectedSha256: string = EVAL_TO
   return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
 
-export function clientIp(request: Request): string {
+export function clientIp(request: Request, env: NodeJS.ProcessEnv = process.env): string {
   return (
     request.headers.get("cf-connecting-ip") ??
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
+    // A dev server on a developer's machine has no proxy in front: that is the machine itself (so REPAIR_CHAT_IP_ALLOWLIST=127.0.0.1 works locally).
+    (env.NODE_ENV === "production" ? "unknown" : "127.0.0.1")
   );
 }
 
@@ -273,7 +273,7 @@ function shared(): Shared {
 
 const defaultDeps: RouteDeps = {
   client: () => (anthropic ??= new Anthropic()),
-  catalog: () => getWorldpacClient(),
+  catalog: () => getCatalogApi(),
   limiter,
   configured: () => isConfigured(),
   notify: createLeadNotifier(),

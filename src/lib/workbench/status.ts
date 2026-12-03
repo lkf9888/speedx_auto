@@ -24,7 +24,7 @@ import { cachedDtSearch } from "@/lib/dt-tire/options";
 import { cleanVin } from "@/lib/gov/vpic";
 import { getTatoClient, tatoConfigured } from "@/lib/tato/client";
 import { cachedWheelmartSearch, getWheelmartClient, wheelmartConfigured } from "@/lib/wheelmart/client";
-import { getWorldpacClient } from "@/lib/worldpac/client";
+import { getCatalogApi, worldpacAvailable } from "@/lib/worldpac/api";
 import { WORKBENCH_MODEL } from "./assistant";
 import { cloudflareKv } from "./kv";
 
@@ -200,8 +200,8 @@ export function defaultChecks(env: NodeJS.ProcessEnv = process.env): StatusCheck
       purpose: "零件价格和库存、工时手册",
       supplier: true,
       run: async () => {
-        if (!env.WORLDPAC_USERNAME || !env.WORLDPAC_PASSWORD) return notConfigured();
-        const result = await getWorldpacClient().get<{ makes?: unknown[] }>(`vehicle/makesbyyear?id=2020&vehicleGroupID=2`);
+        if (!worldpacAvailable(env)) return notConfigured();
+        const result = await getCatalogApi(env).get<{ makes?: unknown[] }>(`vehicle/makesbyyear?id=2020&vehicleGroupID=2`);
         if (!result.makes?.length) throw new Error("登录成功但没有返回车型数据");
         return ok("已登录，车型目录正常");
       },

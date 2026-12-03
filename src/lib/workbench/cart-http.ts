@@ -4,7 +4,7 @@
  */
 import { addToWorldpacCart } from "@/lib/worldpac/cart";
 import { decodeVehicleKey, type CatalogApi } from "@/lib/worldpac/catalog";
-import { getWorldpacClient } from "@/lib/worldpac/client";
+import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { signedInStaff } from "./staff-roster";
 
@@ -17,7 +17,7 @@ export interface CartDeps {
 
 const defaultDeps: CartDeps = {
   user: (request) => signedInStaff(request.headers),
-  catalog: () => getWorldpacClient(),
+  catalog: () => getCatalogApi(),
   log: (entry) => console.info("workbench cart", JSON.stringify(entry)),
 };
 
