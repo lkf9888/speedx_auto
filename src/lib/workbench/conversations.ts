@@ -44,6 +44,18 @@ function isConversation(value: unknown): value is Conversation {
   return Boolean(c) && typeof c.id === "string" && Array.isArray(c.turns);
 }
 
+/** Whether the customer was never shown (some of) the replies in a website chat: they stay marked `held` until contact details arrive. */
+function unsentOf(c: Conversation): { unsent?: "all" | "some" } {
+  if (!c.website) return {};
+  // Only the website assistant's replies to the customer count: not staff's internal assistant, and not the placeholder for a failed answer.
+  const replies = c.turns.filter(
+    (t) => t.role === "assistant" && t.source === "website" && !t.event && !t.localOnly && !t.text.startsWith("（网站 AI 出错") && (t.text.trim() || t.estimates?.length),
+  );
+  const held = replies.filter((t) => t.held);
+  if (held.length === 0) return {};
+  return { unsent: held.length === replies.length ? "all" : "some" };
+}
+
 export function summarize(c: Conversation): ConversationSummary {
   const last = [...c.turns].reverse().find((t) => !t.event);
   const lastText = last ? last.text.trim() || (last.attachments?.length ? `📎 ${last.attachments[0].name}` : "") : "";
@@ -58,6 +70,7 @@ export function summarize(c: Conversation): ConversationSummary {
     ...(c.archived ? { archived: true } : {}),
     ...(c.website ? { website: c.website.name } : {}),
     ...(c.website?.callbackAt ? { callback: true } : {}),
+    ...unsentOf(c),
     createdAt: c.createdAt,
     ...(c.website
       ? {

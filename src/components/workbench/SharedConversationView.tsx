@@ -5,7 +5,7 @@ import { priceLabel } from "@/lib/workbench/price-tier";
 import type { SharedConversation } from "@/lib/workbench/shares";
 import { distinctJobs, QuoteSheetSummary } from "./QuoteSheetSummary";
 import { StaffQuoteCard } from "./StaffQuoteCard";
-import { HeldNotice, LogEvent, WebsiteEstimateCard, WebsiteVisitorBar } from "./WebsiteCards";
+import { HELD_GREY, HeldNotice, LogEvent, WebsiteEstimateCard, WebsiteVisitorBar } from "./WebsiteCards";
 
 const when = (at: number) =>
   new Date(at).toLocaleString("zh-CN", { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -66,7 +66,7 @@ export function SharedConversationView({ shared }: { shared: SharedConversation 
               ) : (
                 <div key={turn.id} className="space-y-2">
                   {turn.text && (
-                    <div className="wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%]">
+                    <div className={`wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%] ${turn.held ? HELD_GREY : ""}`} data-testid="ai-message" data-held={turn.held ? "true" : undefined}>
                       <p className="text-xs font-semibold text-[#027eb5]">🤖 {turn.source === "website" ? "网站 AI 客服" : turn.author === ASSISTANT ? "AI 助手" : "AI"}</p>
                       {turn.held && <HeldNotice />}
                       <p className="whitespace-pre-wrap">{turn.text}</p>

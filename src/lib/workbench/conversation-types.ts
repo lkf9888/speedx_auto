@@ -150,6 +150,8 @@ export interface ConversationSummary {
   website?: string;
   /** The website customer asked to be called back. */
   callback?: boolean;
+  /** Website chat: replies the customer hasn't seen (held until they leave a phone or email). "all": none of the replies went out; "some": a later one is still held. */
+  unsent?: "all" | "some";
   /** When the chat was started. */
   createdAt?: number;
   /** Follow-up status (website chats; unset = 未跟进), who set it and when, and what came with it. */

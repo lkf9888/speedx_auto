@@ -107,6 +107,12 @@ describe("the shared page", () => {
   it("marks the reply the customer didn't see, shows the log line and still hides plain errors", () => {
     render(<SharedConversationView shared={{ token: "x".repeat(22), createdBy: "kevin@x.com", createdAt: 1, expiresAt: Date.now() + 1e9, conversation }} />);
     expect(screen.getByTestId("held-notice")).toHaveTextContent("客人没看到这条回复和报价");
+    expect(screen.getByTestId("held-notice")).toHaveTextContent("未发出");
+    // Kevin, 2026-12-02: what the customer never saw is drawn grey, the reply and its card.
+    const bubble = screen.getByTestId("ai-message");
+    expect(bubble).toHaveAttribute("data-held", "true");
+    expect(bubble.className).toContain("grayscale");
+    expect(screen.getByTestId("website-estimate")).toHaveAttribute("data-held", "true");
     expect(screen.getByTestId("log-event")).toHaveTextContent("已向客人弹出留联系方式的表单");
     expect(screen.queryByText("网站 AI 出错")).not.toBeInTheDocument();
   });
@@ -125,6 +131,29 @@ describe("what the log records", () => {
     expect(event.localOnly).toBe(true);
     expect(historyFromTurns(c.turns).map((t) => t.text).join("|")).not.toContain("请客人留联系方式");
     expect(summarize(c).last).toBe("The team will confirm the price.");
+  });
+
+  it("marks the list entry unsent while replies are held, and clears it when contact details release them", async () => {
+    const store = new ConversationStore(memoryKv());
+    const inbox = new WebsiteInbox(store);
+    await inbox.exchange({ ...base, held: true });
+    expect(summarize((await store.get(websiteConversationId(base.thread)))!).unsent).toBe("all");
+    await inbox.contact(base.thread, { name: "", phone: "604-555-0182", locale: "zh-CN" });
+    expect(summarize((await store.get(websiteConversationId(base.thread)))!).unsent).toBeUndefined();
+    await inbox.exchange({ ...base, question: "more", reply: "again", held: true });
+    await inbox.exchange({ ...base, question: "and", reply: "later", held: false });
+    expect(summarize((await store.get(websiteConversationId(base.thread)))!).unsent).toBe("some");
+  });
+
+  it("doesn't count a failed answer or staff's internal assistant as a reply the customer got", async () => {
+    const store = new ConversationStore(memoryKv());
+    const inbox = new WebsiteInbox(store);
+    await inbox.exchange({ ...base, reply: "", failed: true } as never);
+    await inbox.exchange({ ...base, question: "again", held: true });
+    await store.change(websiteConversationId(base.thread), "staff@example.com", (c) => {
+      c.turns.push({ id: "int", role: "assistant", text: "internal cost note", author: "assistant", at: 9, quotes: [] } as never);
+    });
+    expect(summarize((await store.get(websiteConversationId(base.thread)))!).unsent).toBe("all");
   });
 
   it("notes when held replies are released by contact details, and only then", async () => {

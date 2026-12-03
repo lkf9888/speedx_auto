@@ -56,14 +56,17 @@ export function WebsiteVisitorBar({ visitor, onFollowUp }: { visitor: WebsiteVis
   );
 }
 
-/** The note on a reply the customer hasn't seen: it waits behind the contact form. */
+/** The label on a reply the customer hasn't seen: it waits for them to leave a phone number or email. The reply and its cards are drawn grey (HELD_GREY). */
 export function HeldNotice() {
   return (
-    <p data-testid="held-notice" className="-mx-1 mb-1 rounded bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">
-      ⚠ 客人没看到这条回复和报价：要先留电话或邮箱才能看，客人还没留
+    <p data-testid="held-notice" className="-mx-1 mb-1 rounded bg-neutral-300 px-2 py-1 text-xs font-semibold text-neutral-700">
+      ⏸ 未发出：客人没看到这条回复和报价，要先留电话或邮箱才能看，客人还没留
     </p>
   );
 }
+
+/** Grey for what the customer hasn't seen (Kevin, 2026-12-02), so staff tell at a glance what really went out. Added to the bubble and the cards. */
+export const HELD_GREY = "!bg-neutral-200 !text-neutral-500 opacity-70 grayscale";
 
 /** A line in the log about what the customer saw or did, not a message. */
 export function LogEvent({ text, at }: { text: string; at?: number }) {
@@ -82,8 +85,8 @@ export function WebsiteEstimateCard({ card: stored, held = false }: { card: Esti
   const { totalLow, totalHigh } = estimateRanges(card);
   const labor = (card.kind ?? "labor") === "labor";
   return (
-    <article data-testid="website-estimate" className="max-w-xl rounded-lg border border-[color:var(--wb-line)] bg-white px-4 py-3 text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
-      <p className="text-xs font-semibold text-[color:var(--wb-muted)]">{held ? "报价卡（客人留了联系方式才会看到）" : "客人看到的报价卡"} · {card.id}</p>
+    <article data-testid="website-estimate" data-held={held ? "true" : undefined} className={`max-w-xl rounded-lg border border-[color:var(--wb-line)] bg-white px-4 py-3 text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${held ? HELD_GREY : ""}`}>
+      <p className="text-xs font-semibold text-[color:var(--wb-muted)]">{held ? "未发出的报价卡（客人留了联系方式才会看到）" : "客人看到的报价卡"} · {card.id}</p>
       <p className="mt-1 font-medium text-[color:var(--wb-text)]">{[card.service, card.position].filter(Boolean).join(" · ")}</p>
       {card.vehicle && card.vehicle !== "—" && <p className="text-xs text-[color:var(--wb-muted)]">{card.vehicle}</p>}
       {card.kind === "team_quote" ? (
@@ -93,7 +96,7 @@ export function WebsiteEstimateCard({ card: stored, held = false }: { card: Esti
       )}
       {card.discount && (
         <p data-testid="website-estimate-discount" className="text-xs font-semibold text-amber-800">
-          已减“{card.discount.label}” −{range(Math.round(card.discount.low), Math.round(card.discount.high))}（调教对外助手里设的折扣）
+          已减“{card.discount.label}” −{range(Math.round(card.discount.low), Math.round(card.discount.high))}{/coupon|优惠券/i.test(card.discount.label) ? "（欢迎优惠券）" : "（调教对外助手里设的折扣）"}
         </p>
       )}
       {labor && card.laborHours > 0 && (

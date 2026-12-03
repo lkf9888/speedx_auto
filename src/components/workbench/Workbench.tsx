@@ -33,7 +33,7 @@ import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
 import type { ChannelsReady } from "@/lib/messaging/plan";
 import { ChannelBadge, CustomerMessageBox } from "./CustomerMessageBox";
-import { HeldNotice, LogEvent, WebsiteEstimateCard, WebsiteVisitorBar } from "./WebsiteCards";
+import { HELD_GREY, HeldNotice, LogEvent, WebsiteEstimateCard, WebsiteVisitorBar } from "./WebsiteCards";
 import { FollowChip, FollowFilterBar, FollowStatusControl, FollowSummaryPanel, OverdueTag, type FollowFilter } from "./FollowStatus";
 import { isOverdue } from "@/lib/workbench/follow-status";
 
@@ -878,6 +878,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     <span className="flex items-baseline justify-between gap-2">
                       <span data-testid="conversation-title" className="truncate text-[0.95rem] text-[color:var(--wb-text)]">
                         {c.callback && <span className="mr-1 rounded bg-red-600 px-1 text-xs font-semibold text-white">要回电</span>}
+                        {c.unsent && (
+                          <span data-testid="unsent-tag" title="客人没看到被扣住的回复和报价：要先留电话或邮箱" className="mr-1 rounded bg-neutral-300 px-1 text-xs font-semibold text-neutral-700">
+                            {c.unsent === "all" ? "未发出" : "部分未发出"}
+                          </span>
+                        )}
                         {c.website !== undefined && isOverdue(c, nowMs) && <OverdueTag />}
                         {c.website !== undefined && ((c.follow ?? "new") !== "new" || c.contactAt !== undefined) && <FollowChip state={c.follow ?? "new"} className="mr-1" />}
                         {c.website !== undefined &&
@@ -1177,7 +1182,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               ) : (
                 <div key={turn.id ?? index} className="space-y-2" data-side="right">
                   {turn.text && (
-                    <div className="wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%]" data-testid="ai-message">
+                    <div className={`wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%] ${turn.held ? HELD_GREY : ""}`} data-testid="ai-message" data-held={turn.held ? "true" : undefined}>
                       <p className="text-xs font-semibold text-[color:var(--wa-ai-name,#027eb5)]">🤖 {turn.source === "website" ? "网站 AI 客服" : "AI 助手"}</p>
                       {turn.held && <HeldNotice />}
                       <p className="whitespace-pre-wrap">{turn.text}</p>
