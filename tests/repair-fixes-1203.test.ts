@@ -293,3 +293,19 @@ describe("leak filter, third pass", () => {
     expect(isInternalNote("We should quote the starting price and request the model next.", "English")).toBe(true);
   });
 });
+
+// Codex re-review of c276e0d
+describe("fourth pass", () => {
+  it("comma-joined instructions are still dropped, 'We need to request the vehicle details' is not", () => {
+    expect(isInternalNote("Say oil change starts from $80, ask for the vehicle details next.", "English")).toBe(true);
+    const fine = "We need to request the vehicle details to find the correct filter.";
+    expect(stripInternalNotes(fine, "English")).toBe(fine);
+  });
+
+  it("quantity questions, bookings and glued make+model go to the model", () => {
+    expect(scriptedReply("换机油需要多少升？", [], "Simplified Chinese", null)).toBeNull();
+    expect(scriptedReply("How much is an oil change? Can I book tomorrow?", [], "English", null)).toBeNull();
+    expect(scriptedReply("How much is an oil change for a BMW328i?", [], "English", null)).toBeNull();
+    expect(scriptedReply("换机油多少钱", [], "Simplified Chinese", null)).not.toBeNull();
+  });
+});

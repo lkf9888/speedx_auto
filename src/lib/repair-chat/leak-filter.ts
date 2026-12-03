@@ -18,7 +18,7 @@ const SELF_INSTRUCTION = new RegExp(
   [
     "\\b(one question only|usage guideline line|no specific vehicle (is )?named|named vehicle|the customer (has not|hasn'?t|did not|didn'?t|named|asked|wants)|add the (usage )?guideline)\\b",
     // Commands to itself only at the start of a sentence (or after "so"), never inside "We ask for the vehicle details".
-    "(^|[.!?]\\s+|,\\s*so\\s+)(ask for (the )?(year\\/make\\/model|vehicle|year|car)\\b|give the [\\u201c\"][^\"\\u201d]{0,30}[\\u201d\"] line)",
+    "(^|[.!?,;]\\s+|,\\s*so\\s+)(ask for (the )?(year\\/make\\/model|vehicle|year|car)\\b|give the [\\u201c\"][^\"\\u201d]{0,30}[\\u201d\"] line)",
   ].join("|"),
   "i",
 );
@@ -28,7 +28,7 @@ const SELF_TALK =
   /^\s*(say|ask|don'?t|do not|never|call|add|keep|reply|answer|mention|quote|give)\b|\b(i should|i need to|i will|i'?ll|i must|the customer|the user|customer'?s|user'?s)\b|\b(we|i) (should|need to|must|will|can) (quote|ask|call|say|give|add|request|reply|answer)\b/i;
 
 /** The model planning its own next move in the first person, in any reply language. */
-const OWN_PLAN = /\b(we|i) (should|need to|must|will now) (quote|ask for|request|say|give|add|reply|answer)\b[^.]*\b(starting price|the customer|the vehicle|the model|details next|the line)\b/i;
+const OWN_PLAN = /\b(we|i) (should|need to|must|will now) (quote|ask for|request|say|give|add|reply|answer)\b[^.]*\b(starting price|the customer|details next|the line)\b/i;
 
 /** Vocabulary of a note about the conversation itself (a plain sentence like the shop's opening hours has none of it). */
 const NOTE_WORDS = /\b(vehicle|quote|price|customer|reply|answer|ask|say|line|rules?|tool|question|estimate|oil change|mention)\b/i;
