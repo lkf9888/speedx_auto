@@ -133,6 +133,42 @@ describe("Turo host repair landing page", () => {
     for (const [, after] of mentions) expect(after).toMatch(/^(?:\s+supported\b|[,.。；;，）)"]|\s*$)/i);
   });
 
+  it.each(locales)("lists one Turo inspection row at $80 with no appointment, and the cleaning prices, in %s", async (locale) => {
+    const copy = getTuroHostsCopy(locale);
+    const { view } = await renderPage(locale);
+    const rows = [...view.container.querySelectorAll("tbody tr")];
+    const find = (pattern: RegExp) => rows.filter((row) => pattern.test(row.textContent ?? ""));
+    // Wording is matched per locale, so a Simplified string in the Traditional copy (or the reverse) fails.
+    const words = {
+      en: { inspection: /Turo vehicle annual inspection/, old: /Turo-ready/, noAppointment: /No appointment needed/, cleaning: /Interior cleaning/, gps: /free installation/, brake: /free brake check/, catalogInspection: /annual inspection/, catalogCleaning: /Interior cleaning/ },
+      "zh-CN": { inspection: /Turo 车辆年检/, old: /出车前检查/, noAppointment: /不需预约/, cleaning: /内部清洁/, gps: /免费安装/, brake: /免费检查刹车/, catalogInspection: /年检/, catalogCleaning: /内部清洁/ },
+      "zh-TW": { inspection: /Turo 車輛年檢/, old: /出車前檢查/, noAppointment: /不需預約/, cleaning: /內部清潔/, gps: /免費安裝/, brake: /免費檢查剎車/, catalogInspection: /年檢/, catalogCleaning: /內部清潔/ },
+    }[locale];
+    const price = (row: Element) => row.querySelector("td")?.textContent?.trim();
+
+    // Annual inspection and the old "Turo-ready inspection" are one service: one row, exactly $80, no appointment.
+    const inspection = find(words.inspection);
+    expect(inspection).toHaveLength(1);
+    expect(price(inspection[0])).toBe("$80");
+    expect(inspection[0].querySelector("th")?.textContent).toMatch(words.noAppointment);
+    expect(find(words.old)).toHaveLength(0);
+    expect(copy.serviceCatalog.filter((item) => words.catalogInspection.test(item))).toHaveLength(1);
+    expect(copy.serviceCatalog.some((item) => /Turo-ready|出车前检查|出車前檢查/.test(item))).toBe(false);
+    // Interior cleaning is a posted price again, exactly "$20 / $40", and is in the schema catalog.
+    const cleaning = find(words.cleaning);
+    expect(cleaning).toHaveLength(1);
+    expect(price(cleaning[0])).toBe("$20 / $40");
+    expect(copy.serviceCatalog.filter((item) => words.catalogCleaning.test(item))).toHaveLength(1);
+    // Free estimate, free GPS installation and the free brake check with a tire swap stay.
+    expect(find(/GPS/)[0].textContent).toMatch(words.gps);
+    expect(find(/Winter|冬季/)[0].textContent).toMatch(words.brake);
+    // Protection is explained only with facts already on the page: ICBC claim help and the Turo damage paperwork.
+    const protection = copy.services[0].body;
+    expect(protection).toContain("Bridgeport Collision");
+    expect(protection).not.toMatch(/warrant|guarantee|保修|保固|质保|質保/i);
+    expect(protection).not.toMatch(/SpeedX (?:is|是)[^.。]{0,20}ICBC/i);
+  });
+
   it.each(locales)("draws a map of the shop and YVR from real coordinates, with no text inside SVGs, in %s", async (locale) => {
     const copy = getTuroHostsCopy(locale);
     const { view } = await renderPage(locale);
