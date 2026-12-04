@@ -169,6 +169,44 @@ describe("Turo host repair landing page", () => {
     expect(protection).not.toMatch(/SpeedX (?:is|是)[^.。]{0,20}ICBC/i);
   });
 
+  it.each(locales)("draws \"Turo\" in headings as a self-made lettermark, keeps the real word, and says SpeedX is not affiliated, in %s", async (locale) => {
+    const copy = getTuroHostsCopy(locale);
+    const { view } = await renderPage(locale);
+    const h1 = screen.getByRole("heading", { level: 1 });
+
+    // The word stays in the page (sr-only) for search and screen readers; the drawing is decorative and holds no text.
+    expect(h1).toHaveTextContent(copy.title);
+    expect(h1.querySelectorAll("svg")).toHaveLength(1);
+    expect(h1.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(h1.querySelector(".sr-only")?.textContent).toBe("Turo");
+    expect(h1.querySelector("svg image, svg text")).toBeNull();
+    for (const title of [copy.servicesTitle, copy.whyTitle, copy.ctaTitle]) {
+      const heading = screen.getByRole("heading", { level: 2, name: title });
+      expect(heading.querySelectorAll("svg")).toHaveLength(1);
+    }
+    // No image files for the lettermark, and the page does not borrow Turo wording of certification.
+    expect(view.container.querySelectorAll("img")).toHaveLength(0);
+    const note = screen.getByTestId("turo-disclaimer");
+    expect(note).toHaveTextContent(copy.disclaimer);
+    expect(note.textContent).toMatch(locale === "en" ? /not affiliated with/ : locale === "zh-CN" ? /没有隶属关系/ : /沒有隸屬關係/);
+    expect(note.textContent).toMatch(locale === "en" ? /independent/ : locale === "zh-CN" ? /独立/ : /獨立/);
+  });
+
+  it("fades the map edges instead of drawing a hard frame", async () => {
+    await renderPage("en");
+    const map = screen.getByTestId("turo-map");
+    const masked = [...map.querySelectorAll<HTMLElement>("div")].find((el) => el.style.maskImage || el.style.webkitMaskImage);
+
+    // The mask is a gradient that ends fully transparent (jsdom drops the -webkit- twin, which the component sets for older Safari).
+    expect(masked).toBeTruthy();
+    const inline = masked?.getAttribute("style") ?? "";
+    expect(inline).toMatch(/(^|[;\s])mask-image:\s*radial-gradient\([^;]*transparent 100%\)/);
+    // The 125% phone crop must be clipped, or the page scrolls sideways at 375px.
+    expect(map.querySelector("div")?.className).toMatch(/overflow-hidden/);
+    expect(map.className).not.toMatch(/ring|border|shadow/);
+    expect(map.querySelector("div")?.className ?? "").not.toMatch(/ring|border/);
+  });
+
   it.each(locales)("draws a map of the shop and YVR from real coordinates, with no text inside SVGs, in %s", async (locale) => {
     const copy = getTuroHostsCopy(locale);
     const { view } = await renderPage(locale);
