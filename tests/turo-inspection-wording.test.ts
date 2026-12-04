@@ -39,8 +39,22 @@ describe("Turo inspection wording matches the hosts page", () => {
   it("keeps the tool away from a Turo inspection and lists the two no-tool price exceptions", () => {
     const tool = TOOLS.find((t) => t.name === "get_shop_service_price");
     expect(tool?.description).toMatch(/Do not use it for a Turo annual inspection/);
-    expect(SYSTEM_PROMPT).toMatch(/only two exceptions are the oil change "from \$80" and the Turo annual inspection \$80/);
+    expect(SYSTEM_PROMPT).toMatch(/only exceptions are the oil change "from \$80", the Turo annual inspection \$80 and the pre-purchase inspection \$80/);
     expect(turoLine).toMatch(/do not call get_shop_service_price/);
     expect(turoLine).toMatch(/end with your usual one short question/);
+  });
+
+  it("answers the pre-purchase inspection as the hosts page does: $80, bring the car to the shop, no waiver", () => {
+    const line = SYSTEM_PROMPT.split("\n").find((l) => l.startsWith("- Pre-purchase inspection")) ?? "";
+    expect(line).toContain("$80");
+    expect(line).toMatch(/brings the car to the shop/);
+    expect(line).toMatch(/never mention a waiver/);
+    expect(line).toMatch(/do not call get_shop_service_price/);
+    expect(line).not.toMatch(/\$120|commission|Yelp|%/i);
+    const row = getTuroHostsCopy("en").rows.find((r) => /pre-purchase/i.test(r.service));
+    expect(row?.price).toBe("$80");
+    expect(row?.service).toMatch(/bring the car to our shop/);
+    const tool = TOOLS.find((t) => t.name === "get_shop_service_price");
+    expect(tool?.description).toMatch(/pre-purchase inspection/);
   });
 });
