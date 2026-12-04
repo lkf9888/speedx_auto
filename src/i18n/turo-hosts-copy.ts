@@ -21,6 +21,11 @@ export interface TuroHostsCopy {
   whatsappText: string;
   whyTitle: string;
   why: Array<{ title: string; body: string }>;
+  stepsTitle: string;
+  /** Four steps, in order: estimate, drop off, inspect and repair, free delivery to YVR. */
+  steps: Array<{ title: string; body: string }>;
+  /** Short captions for the illustrations; no text is drawn inside the SVGs. */
+  art: { shopSub: string; route: string; delivery: string; dayTitle: string; morning: string; afternoon: string };
   pricesTitle: string;
   columns: { service: string; price: string };
   rows: Array<{ service: string; price: string }>;
@@ -71,6 +76,21 @@ const en: TuroHostsCopy = {
       body: "SpeedX runs its own fleet on Turo with 5,000+ trips. We fix your car. We don't touch your guests, your pricing or your bookings.",
     },
   ],
+  stepsTitle: "How it works",
+  steps: [
+    { title: "Get a free estimate", body: "Tell us your car and the problem online, or on WhatsApp or WeChat. We quote before any work starts." },
+    { title: "Drop off at our shop", body: "Bring the car to our shop next to YVR. An oil change and check dropped off in the morning is ready the same afternoon." },
+    { title: "We inspect, quote and repair", body: "For bigger jobs we inspect first, quote first, and send photos on WhatsApp or WeChat as we go." },
+    { title: "Free delivery to YVR", body: "After every repair we deliver your car to YVR for free (airport parking is paid by the owner), ready for your next trip." },
+  ],
+  art: {
+    shopSub: "Richmond",
+    route: "A few minutes from YVR",
+    delivery: "Free delivery to YVR after every repair",
+    dayTitle: "Oil change and check",
+    morning: "Morning: drop off",
+    afternoon: "Same afternoon: pick up",
+  },
   pricesTitle: "Services and prices",
   columns: { service: "Service", price: "Price" },
   rows: [
@@ -174,6 +194,21 @@ const zhCN: TuroHostsCopy = {
       body: "SpeedX 在 Turo 上有自己的车队，公开行程 5,000 多次。我们只修车，不碰你的客人、定价和订单。",
     },
   ],
+  stepsTitle: "服务流程",
+  steps: [
+    { title: "免费估价", body: "在线或通过 WhatsApp、微信告诉我们车型和问题。开工前先报价。" },
+    { title: "把车送到店里", body: "把车开到 YVR 旁边的店里。换机油加检查，上午送来、下午取车。" },
+    { title: "先检查、先报价、再修", body: "大一点的活先检查、先报价，修的过程拍照发 WhatsApp 或微信。" },
+    { title: "免费送到 YVR", body: "每次修好，我们免费把车送到 YVR（机场停车费由车主支付），让车早点回到 Turo 接单。" },
+  ],
+  art: {
+    shopSub: "列治文",
+    route: "离 YVR 只要几分钟",
+    delivery: "每次修好免费送到 YVR",
+    dayTitle: "换机油加检查",
+    morning: "上午：送来",
+    afternoon: "当天下午：取车",
+  },
   pricesTitle: "服务和价格",
   columns: { service: "服务", price: "价格" },
   rows: [
@@ -277,6 +312,21 @@ const zhTW: TuroHostsCopy = {
       body: "SpeedX 在 Turo 上有自己的車隊，公開行程 5,000 多次。我們只修車，不碰你的客人、定價和訂單。",
     },
   ],
+  stepsTitle: "服務流程",
+  steps: [
+    { title: "免費估價", body: "在線上或透過 WhatsApp、微信告訴我們車款和問題。開工前先報價。" },
+    { title: "把車送到店裡", body: "把車開到 YVR 旁邊的店裡。換機油加檢查，上午送來、下午取車。" },
+    { title: "先檢查、先報價、再修", body: "大一點的活先檢查、先報價，修的過程拍照傳 WhatsApp 或微信。" },
+    { title: "免費送到 YVR", body: "每次修好，我們免費把車送到 YVR（機場停車費由車主支付），讓車早點回到 Turo 接單。" },
+  ],
+  art: {
+    shopSub: "列治文",
+    route: "離 YVR 只要幾分鐘",
+    delivery: "每次修好免費送到 YVR",
+    dayTitle: "換機油加檢查",
+    morning: "上午：送來",
+    afternoon: "當天下午：取車",
+  },
   pricesTitle: "服務和價錢",
   columns: { service: "服務", price: "價錢" },
   rows: [

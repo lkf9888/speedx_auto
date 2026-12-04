@@ -5,6 +5,7 @@ import { ContactBar } from "@/components/ContactBar";
 import { Container } from "@/components/Container";
 import { LocationMap } from "@/components/LocationMap";
 import { StructuredData } from "@/components/StructuredData";
+import { TuroBadge, TuroRouteArt, TuroStepFlow, type TuroIconName } from "@/components/TuroHostsArt";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
@@ -45,6 +46,7 @@ export default async function TuroHostsPage({
   // The estimate button needs the assistant on the repair page; with it switched off the button is left out.
   const chatEnabled = process.env.NEXT_PUBLIC_REPAIR_CHAT_ENABLED === "true";
   const estimateHref = `${routePath(locale, "autoRepair")}?source=${TURO_HOSTS_SOURCE}#estimate`;
+  const whyIcons: TuroIconName[] = ["plane", "clock", "fleet"];
   const faqs = copy.faqs.map((faq) => ({ question: faq.question, answer: faq.answer }));
 
   const contacts = (placement: "hero" | "middle", theme: "light" | "dark" = "light") => (
@@ -84,7 +86,7 @@ export default async function TuroHostsPage({
       />
 
       <section className="bg-hero-gradient">
-        <Container className="py-10 sm:py-20 lg:py-24">
+        <Container className="grid items-center gap-10 py-10 sm:py-20 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-14 lg:py-24">
           <div className="max-w-3xl">
             <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-700">
               {copy.eyebrow}
@@ -105,6 +107,16 @@ export default async function TuroHostsPage({
             </ul>
             <div className="mt-8">{contacts("hero")}</div>
           </div>
+          <div className="mx-auto w-full max-w-md lg:max-w-none">
+            <TuroRouteArt art={copy.art} />
+          </div>
+        </Container>
+      </section>
+
+      <section id="how-it-works" className="bg-ink-50 py-10 sm:py-16">
+        <Container>
+          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.stepsTitle}</h2>
+          <TuroStepFlow steps={copy.steps} />
         </Container>
       </section>
 
@@ -112,9 +124,10 @@ export default async function TuroHostsPage({
         <Container>
           <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.whyTitle}</h2>
           <div className="mt-8 grid gap-5 md:grid-cols-3">
-            {copy.why.map((item) => (
+            {copy.why.map((item, index) => (
               <article key={item.title} className="rounded-2xl bg-white p-6 ring-1 ring-ink-100">
-                <h3 className="text-lg font-semibold text-ink-900">{item.title}</h3>
+                <TuroBadge name={whyIcons[index] ?? "fleet"} />
+                <h3 className="mt-4 text-lg font-semibold text-ink-900">{item.title}</h3>
                 <p className="mt-3 text-sm leading-7 text-ink-600">{item.body}</p>
               </article>
             ))}
