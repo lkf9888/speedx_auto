@@ -43,6 +43,8 @@ export interface TuroHostsCopy {
   serviceCatalog: string[];
   ctaTitle: string;
   ctaBody: string;
+  /** Not-affiliated statement shown under the hero buttons. */
+  disclaimer: string;
 }
 
 const en: TuroHostsCopy = {
@@ -170,6 +172,7 @@ const en: TuroHostsCopy = {
   ],
   ctaTitle: "Get your car back on Turo sooner.",
   ctaBody: "Contact us for a free estimate, or for a quote on parking, washing and airport delivery.",
+  disclaimer: "SpeedX Auto is an independent repair shop. We are not affiliated with, endorsed by or certified by Turo. Turo is a trademark of its owner, named here only to say who our services are for.",
 };
 
 const zhCN: TuroHostsCopy = {
@@ -297,6 +300,7 @@ const zhCN: TuroHostsCopy = {
   ],
   ctaTitle: "让你的车早点回到 Turo 接单",
   ctaBody: "联络我们获取免费估价，或获取停车代管、洗车、送机场的报价。",
+  disclaimer: "SpeedX Auto 是独立的修车店，与 Turo 没有隶属关系，也不是 Turo 官方认证或授权的服务商。Turo 是其所有者的商标，这里只用来说明我们的服务对象。",
 };
 
 const zhTW: TuroHostsCopy = {
@@ -424,6 +428,7 @@ const zhTW: TuroHostsCopy = {
   ],
   ctaTitle: "讓你的車早點回到 Turo 接單",
   ctaBody: "聯絡我們獲取免費估價，或獲取停車代管、洗車、送機場的報價。",
+  disclaimer: "SpeedX Auto 是獨立的修車店，與 Turo 沒有隸屬關係，也不是 Turo 官方認證或授權的服務商。Turo 是其所有者的商標，這裡只用來說明我們的服務對象。",
 };
 
 const copyByLocale: Record<Locale, TuroHostsCopy> = { en, "zh-CN": zhCN, "zh-TW": zhTW };

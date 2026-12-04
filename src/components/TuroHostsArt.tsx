@@ -136,69 +136,125 @@ const routeMid = (() => {
 /**
  * Simplified map of the shop and the YVR terminals, redrawn as vector paths from OpenStreetMap data at the real
  * coordinates (see scripts/build-turo-map.mjs). The SVG holds no text: labels are HTML from the page copy, and the
- * OpenStreetMap credit required by the licence is a visible link.
+ * OpenStreetMap credit required by the licence is a visible link. The picture has no hard border: its edges fade
+ * out through a mask. On phones it is cropped to 80% of its width (still holding both pins and their labels) so it
+ * can be taller and larger; labels live in the same scaled frame so they stay on their pins.
  */
+const FRAME = "absolute left-1/2 top-1/2 w-[125%] -translate-x-1/2 -translate-y-1/2 sm:w-full";
+const FADE = "radial-gradient(closest-side, #000 72%, transparent 100%)";
+
 export function TuroMap({ map }: { map: MapCopy }) {
   const shop = TURO_MAP.shop;
   const yvr = TURO_MAP.yvr;
+  const ratio = { aspectRatio: `${MAP_W} / ${MAP_H}` };
   return (
-    <figure data-testid="turo-map" className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-ink-100 sm:p-4">
-      <div className="relative overflow-hidden rounded-2xl bg-[#f3f2fa]" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
-        <svg aria-hidden focusable="false" viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="absolute inset-0 h-full w-full" fill="none">
-          <g fill="#cbd7f6">
-            {TURO_MAP.water.map((d, index) => (
-              <path key={index} d={d} />
-            ))}
-          </g>
-          <g stroke="#d3d3df" strokeWidth={7} strokeLinecap="round">
-            {TURO_MAP.runways.map((d, index) => (
-              <path key={index} d={d} />
-            ))}
-          </g>
-          <path d={TURO_MAP.minorRoads} stroke="#dcdbe8" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TURO_MAP.minorRoads} stroke="#fff" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TURO_MAP.majorRoads} stroke="#c9c6dc" strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TURO_MAP.majorRoads} stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TURO_MAP.route.path} stroke="#fff" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TURO_MAP.route.path} stroke="#4a2ee6" strokeWidth={4.4} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-
-        <span
-          className="absolute -translate-x-1/2 -translate-y-[170%] whitespace-nowrap rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-brand-700 shadow-sm ring-1 ring-brand-200"
-          style={{ left: pct(routeMid[0], MAP_W), top: pct(routeMid[1], MAP_H) }}
-        >
-          {map.route}
-        </span>
-
-        <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(yvr.x, MAP_W), top: pct(yvr.y, MAP_H) }}>
-          <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900 text-white ring-4 ring-white">
-            <TuroIcon name="plane" className="h-5 w-5" />
-          </span>
-          <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-xs font-bold text-ink-900 shadow-sm">
-            {map.yvr}
-          </span>
+    <figure data-testid="turo-map">
+      <div className="relative aspect-[5/4] w-full overflow-hidden sm:aspect-[3/2]">
+        <div className="absolute inset-0" style={{ maskImage: FADE, WebkitMaskImage: FADE }}>
+          <div className={FRAME} style={ratio}>
+            <svg aria-hidden focusable="false" viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="absolute inset-0 h-full w-full" fill="none">
+              <rect width={MAP_W} height={MAP_H} fill="#f3f2fa" />
+              <g fill="#cbd7f6">
+                {TURO_MAP.water.map((d, index) => (
+                  <path key={index} d={d} />
+                ))}
+              </g>
+              <g stroke="#d3d3df" strokeWidth={7} strokeLinecap="round">
+                {TURO_MAP.runways.map((d, index) => (
+                  <path key={index} d={d} />
+                ))}
+              </g>
+              <path d={TURO_MAP.minorRoads} stroke="#dcdbe8" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={TURO_MAP.minorRoads} stroke="#fff" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={TURO_MAP.majorRoads} stroke="#c9c6dc" strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={TURO_MAP.majorRoads} stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={TURO_MAP.route.path} stroke="#fff" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={TURO_MAP.route.path} stroke="#4a2ee6" strokeWidth={4.4} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
         </div>
 
-        <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(shop.x, MAP_W), top: pct(shop.y, MAP_H) }}>
-          <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-white ring-4 ring-white">
-            <TuroIcon name="wrench" className="h-5 w-5" />
-          </span>
-          <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-center text-xs font-bold leading-4 text-ink-900 shadow-sm">
-            {map.shop}
-            <span className="block text-[10px] font-medium text-ink-500">{map.shopSub}</span>
-          </span>
+        <div className="absolute inset-0">
+          <div className={FRAME} style={ratio}>
+            <span
+              className="absolute -translate-x-1/2 -translate-y-[170%] whitespace-nowrap rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-brand-700 shadow-sm ring-1 ring-brand-200 sm:text-sm"
+              style={{ left: pct(routeMid[0], MAP_W), top: pct(routeMid[1], MAP_H) }}
+            >
+              {map.route}
+            </span>
+
+            <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(yvr.x, MAP_W), top: pct(yvr.y, MAP_H) }}>
+              <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900 text-white ring-4 ring-white sm:h-11 sm:w-11">
+                <TuroIcon name="plane" className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
+              <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-xs font-bold text-ink-900 shadow-sm sm:text-sm">
+                {map.yvr}
+              </span>
+            </div>
+
+            <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(shop.x, MAP_W), top: pct(shop.y, MAP_H) }}>
+              <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-white ring-4 ring-white sm:h-11 sm:w-11">
+                <TuroIcon name="wrench" className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
+              <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-center text-xs font-bold leading-4 text-ink-900 shadow-sm sm:text-sm sm:leading-5">
+                {map.shop}
+                <span className="block text-[10px] font-medium text-ink-500 sm:text-xs">{map.shopSub}</span>
+              </span>
+            </div>
+          </div>
         </div>
 
         <a
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
           rel="noopener noreferrer"
-          className="absolute bottom-0 right-0 rounded-tl-md bg-white/85 px-1.5 py-0.5 text-[10px] leading-4 text-ink-600 hover:text-brand-700"
+          className="absolute bottom-1 right-1 rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] leading-4 text-ink-600 hover:text-brand-700"
         >
           {map.credit}
         </a>
       </div>
-      <figcaption className="px-1 pb-1 pt-3 text-sm font-medium leading-6 text-ink-700">{map.caption}</figcaption>
+      <figcaption className="px-1 pt-2 text-sm font-medium leading-6 text-ink-700">{map.caption}</figcaption>
     </figure>
+  );
+}
+
+/**
+ * The word "Turo" set as a plain, self-drawn lettermark for headlines: four monoline letters with heavy round
+ * strokes (own geometry, not a trace or copy of any company's logo). The real word stays in the page for search
+ * and screen readers; the drawing is decorative. The page states that SpeedX is not affiliated with Turo.
+ */
+export function TuroName({ tone = "light" }: { tone?: "light" | "dark" }) {
+  const colour = tone === "dark" ? "text-brand-300" : "text-brand-500";
+  return (
+    <>
+      <span className="sr-only">Turo</span>
+      <svg
+        aria-hidden
+        focusable="false"
+        viewBox="0 0 92 40"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`mx-[0.04em] inline-block h-[0.9em] w-auto align-[-0.1em] ${colour}`}
+      >
+        <path d="M9 4v20q0 7 7 7h3M3 13h16" />
+        <path d="M27 12v11q0 8 8 8t8-8M43 12v19" />
+        <path d="M52 31V12M52 21q0-9 9-9h2" />
+        <circle cx="77" cy="21.5" r="10" />
+      </svg>
+    </>
+  );
+}
+
+/** Renders a heading string with every "Turo" drawn as the lettermark. */
+export function TuroTitle({ text, tone = "light" }: { text: string; tone?: "light" | "dark" }) {
+  return (
+    <>
+      {text.split(/(Turo)/).map((part, index) =>
+        part === "Turo" ? <TuroName key={index} tone={tone} /> : <span key={index}>{part}</span>,
+      )}
+    </>
   );
 }

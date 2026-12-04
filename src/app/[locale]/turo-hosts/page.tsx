@@ -5,7 +5,7 @@ import { ContactBar } from "@/components/ContactBar";
 import { Container } from "@/components/Container";
 import { LocationMap } from "@/components/LocationMap";
 import { StructuredData } from "@/components/StructuredData";
-import { TuroBadge, TuroIcon, TuroMap, type TuroIconName } from "@/components/TuroHostsArt";
+import { TuroBadge, TuroIcon, TuroMap, TuroTitle, type TuroIconName } from "@/components/TuroHostsArt";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
@@ -87,33 +87,38 @@ export default async function TuroHostsPage({
       />
 
       <section className="bg-hero-gradient">
-        <Container className="grid items-center gap-10 py-10 sm:py-20 lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-14 lg:py-24">
-          <div className="max-w-3xl">
+        <Container className="grid gap-x-12 gap-y-8 py-10 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:py-20">
+          <div className="max-w-3xl lg:col-start-1 lg:row-start-1">
             <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-700">
               {copy.eyebrow}
             </span>
-            <h1 className="mt-4 text-balance text-[1.9rem] font-extrabold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl lg:text-6xl">
-              {copy.title}
+            <h1 className="mt-4 text-balance text-[1.9rem] font-extrabold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl">
+              <TuroTitle text={copy.title} />
             </h1>
             <p data-testid="answer-summary" className="mt-4 leading-7 text-ink-600 sm:mt-6 sm:text-lg sm:leading-8">
               {copy.subtitle}
             </p>
-            <ol data-testid="hero-services" className="mt-6 grid gap-3 sm:grid-cols-3">
-              {copy.services.map((service, index) => (
-                <li key={service.title} className="rounded-2xl bg-white p-4 ring-1 ring-brand-100">
-                  <span className="flex items-center gap-2.5">
-                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
-                      <TuroIcon name={serviceIcons[index] ?? "wrench"} className="h-[18px] w-[18px]" />
-                    </span>
-                    <span className="font-semibold leading-5 text-ink-900">{service.title}</span>
-                  </span>
-                  <span className="mt-2 block text-sm leading-6 text-ink-600">{service.summary}</span>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-8">{contacts("hero")}</div>
           </div>
-          <div className="mx-auto w-full max-w-xl lg:max-w-none">
+          <ol data-testid="hero-services" className="grid gap-3 sm:grid-cols-3 lg:col-span-2 lg:row-start-3">
+            {copy.services.map((service, index) => (
+              <li key={service.title} className="rounded-2xl bg-white p-4 ring-1 ring-brand-100">
+                <span className="flex items-center gap-2.5">
+                  <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
+                    <TuroIcon name={serviceIcons[index] ?? "wrench"} className="h-[18px] w-[18px]" />
+                  </span>
+                  <span className="font-semibold leading-5 text-ink-900">{service.title}</span>
+                </span>
+                <span className="mt-2 block text-sm leading-6 text-ink-600">{service.summary}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="max-w-3xl lg:col-start-1 lg:row-start-2">
+            {contacts("hero")}
+            <p data-testid="turo-disclaimer" className="mt-4 max-w-xl text-xs leading-5 text-ink-500">
+              {copy.disclaimer}
+            </p>
+          </div>
+          <div className="mx-auto w-full max-w-2xl lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-w-none lg:self-center">
             <TuroMap map={copy.map} />
           </div>
         </Container>
@@ -121,7 +126,7 @@ export default async function TuroHostsPage({
 
       <section id="services" className="bg-ink-50 py-10 sm:py-16">
         <Container>
-          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.servicesTitle}</h2>
+          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl"><TuroTitle text={copy.servicesTitle} /></h2>
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {copy.services.map((service, index) => (
               <article key={service.title} className="flex flex-col rounded-2xl bg-white p-6 ring-1 ring-ink-100">
@@ -141,7 +146,7 @@ export default async function TuroHostsPage({
 
       <section className="py-10 sm:py-16">
         <Container>
-          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.whyTitle}</h2>
+          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl"><TuroTitle text={copy.whyTitle} /></h2>
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {copy.why.map((item, index) => (
               <article key={item.title} className="rounded-2xl bg-white p-6 ring-1 ring-ink-100">
@@ -239,7 +244,7 @@ export default async function TuroHostsPage({
       <section id="contact" className="py-10 sm:py-16">
         <Container>
           <div className="rounded-3xl bg-dark-hero p-6 text-white sm:p-12">
-            <h2 className="text-2xl font-bold sm:text-3xl">{copy.ctaTitle}</h2>
+            <h2 className="text-2xl font-bold sm:text-3xl"><TuroTitle text={copy.ctaTitle} tone="dark" /></h2>
             <p className="mt-3 max-w-2xl leading-7 text-white/80">{copy.ctaBody}</p>
             <div className="mt-7">{contacts("middle", "dark")}</div>
           </div>
