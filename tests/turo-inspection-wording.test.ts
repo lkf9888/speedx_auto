@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+
+import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
+import { SYSTEM_PROMPT } from "@/lib/repair-chat/prompt";
+
+// Kevin, 2026-12-04: the "Turo annual inspection" on the hosts page and the assistant's inspection answer are one
+// service ($80, about 30 minutes, photo checklist, no appointment). The older "quick inspection waived with a repair"
+// rule (Kevin, 2026-11-16) stays for a general check-up.
+describe("Turo inspection wording matches the hosts page", () => {
+  const turoLine = SYSTEM_PROMPT.split("\n").find((line) => line.startsWith("- Turo vehicle annual inspection")) ?? "";
+
+  it("tells the assistant the page's four facts", () => {
+    expect(turoLine).toContain("$80");
+    expect(turoLine).toContain("about 30 minutes");
+    expect(turoLine).toContain("photo checklist");
+    expect(turoLine).toContain("no appointment");
+  });
+
+  it("matches what the hosts page says in English", () => {
+    const row = getTuroHostsCopy("en").rows.find((r) => /annual inspection/i.test(r.service));
+    expect(row?.price).toBe("$80");
+    expect(row?.service).toMatch(/about 30 minutes/);
+    expect(row?.service).toMatch(/photo checklist/);
+    expect(row?.service).toMatch(/No appointment/i);
+  });
+
+  it("does not offer a waiver for it and does not claim Turo certifies it", () => {
+    expect(turoLine).toMatch(/Do not say the fee is waived/);
+    expect(turoLine).toMatch(/not certified by Turo/);
+  });
+
+  it("keeps the general quick-inspection waiver rule and the red lines", () => {
+    expect(SYSTEM_PROMPT).toContain("A quick vehicle inspection (a check-up");
+    expect(SYSTEM_PROMPT).toContain("waived if the customer has the repair done at the shop");
+    expect(turoLine).not.toMatch(/\$120|commission|Yelp|%/i);
+  });
+});
