@@ -6,8 +6,8 @@ describe("sitemap", () => {
     const entries = sitemap();
     const urls = entries.map((entry) => entry.url);
 
-    expect(entries).toHaveLength(42);
-    expect(new Set(urls).size).toBe(42);
+    expect(entries).toHaveLength(45);
+    expect(new Set(urls).size).toBe(45);
     expect(urls).toContain(
       "https://speedxrental.com/zh-TW/auto-repair/suspension",
     );

@@ -87,6 +87,8 @@ describe("contactIntentForPath", () => {
     ["/en/hosting", "hosting"],
     ["/zh-CN/auto-repair", "auto_repair"],
     ["/zh-TW/auto-repair/brakes", "auto_repair"],
+    ["/en/turo-hosts", "turo_host_repair"],
+    ["/zh-CN/turo-hosts", "turo_host_repair"],
     ["/en/services", "general"],
     ["/en/about", "general"],
   ] as const)("maps %s to %s", (path, intent) => {

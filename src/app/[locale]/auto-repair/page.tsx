@@ -11,6 +11,7 @@ import { StructuredData } from "@/components/StructuredData";
 import { TrackedContactLink } from "@/components/TrackedContactLink";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
+import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
 import { company, telLink } from "@/lib/company";
 import { buildPageMetadata, repairShareImage } from "@/lib/seo";
 import {
@@ -54,6 +55,7 @@ export default async function AutoRepairPage({
   if (!isLocale(locale)) notFound();
   const dict = getDictionary(locale as Locale);
   const copy = dict.autoRepair;
+  const turoCopy = getTuroHostsCopy(locale);
   const pagePath = routePath(locale, "autoRepair");
   const chatEnabled = process.env.NEXT_PUBLIC_REPAIR_CHAT_ENABLED === "true";
   const quoteHref = chatEnabled ? "#estimate" : undefined;
@@ -290,6 +292,11 @@ export default async function AutoRepairPage({
                 </Link>
               );
             })}
+            <Link href={routePath(locale, "turoHosts")} data-turo-hosts-link className="rounded-3xl border border-brand-200 bg-brand-50 p-5 sm:p-7 transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-lg">
+              <h3 className="text-xl font-semibold text-ink-900">{turoCopy.navLabel}</h3>
+              <p className="mt-3 text-sm leading-7 text-ink-600">{turoCopy.navBody}</p>
+              <span className="mt-5 inline-flex text-sm font-semibold text-brand-600">{dict.cta.learnMore} →</span>
+            </Link>
           </div>
         </Container>
       </section>

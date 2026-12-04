@@ -7,6 +7,7 @@ import { prepareAttachment, type PreparedAttachment } from "@/lib/workbench/prep
 import { company, telLink, whatsappLink } from "@/lib/company";
 import type { Locale } from "@/lib/site-routes";
 import { emitRepairGateShown, emitRepairLead } from "@/lib/analytics";
+import { readLeadSource } from "@/lib/lead-source";
 import { extractContact, hasQuestion, type ExtractedContact } from "@/lib/repair-chat/contact-text";
 import { RepairBooking } from "./RepairBooking";
 import { QuoteSheet } from "./QuoteSheet";
@@ -255,6 +256,11 @@ export function RepairChat({
   const seenTurns = useRef(1);
   /** The estimate-lead conversion is reported once per visit, however often contact details are sent. */
   const leadReported = useRef(false);
+  /** The landing page this visit came from (?source=), read once in the browser; null for an ordinary visit. */
+  const leadSource = useRef<string | null>(null);
+  useEffect(() => {
+    leadSource.current = readLeadSource(window.location.search);
+  }, []);
   /** The "call me back" form is open. */
   const [callbackOpen, setCallbackOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -356,6 +362,7 @@ export function RepairChat({
           lead: next,
           sessionId,
           ...(options.callback ? { reason: "callback" } : {}),
+          ...(leadSource.current ? { source: leadSource.current } : {}),
           // For a session the server lost (a restart): the conversation so far goes into the shop's email. Never the contact message itself.
           history: turns.filter((t) => t.text.trim() && !t.localOnly && !t.contact).map((t) => ({ role: t.role, text: t.text })),
         }),
@@ -377,7 +384,8 @@ export function RepairChat({
     setAwaitingLead(false);
     if (!leadReported.current) {
       leadReported.current = true;
-      emitRepairLead("estimate_lead", locale);
+      if (leadSource.current) emitRepairLead("estimate_lead", locale, leadSource.current);
+      else emitRepairLead("estimate_lead", locale);
     }
     // A reply held for contact details: show it now.
     if (held) await showReply(held.text, held.estimates);

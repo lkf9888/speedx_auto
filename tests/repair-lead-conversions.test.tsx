@@ -30,6 +30,34 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("estimate lead source", () => {
+  it("sends the ?source= tag with the lead and with the analytics event", async () => {
+    window.history.replaceState({}, "", "/en/auto-repair?source=turo-hosts");
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/repair-lead") {
+          bodies.push(JSON.parse(String(init?.body)));
+          return Response.json({ ok: true, sessionId: SESSION, pending: { text: "About $291.", estimates: [] } });
+        }
+        if (url === "/api/repair-booking") return Response.json({ days: [] });
+        return ndjson([{ type: "session", id: SESSION }, { type: "lead_required", coupon: true }, { type: "done" }]);
+      }),
+    );
+    try {
+      render(<RepairChat locale="en" dict={en} pagePath="/en/auto-repair" />);
+      await userEvent.type(screen.getByLabelText(en.repairChat.placeholder), "front brake pads{Enter}");
+      await giveContact();
+      expect(await screen.findByText("About $291.")).toBeInTheDocument();
+      expect(bodies[0]).toMatchObject({ source: "turo-hosts" });
+      expect(emitRepairLead).toHaveBeenCalledWith("estimate_lead", "en", "turo-hosts");
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+});
+
 describe("estimate lead conversion", () => {
   it("is reported once, after /api/repair-lead says ok, and not when it fails", async () => {
     let leadAttempts = 0;

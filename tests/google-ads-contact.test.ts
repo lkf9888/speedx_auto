@@ -105,6 +105,13 @@ describe("Google Ads repair lead conversions", () => {
     ]);
   });
 
+  it("adds the landing-page source tag to the lead event only when there is one", () => {
+    const gtag = vi.fn();
+    window.gtag = gtag;
+    emitRepairLead("estimate_lead", "en", "turo-hosts");
+    expect(gtag.mock.calls[0]).toEqual(["event", "generate_lead", { lead_type: "estimate_lead", intent: "auto_repair", locale: "en", lead_source: "turo-hosts" }]);
+  });
+
   it("only records the analytics event without consent", () => {
     const gtag = vi.fn();
     window.gtag = gtag;

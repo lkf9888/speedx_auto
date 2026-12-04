@@ -1,0 +1,229 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ContactBar } from "@/components/ContactBar";
+import { Container } from "@/components/Container";
+import { LocationMap } from "@/components/LocationMap";
+import { StructuredData } from "@/components/StructuredData";
+import { isLocale, type Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/dictionaries";
+import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
+import { fillPriceGuide, priceGuideValues } from "@/lib/repair-price-guide";
+import { buildPageMetadata } from "@/lib/seo";
+import { TURO_HOSTS_SOURCE, absoluteRouteUrl, routePath } from "@/lib/site-routes";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  if (!isLocale(locale)) return {};
+  const copy = getTuroHostsCopy(locale);
+  const meta = buildPageMetadata({
+    locale,
+    route: "turoHosts",
+    title: copy.metaTitle,
+    description: copy.metaDescription,
+  });
+  // The brief's title already ends with the brand, so the site's " · SPEEDX AUTO" suffix is left off.
+  return { ...meta, title: { absolute: copy.metaTitle } };
+}
+
+export default async function TuroHostsPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
+  const dict = getDictionary(locale as Locale);
+  const copy = getTuroHostsCopy(locale);
+  const pagePath = routePath(locale, "turoHosts");
+  const values = priceGuideValues();
+  const fill = (text: string) => fillPriceGuide(text, { ...values, oil: values.oilCar });
+  // The estimate button needs the assistant on the repair page; with it switched off the button is left out.
+  const chatEnabled = process.env.NEXT_PUBLIC_REPAIR_CHAT_ENABLED === "true";
+  const estimateHref = `${routePath(locale, "autoRepair")}?source=${TURO_HOSTS_SOURCE}#estimate`;
+  const faqs = copy.faqs.map((faq) => ({ question: faq.question, answer: faq.answer }));
+
+  const contacts = (placement: "hero" | "middle", theme: "light" | "dark" = "light") => (
+    <ContactBar
+      dict={dict}
+      locale={locale}
+      intent="turo_host_repair"
+      placement={placement}
+      pagePath={pagePath}
+      theme={theme}
+      quoteHref={chatEnabled ? estimateHref : undefined}
+      quoteLabel={copy.estimateLabel}
+      whatsappText={copy.whatsappText}
+    />
+  );
+
+  return (
+    <>
+      <StructuredData
+        locale={locale}
+        route="turoHosts"
+        pageName={copy.title}
+        pageDescription={copy.metaDescription}
+        service={{
+          name: copy.serviceName,
+          serviceType: copy.serviceType,
+          description: copy.metaDescription,
+          areaServed: ["Richmond", "Vancouver International Airport (YVR)", "Metro Vancouver"],
+          catalog: { name: copy.pricesTitle, items: copy.serviceCatalog },
+        }}
+        breadcrumbs={[
+          { name: dict.nav.home, url: absoluteRouteUrl(locale, "home") },
+          { name: dict.nav.autoRepair, url: absoluteRouteUrl(locale, "autoRepair") },
+          { name: copy.navLabel, url: absoluteRouteUrl(locale, "turoHosts") },
+        ]}
+        faqs={faqs}
+      />
+
+      <section className="bg-hero-gradient">
+        <Container className="py-10 sm:py-20 lg:py-24">
+          <div className="max-w-3xl">
+            <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-700">
+              {copy.eyebrow}
+            </span>
+            <h1 className="mt-4 text-balance text-[1.9rem] font-extrabold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl lg:text-6xl">
+              {copy.title}
+            </h1>
+            <p data-testid="answer-summary" className="mt-4 leading-7 text-ink-600 sm:mt-6 sm:text-lg sm:leading-8">
+              {copy.subtitle}
+            </p>
+            <ul className="mt-6 space-y-2.5">
+              {copy.bullets.map((bullet) => (
+                <li key={bullet} className="flex gap-3 font-medium leading-7 text-ink-800">
+                  <span aria-hidden className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">✓</span>
+                  <span>{bullet}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-8">{contacts("hero")}</div>
+          </div>
+        </Container>
+      </section>
+
+      <section className="py-10 sm:py-16">
+        <Container>
+          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.whyTitle}</h2>
+          <div className="mt-8 grid gap-5 md:grid-cols-3">
+            {copy.why.map((item) => (
+              <article key={item.title} className="rounded-2xl bg-white p-6 ring-1 ring-ink-100">
+                <h3 className="text-lg font-semibold text-ink-900">{item.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-ink-600">{item.body}</p>
+              </article>
+            ))}
+          </div>
+        </Container>
+      </section>
+
+      <section id="prices" className="bg-ink-50 py-10 sm:py-16">
+        <Container>
+          <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.pricesTitle}</h2>
+          <div className="mt-6 overflow-hidden rounded-2xl bg-white ring-1 ring-ink-100">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-ink-100 text-xs uppercase tracking-wider text-ink-400">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-semibold sm:px-5">{copy.columns.service}</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold sm:px-5">{copy.columns.price}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {copy.rows.map((row) => (
+                  <tr key={row.service}>
+                    <th scope="row" className="px-4 py-3.5 font-medium leading-6 text-ink-800 sm:px-5">{row.service}</th>
+                    <td className="px-4 py-3.5 text-right font-semibold leading-6 text-ink-900 sm:px-5">{fill(row.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul data-testid="price-notes" className="mt-4 max-w-3xl space-y-1.5 text-xs leading-6 text-ink-500">
+            {copy.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+          <Link href={routePath(locale, "repairPrices")} className="mt-4 inline-flex text-sm font-semibold text-brand-600 hover:text-brand-700">
+            {copy.allPricesLabel} →
+          </Link>
+        </Container>
+      </section>
+
+      <section className="py-10 sm:py-16">
+        <Container className="grid gap-10 lg:grid-cols-2">
+          <div>
+            <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.bodyTitle}</h2>
+            <div className="mt-5 space-y-4 leading-7 text-ink-600">
+              {copy.bodyParagraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.forTitle}</h2>
+            <ul className="mt-5 space-y-3">
+              {copy.forItems.map((item) => (
+                <li key={item} className="flex gap-3 rounded-2xl bg-ink-50 p-4 leading-7 text-ink-700">
+                  <span aria-hidden className="text-brand-600">✓</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Container>
+      </section>
+
+      <section className="bg-ink-50 py-10 sm:py-16">
+        <Container>
+          <div className="max-w-4xl">
+            <h2 className="text-2xl font-bold text-ink-900 sm:text-3xl">{copy.faqTitle}</h2>
+            <div className="mt-6 space-y-3">
+              {copy.faqs.map((faq) => (
+                <details key={faq.question} className="rounded-2xl bg-white p-5 ring-1 ring-ink-100">
+                  <summary className="cursor-pointer list-none font-semibold text-ink-900">{faq.question}</summary>
+                  <p className="mt-3 text-sm leading-7 text-ink-600">
+                    {faq.answer}
+                    {faq.hostingLink ? (
+                      <>
+                        {" "}
+                        <Link href={routePath(locale, "hosting")} className="font-semibold text-brand-600 hover:text-brand-700">
+                          {copy.hostingLinkLabel} →
+                        </Link>
+                      </>
+                    ) : null}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </Container>
+      </section>
+
+      <section className="py-10 sm:py-16">
+        <Container>
+          <div className="rounded-3xl bg-dark-hero p-6 text-white sm:p-12">
+            <h2 className="text-2xl font-bold sm:text-3xl">{copy.ctaTitle}</h2>
+            <div className="mt-7">{contacts("middle", "dark")}</div>
+          </div>
+        </Container>
+      </section>
+
+      <LocationMap dict={dict} className="pb-10 sm:pb-24" />
+
+      <ContactBar
+        dict={dict}
+        locale={locale}
+        intent="turo_host_repair"
+        placement="sticky_mobile"
+        pagePath={pagePath}
+        variant="sticky"
+        whatsappText={copy.whatsappText}
+      />
+    </>
+  );
+}

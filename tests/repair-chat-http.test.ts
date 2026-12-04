@@ -122,6 +122,24 @@ describe("RateLimiter", () => {
 });
 
 describe("lead delivery", () => {
+  it("carries the landing-page source into the lead event, and drops one that is not a plain tag", async () => {
+    const deps = (events: LeadEvent[]) => ({
+      configured: () => true,
+      limiter: new RateLimiter(),
+      notify: async (e: LeadEvent) => void events.push(e),
+      sessions: new SessionStore(async () => {}),
+    });
+    const tagged: LeadEvent[] = [];
+    await handleLead(request({ locale: "en", lead, source: "turo-hosts" }), deps(tagged));
+    expect(tagged).toMatchObject([{ type: "lead_started", source: "turo-hosts" }]);
+
+    for (const source of ["Turo Hosts", "x".repeat(40), "a<b>", 7, "604-555-0182"]) {
+      const events: LeadEvent[] = [];
+      await handleLead(request({ locale: "en", lead, source }), deps(events));
+      expect(events[0]).not.toHaveProperty("source");
+    }
+  });
+
   it("records a lead when the assistant is opened", async () => {
     const events: LeadEvent[] = [];
     const response = await handleLead(request({ locale: "zh-CN", lead }), {

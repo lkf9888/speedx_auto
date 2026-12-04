@@ -28,6 +28,9 @@ export function landingPath(locale: Locale, slug: RepairLandingSlug): string {
   return `/${locale}/lp/${slug}`;
 }
 
+/** Tag the Turo-host page puts on the estimate assistant link (?source=), so a lead can be traced back to it. */
+export const TURO_HOSTS_SOURCE = "turo-hosts";
+
 export const routePaths = {
   home: "",
   rent: "/rent",
@@ -39,6 +42,7 @@ export const routePaths = {
   repairSuspension: "/auto-repair/suspension",
   repairTeslaEv: "/auto-repair/tesla-ev",
   repairPrices: "/auto-repair/prices",
+  turoHosts: "/turo-hosts",
   services: "/services",
   about: "/about",
   contact: "/contact",
@@ -64,6 +68,7 @@ export const routeLastModified: Partial<Record<RouteKey, string>> = {
   repairSuspension: "2026-11-12",
   repairTeslaEv: "2026-10-13",
   repairPrices: "2026-10-13",
+  turoHosts: "2026-12-04",
 };
 
 const hreflangByLocale: Record<Locale, string> = {

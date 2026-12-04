@@ -18,6 +18,7 @@ import {
   type Lead,
   type LeadNotifier,
 } from "@/lib/repair-chat/lead";
+import { cleanLeadSource } from "@/lib/lead-source";
 import { isBookable, bookableDays, parseClosedDates, shopNow, SLOT_TIMES } from "@/lib/repair-chat/booking";
 import { composeBookingEmail, composeCallbackEmail, createFollowUpHandler, createMailer, type Mailer } from "@/lib/repair-chat/followup";
 import { RateLimiter } from "@/lib/repair-chat/rate-limit";
@@ -412,6 +413,7 @@ export async function handleLead(
   const sessionId = typeof raw?.sessionId === "string" && /^[a-f0-9]{32}$/.test(raw.sessionId) ? raw.sessionId : null;
   // "Call me back" from the chat, not the "your estimate is ready" form.
   const callback = raw?.reason === "callback";
+  const source = cleanLeadSource(raw?.source);
   const at = new Date().toISOString();
   const known = deps.sessions.get(sessionId);
   const session = known ?? deps.sessions.create(lead, locale, { thread: sessionId });
@@ -424,20 +426,20 @@ export async function handleLead(
   // Whether a held reply really goes out to the customer now (a session lost to a restart has none).
   await deps.inbox?.()?.contact(session.thread, { ...lead, locale, ...(callback ? { callback: true } : {}) }, Boolean(session.pending));
   if (firstTime) {
-    await deps.notify({ type: "lead_started", lead, locale, at });
+    await deps.notify({ type: "lead_started", lead, locale, at, ...(source ? { source } : {}) });
     await Promise.all(session.estimates.map((card) => deps.notify(estimateLeadEvent(lead, locale, card))));
   }
   // One callback email per visit: a resubmitted form updates the contact details only.
   if (callback && !session.callbackRequested) {
     session.callbackRequested = true;
-    const email = composeCallbackEmail(lead, locale, session);
+    const email = composeCallbackEmail(lead, locale, session, source);
     try {
       await (deps.mailer ?? createMailer())(email);
     } catch (error) {
       // Never lose a callback request: keep the full email in the log if sending fails.
       console.error("repair-callback email failed", (error as Error).message, JSON.stringify(email));
     }
-    await deps.notify({ type: "callback_requested", lead, locale, at });
+    await deps.notify({ type: "callback_requested", lead, locale, at, ...(source ? { source } : {}) });
   }
   if (session.booking && session.bookingNeedsContact) {
     deps.sessions.recordBooking(session.id, session.booking);

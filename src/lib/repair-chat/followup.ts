@@ -179,7 +179,7 @@ export function createFollowUpHandler(client: () => MessagesClient | null, maile
 }
 
 /** Email to the shop the moment a visitor asks to be called back, with the conversation so far. */
-export function composeCallbackEmail(lead: Lead, locale: string, session: ChatSession | undefined): OutgoingEmail {
+export function composeCallbackEmail(lead: Lead, locale: string, session: ChatSession | undefined, source?: string | null): OutgoingEmail {
   const transcript = session?.transcript ?? [];
   const vehicle = session?.estimates[0]?.vehicle ?? "";
   return {
@@ -189,6 +189,7 @@ export function composeCallbackEmail(lead: Lead, locale: string, session: ChatSe
       "",
       ...contactLines(lead),
       `使用语言：${LANGUAGE_LABEL[locale] ?? locale}`,
+      ...(source ? [`来源页面：${source}`] : []),
       "",
       "—— 已给出的估价 ——",
       ...(session?.estimates.length ? session.estimates.map(estimateLine) : ["（还没有估价）"]),

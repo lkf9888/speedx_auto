@@ -61,9 +61,10 @@ export function contactLines(lead: Lead | null | undefined): string[] {
 }
 
 export type LeadEvent =
-  | { type: "lead_started"; lead: Lead; locale: string; at: string }
+  /** `source`: the landing page the visit came from (?source=), when there was one. */
+  | { type: "lead_started"; lead: Lead; locale: string; at: string; source?: string }
   /** The visitor asked the shop to call them (no estimate needed first). */
-  | { type: "callback_requested"; lead: Lead; locale: string; at: string }
+  | { type: "callback_requested"; lead: Lead; locale: string; at: string; source?: string }
   | {
       type: "estimate_shown";
       lead: Lead;

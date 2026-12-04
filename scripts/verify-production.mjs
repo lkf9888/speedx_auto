@@ -19,6 +19,7 @@ const routeSuffixes = [
   "/auto-repair/suspension",
   "/auto-repair/tesla-ev",
   "/auto-repair/prices",
+  "/turo-hosts",
   "/services",
   "/about",
   "/contact",
@@ -46,7 +47,7 @@ export const localizedPages = localeCatalog.flatMap(({ locale, lang }) =>
     suffix,
     lang,
     marker: answerMarkers[`/${locale}${suffix}`],
-    requiresContact: suffix === "/hosting" || suffix === "/auto-repair",
+    requiresContact: suffix === "/hosting" || suffix === "/auto-repair" || suffix === "/turo-hosts",
   })),
 );
 
