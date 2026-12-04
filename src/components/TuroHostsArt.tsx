@@ -1,14 +1,21 @@
 import type { ReactNode } from "react";
+import { TURO_MAP } from "@/lib/turo-map-data";
 
 /**
  * Illustrations for the Turo-host landing page: plain inline SVG, one stroke style, brand colours.
- * No text is drawn inside any SVG (captions are HTML from the i18n copy) and nothing here is a photo,
- * a review or a number: the pictures only restate what the page already says.
+ * No text is drawn inside any SVG (captions are HTML from the i18n copy) and nothing here is a photo or a review.
  */
 
-export type TuroIconName = "chat" | "key" | "wrench" | "plane" | "clock" | "fleet" | "sun" | "sunset" | "pin";
+export type TuroIconName = "shield" | "chat" | "key" | "wrench" | "plane" | "clock" | "fleet" | "sun" | "sunset" | "pin";
 
 const PATHS: Record<TuroIconName, ReactNode> = {
+  // Shield with a check: repair and protection.
+  shield: (
+    <>
+      <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6L12 3Z" />
+      <path d="m8.8 12 2.4 2.4 4-4.2" />
+    </>
+  ),
   // Speech bubble with a check: the free estimate.
   chat: (
     <>
@@ -103,102 +110,95 @@ export function TuroBadge({ name, tone = "light" }: { name: TuroIconName; tone?:
   );
 }
 
-const STEP_ICONS: TuroIconName[] = ["chat", "key", "wrench", "plane"];
+type MapCopy = { shop: string; shopSub: string; yvr: string; route: string; caption: string; credit: string };
 
-/** Four-step service flow: vertical on phones, a connected row from md up. Text comes from the page copy. */
-export function TuroStepFlow({ steps }: { steps: Array<{ title: string; body: string }> }) {
-  return (
-    <div className="relative mt-8">
-      {/* Connector behind the badges on desktop; outside the list so the <ol> holds only <li>. */}
-      <span aria-hidden className="absolute left-[12.5%] right-[12.5%] top-6 hidden h-0.5 bg-gradient-to-r from-brand-200 via-brand-300 to-brand-200 md:block" />
-      <ol data-testid="turo-steps" className="relative grid gap-6 md:grid-cols-4 md:gap-5">
-        {steps.map((step, index) => (
-          <li key={step.title} className="relative flex gap-4 md:flex-col md:items-center md:gap-0 md:text-center">
-            {/* Connector between badges on phones. */}
-            {index < steps.length - 1 ? (
-              <span aria-hidden className="absolute left-6 top-12 -bottom-6 w-0.5 -translate-x-1/2 bg-brand-200 md:hidden" />
-            ) : null}
-            <span className="relative z-10 shrink-0">
-              <TuroBadge name={STEP_ICONS[index] ?? "wrench"} tone="solid" />
-              <span aria-hidden className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-brand-700 ring-2 ring-brand-600">
-                {index + 1}
-              </span>
-            </span>
-            <div className="md:mt-4">
-              <h3 className="text-base font-semibold text-ink-900">{step.title}</h3>
-              <p className="mt-1.5 text-sm leading-6 text-ink-600">{step.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
+const [MAP_W, MAP_H] = TURO_MAP.viewBox;
+const pct = (value: number, total: number) => `${((value / total) * 100).toFixed(2)}%`;
+
+// Point halfway along the drawn route (by length), where the drive-time chip sits.
+const routePoints = TURO_MAP.route.path
+  .slice(1)
+  .split("L")
+  .map((pair) => pair.split(" ").map(Number));
+const routeMid = (() => {
+  const lengths = routePoints.slice(1).map((p, i) => Math.hypot(p[0] - routePoints[i][0], p[1] - routePoints[i][1]));
+  let remaining = lengths.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < lengths.length; i++) {
+    if (remaining <= lengths[i]) {
+      const t = remaining / lengths[i];
+      return [routePoints[i][0] + t * (routePoints[i + 1][0] - routePoints[i][0]), routePoints[i][1] + t * (routePoints[i + 1][1] - routePoints[i][1])];
+    }
+    remaining -= lengths[i];
+  }
+  return routePoints[0];
+})();
 
 /**
- * Hero picture: the shop and YVR joined by a short dashed road with a car, plus the same-day strip
- * (morning drop-off, afternoon pick-up) for an oil change and check. Captions are passed in.
+ * Simplified map of the shop and the YVR terminals, redrawn as vector paths from OpenStreetMap data at the real
+ * coordinates (see scripts/build-turo-map.mjs). The SVG holds no text: labels are HTML from the page copy, and the
+ * OpenStreetMap credit required by the licence is a visible link.
  */
-export function TuroRouteArt({
-  art,
-}: {
-  art: { shopSub: string; route: string; delivery: string; dayTitle: string; morning: string; afternoon: string };
-}) {
+export function TuroMap({ map }: { map: MapCopy }) {
+  const shop = TURO_MAP.shop;
+  const yvr = TURO_MAP.yvr;
   return (
-    <div
-      data-testid="turo-route-art"
-      className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-ink-100 sm:p-6"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <span aria-hidden className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 text-white">
-            <TuroIcon name="wrench" className="h-7 w-7" />
+    <figure data-testid="turo-map" className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-ink-100 sm:p-4">
+      <div className="relative overflow-hidden rounded-2xl bg-[#f3f2fa]" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
+        <svg aria-hidden focusable="false" viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="absolute inset-0 h-full w-full" fill="none">
+          <g fill="#cbd7f6">
+            {TURO_MAP.water.map((d, index) => (
+              <path key={index} d={d} />
+            ))}
+          </g>
+          <g stroke="#d3d3df" strokeWidth={7} strokeLinecap="round">
+            {TURO_MAP.runways.map((d, index) => (
+              <path key={index} d={d} />
+            ))}
+          </g>
+          <path d={TURO_MAP.minorRoads} stroke="#dcdbe8" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TURO_MAP.minorRoads} stroke="#fff" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TURO_MAP.majorRoads} stroke="#c9c6dc" strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TURO_MAP.majorRoads} stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TURO_MAP.route.path} stroke="#fff" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TURO_MAP.route.path} stroke="#4a2ee6" strokeWidth={4.4} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+
+        <span
+          className="absolute -translate-x-1/2 -translate-y-[170%] whitespace-nowrap rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-brand-700 shadow-sm ring-1 ring-brand-200"
+          style={{ left: pct(routeMid[0], MAP_W), top: pct(routeMid[1], MAP_H) }}
+        >
+          {map.route}
+        </span>
+
+        <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(yvr.x, MAP_W), top: pct(yvr.y, MAP_H) }}>
+          <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-900 text-white ring-4 ring-white">
+            <TuroIcon name="plane" className="h-5 w-5" />
           </span>
-          <span className="text-sm font-bold text-ink-900">SpeedX Auto</span>
-          <span className="text-xs text-ink-500">{art.shopSub}</span>
-        </div>
-
-        <div className="relative flex-1">
-          <svg aria-hidden viewBox="0 0 160 48" className="h-12 w-full" fill="none">
-            <path d="M4 30h152" stroke="currentColor" strokeWidth="2" strokeDasharray="2 7" strokeLinecap="round" className="text-brand-300" />
-            <g transform="translate(62 6)" className="text-brand-600" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2 16v-3l3-6a2 2 0 0 1 1.8-1.2h9.4A2 2 0 0 1 18 7l3 6v3" fill="#fff" />
-              <path d="M1 16h22v3H1z" fill="#fff" />
-              <circle cx="6" cy="20.5" r="1.8" fill="#fff" />
-              <circle cx="18" cy="20.5" r="1.8" fill="#fff" />
-            </g>
-          </svg>
-          <p className="text-center text-xs font-medium text-brand-700">{art.route}</p>
-        </div>
-
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <span aria-hidden className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink-900 text-white">
-            <TuroIcon name="plane" className="h-7 w-7" />
+          <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-xs font-bold text-ink-900 shadow-sm">
+            {map.yvr}
           </span>
-          <span className="text-sm font-bold text-ink-900">YVR</span>
-          <span className="text-xs text-transparent" aria-hidden>.</span>
         </div>
-      </div>
 
-      <p className="mt-4 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
-        <TuroIcon name="pin" className="h-4 w-4 shrink-0" />
-        <span>{art.delivery}</span>
-      </p>
-
-      <div className="mt-5 border-t border-ink-100 pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-ink-400">{art.dayTitle}</p>
-        <div className="mt-3 flex items-center gap-3">
-          <div className="flex flex-1 items-center gap-2 rounded-xl bg-ink-50 px-3 py-2.5">
-            <TuroIcon name="sun" className="h-5 w-5 shrink-0 text-amber-500" />
-            <span className="text-sm font-medium leading-5 text-ink-800">{art.morning}</span>
-          </div>
-          <span aria-hidden className="text-brand-400">→</span>
-          <div className="flex flex-1 items-center gap-2 rounded-xl bg-ink-50 px-3 py-2.5">
-            <TuroIcon name="sunset" className="h-5 w-5 shrink-0 text-orange-500" />
-            <span className="text-sm font-medium leading-5 text-ink-800">{art.afternoon}</span>
-          </div>
+        <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pct(shop.x, MAP_W), top: pct(shop.y, MAP_H) }}>
+          <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-white ring-4 ring-white">
+            <TuroIcon name="wrench" className="h-5 w-5" />
+          </span>
+          <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-white/95 px-1.5 py-0.5 text-center text-xs font-bold leading-4 text-ink-900 shadow-sm">
+            {map.shop}
+            <span className="block text-[10px] font-medium text-ink-500">{map.shopSub}</span>
+          </span>
         </div>
+
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute bottom-0 right-0 rounded-tl-md bg-white/85 px-1.5 py-0.5 text-[10px] leading-4 text-ink-600 hover:text-brand-700"
+        >
+          {map.credit}
+        </a>
       </div>
-    </div>
+      <figcaption className="px-1 pb-1 pt-3 text-sm font-medium leading-6 text-ink-700">{map.caption}</figcaption>
+    </figure>
   );
 }
