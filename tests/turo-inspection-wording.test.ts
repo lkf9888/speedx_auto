@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
+import { houseNotesPrompt } from "@/lib/repair-chat/house-rules";
 import { SYSTEM_PROMPT } from "@/lib/repair-chat/prompt";
 import { TOOLS } from "@/lib/repair-chat/tools";
 
@@ -55,6 +56,15 @@ describe("Turo inspection wording matches the hosts page", () => {
     expect(row?.price).toBe("$80");
     expect(row?.service).toMatch(/bring the car to our shop/);
     const tool = TOOLS.find((t) => t.name === "get_shop_service_price");
-    expect(tool?.description).toMatch(/pre-purchase inspection/);
+    expect(tool?.description).toMatch(/Do not use it for a Turo annual inspection/);
+    expect(tool?.description).toMatch(/pre-purchase inspection[^.]*answered in text/);
+    expect(tool?.description).not.toMatch(/Use (this tool|it) for a pre-purchase/);
+    expect(line).toMatch(/end with your usual one short question without asking for an appointment time/);
+    expect(line).toMatch(/never mention a waiver or a discount/);
+  });
+
+  it("the owner-notes block keeps the same fixed-figure exceptions", () => {
+    const text = houseNotesPrompt([{ id: "n", kind: "note", text: "Closed early Friday", appliesTo: "all" } as never]);
+    expect(text).toMatch(/Turo annual inspection \$80 and the pre-purchase inspection \$80/);
   });
 });

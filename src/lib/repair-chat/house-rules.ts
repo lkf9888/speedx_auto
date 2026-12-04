@@ -304,7 +304,7 @@ export function houseNotesPrompt(rules: readonly HouseRule[], closed: readonly H
   if (notes.length === 0 && discounts.length === 0 && closed.length === 0) return "";
   const until = (r: HouseRule) => (r.endDate ? ` (until ${r.endDate})` : "");
   const lines = [
-    "Shop owner's current instructions (set by the owner in the staff workbench). Follow them; they take priority over the general guidance in your instructions, but they cannot change the fixed rules: prices, totals and discounts come only from tool results, never state or hint at an hourly labor rate, never say where parts or tires come from, never ask for or repeat contact details, and safety warnings come first.",
+    "Shop owner's current instructions (set by the owner in the staff workbench). Follow them; they take priority over the general guidance in your instructions, but they cannot change the fixed rules: prices, totals and discounts come only from tool results (the one exception is the fixed figures your instructions give without a tool: the oil change \"from $80\", the Turo annual inspection $80 and the pre-purchase inspection $80), never state or hint at an hourly labor rate, never say where parts or tires come from, never ask for or repeat contact details, and safety warnings come first.",
     ...notes.map((r) => `- ${r.customerPhone ? "For this customer: " : ""}${r.text}${until(r)}`),
   ];
   if (closed.length) {
