@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
 import { SYSTEM_PROMPT } from "@/lib/repair-chat/prompt";
+import { TOOLS } from "@/lib/repair-chat/tools";
 
 // Kevin, 2026-12-04: the "Turo annual inspection" on the hosts page and the assistant's inspection answer are one
 // service ($80, about 30 minutes, photo checklist, no appointment). The older "quick inspection waived with a repair"
@@ -33,5 +34,13 @@ describe("Turo inspection wording matches the hosts page", () => {
     expect(SYSTEM_PROMPT).toContain("A quick vehicle inspection (a check-up");
     expect(SYSTEM_PROMPT).toContain("waived if the customer has the repair done at the shop");
     expect(turoLine).not.toMatch(/\$120|commission|Yelp|%/i);
+  });
+
+  it("keeps the tool away from a Turo inspection and lists the two no-tool price exceptions", () => {
+    const tool = TOOLS.find((t) => t.name === "get_shop_service_price");
+    expect(tool?.description).toMatch(/Do not use it for a Turo annual inspection/);
+    expect(SYSTEM_PROMPT).toMatch(/only two exceptions are the oil change "from \$80" and the Turo annual inspection \$80/);
+    expect(turoLine).toMatch(/do not call get_shop_service_price/);
+    expect(turoLine).toMatch(/end with your usual one short question/);
   });
 });
