@@ -64,7 +64,6 @@ export function TuroHostsPanel({ locale }: { locale: Locale }) {
                     fill
                     sizes="(min-width: 1152px) 360px, (min-width: 640px) 30vw, 100vw"
                     className="object-cover"
-                    priority={index === 0}
                   />
                 </span>
                 <span className="block p-4">

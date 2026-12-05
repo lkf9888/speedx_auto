@@ -1,23 +1,34 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ContactBar } from "@/components/ContactBar";
 import { Container } from "@/components/Container";
 import { HostingEstimateChat } from "@/components/HostingEstimateChat";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
+import { getHostingArtCopy } from "@/i18n/hosting-art-copy";
 import { company } from "@/lib/company";
 import { routePath } from "@/lib/site-routes";
+
+// Cartoon pictures in the style of the home page's process pictures; they draw no text (the words come from the copy).
+// No picture is loaded eagerly (no `priority`): the side that is off is display:none, and its images must not be fetched.
+const HERO_IMAGE = "/images/hosting/hosting-hero.png";
+const WHO_IMAGES = ["/images/hosting/hosting-away.png", "/images/hosting/hosting-helper.png", "/images/hosting/hosting-compare.png"];
+const STEP_IMAGES = ["/images/hosting/hosting-send-details.png", "/images/hosting/hosting-keys.png", "/images/hosting/hosting-delivery.png", "/images/hosting/hosting-statement.png"];
+// The hero picture has no hard border: its edges fade out through a mask, like the Turo side's map.
+const FADE = "radial-gradient(closest-side, #000 78%, transparent 100%)";
 
 /** The "I want to list my car" side of the /hosting page: Turo fleet management for owners. */
 export function HostingPanel({ locale }: { locale: Locale }) {
   const dict = getDictionary(locale);
   const h = dict.hosting;
   const pagePath = routePath(locale, "hosting");
+  const art = getHostingArtCopy(locale);
 
   return (
     <>
       {/* HERO */}
       <section className="bg-hero-gradient">
-        <Container className="py-16 sm:py-20 lg:py-24">
+        <Container className="grid items-center gap-x-12 gap-y-8 py-16 sm:py-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:py-24">
           <div className="max-w-3xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-700">
               {dict.nav.hosting}
@@ -42,6 +53,17 @@ export function HostingPanel({ locale }: { locale: Locale }) {
               />
             </div>
           </div>
+          <figure data-testid="hosting-hero-art" className="mx-auto w-full max-w-xl lg:max-w-none">
+            <div className="relative aspect-[3/2] overflow-hidden" style={{ maskImage: FADE, WebkitMaskImage: FADE }}>
+              <Image
+                src={HERO_IMAGE}
+                alt={art.hero}
+                fill
+                sizes="(min-width: 1152px) 560px, (min-width: 640px) 576px, 100vw"
+                className="object-cover"
+              />
+            </div>
+          </figure>
         </Container>
       </section>
 
@@ -71,13 +93,24 @@ export function HostingPanel({ locale }: { locale: Locale }) {
             {h.whoItsFor.items.map((item, i) => (
               <div
                 key={i}
-                className="relative overflow-hidden rounded-2xl border border-ink-100 bg-white p-6 transition-all hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-500/5"
+                className="overflow-hidden rounded-2xl border border-ink-100 bg-white transition-all hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-500/5"
               >
-                <div className="absolute right-4 top-4 text-xs font-bold text-brand-500">
-                  0{i + 1}
+                <div className="relative aspect-[3/2] bg-brand-50">
+                  <Image
+                    src={WHO_IMAGES[i] ?? WHO_IMAGES[0]}
+                    alt={art.who[i] ?? art.who[0]}
+                    fill
+                    sizes="(min-width: 1152px) 370px, (min-width: 768px) 30vw, 100vw"
+                    className="object-cover"
+                  />
                 </div>
-                <h3 className="pr-8 text-lg font-semibold text-ink-900">{item.title}</h3>
-                <p className="mt-3 text-sm leading-6 text-ink-500">{item.body}</p>
+                <div className="relative p-6">
+                  <div className="absolute right-4 top-4 text-xs font-bold text-brand-500">
+                    0{i + 1}
+                  </div>
+                  <h3 className="pr-8 text-lg font-semibold text-ink-900">{item.title}</h3>
+                  <p className="mt-3 text-sm leading-6 text-ink-500">{item.body}</p>
+                </div>
               </div>
             ))}
           </div>
@@ -129,15 +162,23 @@ export function HostingPanel({ locale }: { locale: Locale }) {
           </div>
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {h.howItWorks.steps.map((step, i) => (
-              <div key={i} className="relative">
-                <div className="text-xs font-semibold uppercase tracking-wider text-brand-500">
-                  Step {step.num}
+              <div key={i} className="overflow-hidden rounded-2xl bg-white ring-1 ring-brand-100">
+                <div className="relative aspect-[3/2] bg-brand-50">
+                  <Image
+                    src={STEP_IMAGES[i] ?? STEP_IMAGES[0]}
+                    alt={art.steps[i] ?? art.steps[0]}
+                    fill
+                    sizes="(min-width: 1152px) 270px, (min-width: 1024px) 23vw, (min-width: 640px) 45vw, 100vw"
+                    className="object-cover"
+                  />
                 </div>
-                <h3 className="mt-3 text-lg font-semibold text-ink-900">{step.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-ink-500">{step.body}</p>
-                {i < h.howItWorks.steps.length - 1 && (
-                  <div className="absolute right-0 top-6 hidden h-px w-full -translate-x-6 bg-gradient-to-r from-brand-200 to-transparent lg:block" />
-                )}
+                <div className="p-5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-brand-500">
+                    Step {step.num}
+                  </div>
+                  <h3 className="mt-3 text-lg font-semibold text-ink-900">{step.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-ink-500">{step.body}</p>
+                </div>
               </div>
             ))}
           </div>
