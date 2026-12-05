@@ -50,13 +50,13 @@ export interface TuroHostsCopy {
 const en: TuroHostsCopy = {
   metaTitle: "Turo Host Car Repair & Maintenance near YVR | SpeedX Auto Richmond",
   metaDescription:
-    "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. About 10 minutes from YVR.",
+    "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. Within 10 minutes of YVR.",
   navLabel: "For Turo hosts",
   navBody: "Low-price repairs with price match, quick repair and inspection with no appointment, and parking, washing and airport delivery on quote.",
   eyebrow: "For Turo hosts and fleets · Richmond, BC",
   title: "Repair, inspection and airport services for Turo hosts and fleets.",
   subtitle:
-    "SpeedX Auto is a car repair shop in Richmond, BC, about 10 minutes from YVR, built for Turo hosts and fleet owners. We run our own Turo fleet too.",
+    "SpeedX Auto is a car repair shop in Richmond, BC, within 10 minutes of YVR, built for Turo hosts and fleet owners. We run our own Turo fleet too.",
   servicesTitle: "Three services for Turo hosts",
   services: [
     {
@@ -82,7 +82,7 @@ const en: TuroHostsCopy = {
   why: [
     {
       title: "Close to YVR.",
-      body: "Your car often ends a trip at the airport, and your home may be an hour away. Our shop is about 10 minutes by car from the YVR terminals.",
+      body: "Your car often ends a trip at the airport, and your home may be an hour away. Our shop is within 10 minutes by car of the YVR terminals.",
     },
     {
       title: "Back on Turo faster.",
@@ -97,8 +97,8 @@ const en: TuroHostsCopy = {
     shop: "SpeedX Auto",
     shopSub: "Richmond",
     yvr: "YVR airport",
-    route: "About 10 min by car",
-    caption: "From our shop to the YVR terminals: about 4.5 km, about 10 minutes by car.",
+    route: "Within 10 min by car",
+    caption: "Why being close to the airport matters: in our own Turo fleet, nearly nine in ten of the orders we deliver to the guest are at YVR. Our shop is about 4.5 km from the terminals, within 10 minutes by car, so we can deliver and pick up fast, a car sits idle for less time and the guest does not wait long.",
     credit: "© OpenStreetMap contributors",
   },
   pricesTitle: "Services and prices",
@@ -178,13 +178,13 @@ const en: TuroHostsCopy = {
 const zhCN: TuroHostsCopy = {
   metaTitle: "Turo 车主修车保养，近 YVR 机场 | SpeedX Auto 列治文",
   metaDescription:
-    "为 Turo 车主和车队提供低价维修（支持 price match）、快速维修加检测（支持 Turo 车辆年检，不需预约）；停车代管、洗车、送机场请联络报价。离 YVR 约 10 分钟车程。",
+    "为 Turo 车主和车队提供低价维修（支持 price match）、快速维修加检测（支持 Turo 车辆年检，不需预约）；停车代管、洗车、送机场请联络报价。离 YVR 车程 10 分钟以内。",
   navLabel: "Turo 车主专区",
   navBody: "低价维修，支持 price match；快速维修加检测，不需预约；停车代管、洗车、送机场请联络报价。",
   eyebrow: "Turo 车主和车队专区 · 列治文",
   title: "为 Turo 车主和车队提供维修、检测和送机场服务",
   subtitle:
-    "SpeedX Auto 是列治文的修车店，离 YVR 机场约 10 分钟车程，专门服务 Turo 车主和车队。我们自己也在 Turo 上运营车队。",
+    "SpeedX Auto 是列治文的修车店，离 YVR 机场车程 10 分钟以内，专门服务 Turo 车主和车队。我们自己也在 Turo 上运营车队。",
   servicesTitle: "三项服务，专为 Turo 车主",
   services: [
     {
@@ -210,7 +210,7 @@ const zhCN: TuroHostsCopy = {
   why: [
     {
       title: "离机场近",
-      body: "车常在机场结束行程，你家可能离机场一小时。我们店离 YVR 航站楼开车约 10 分钟。",
+      body: "车常在机场结束行程，你家可能离机场一小时。我们店离 YVR 航站楼开车 10 分钟以内。",
     },
     {
       title: "更快回到 Turo",
@@ -225,8 +225,8 @@ const zhCN: TuroHostsCopy = {
     shop: "SpeedX Auto",
     shopSub: "列治文",
     yvr: "YVR 机场",
-    route: "车程约 10 分钟",
-    caption: "从我们店到 YVR 航站楼：约 4.5 公里，开车约 10 分钟。",
+    route: "车程 10 分钟以内",
+    caption: "为什么离机场近更重要：我们自己的 Turo 车队，送车上门的订单里近九成在 YVR 机场。我们店离航站楼约 4.5 公里，开车 10 分钟以内，所以能快送快接，车辆空档短，客人也不用久等。",
     credit: "© OpenStreetMap contributors",
   },
   pricesTitle: "服务和价格",
@@ -306,13 +306,13 @@ const zhCN: TuroHostsCopy = {
 const zhTW: TuroHostsCopy = {
   metaTitle: "Turo 車主修車保養，近 YVR 機場 | SpeedX Auto 列治文",
   metaDescription:
-    "為 Turo 車主和車隊提供低價維修（支援 price match）、快速維修加檢測（支援 Turo 車輛年檢，不需預約）；停車代管、洗車、送機場請聯絡報價。離 YVR 約 10 分鐘車程。",
+    "為 Turo 車主和車隊提供低價維修（支援 price match）、快速維修加檢測（支援 Turo 車輛年檢，不需預約）；停車代管、洗車、送機場請聯絡報價。離 YVR 車程 10 分鐘以內。",
   navLabel: "Turo 車主專區",
   navBody: "低價維修，支援 price match；快速維修加檢測，不需預約；停車代管、洗車、送機場請聯絡報價。",
   eyebrow: "Turo 車主和車隊專區 · 列治文",
   title: "為 Turo 車主和車隊提供維修、檢測和送機場服務",
   subtitle:
-    "SpeedX Auto 是列治文的修車店，離 YVR 機場約 10 分鐘車程，專門服務 Turo 車主和車隊。我們自己也在 Turo 上營運車隊。",
+    "SpeedX Auto 是列治文的修車店，離 YVR 機場車程 10 分鐘以內，專門服務 Turo 車主和車隊。我們自己也在 Turo 上營運車隊。",
   servicesTitle: "三項服務，專為 Turo 車主",
   services: [
     {
@@ -338,7 +338,7 @@ const zhTW: TuroHostsCopy = {
   why: [
     {
       title: "離機場近",
-      body: "車常在機場結束行程，你家可能離機場一小時。我們店離 YVR 航站樓開車約 10 分鐘。",
+      body: "車常在機場結束行程，你家可能離機場一小時。我們店離 YVR 航站樓開車 10 分鐘以內。",
     },
     {
       title: "更快回到 Turo",
@@ -353,8 +353,8 @@ const zhTW: TuroHostsCopy = {
     shop: "SpeedX Auto",
     shopSub: "列治文",
     yvr: "YVR 機場",
-    route: "車程約 10 分鐘",
-    caption: "從我們店到 YVR 航站樓：約 4.5 公里，開車約 10 分鐘。",
+    route: "車程 10 分鐘以內",
+    caption: "為什麼離機場近更重要：我們自己的 Turo 車隊，送車上門的訂單裡近九成在 YVR 機場。我們店離航站樓約 4.5 公里，開車 10 分鐘以內，所以能快送快接，車輛空檔短，客人也不用久等。",
     credit: "© OpenStreetMap contributors",
   },
   pricesTitle: "服務和價錢",

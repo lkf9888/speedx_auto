@@ -529,7 +529,7 @@ export const en = {
     },
     location: {
       title: "Visit Our Shop",
-      body: "2980 Number 3 Rd, Richmond, BC V6X 2B3 — five minutes from Vancouver International Airport.",
+      body: "2980 Number 3 Rd, Richmond, BC V6X 2B3 — within 10 minutes of Vancouver International Airport.",
       hours: "Mon–Sat · 10:00 AM – 6:30 PM",
     },
   },

@@ -228,6 +228,18 @@ describe("Turo host repair landing page", () => {
     expect(TURO_MAP.route.minutes).toBeLessThan(12);
     expect(copy.map.caption).toMatch(/4\.5/);
     expect(copy.map.caption).toMatch(/10/);
+    // Drive time is only ever "within 10 minutes" (checked: Google 9-10, OSRM 8.9): never "about 10", never five, in the copy or anywhere on the rendered page.
+    const oldPhrasing = /about 10 min|five minutes|(?<![\d.])5 ?(min|minutes)\b|约 ?10 ?分钟|約 ?10 ?分鐘|五分钟|五分鐘|(?<![\d.])5 ?(分钟|分鐘)/i;
+    expect(JSON.stringify(copy)).not.toMatch(oldPhrasing);
+    expect(view.container.textContent ?? "").not.toMatch(oldPhrasing);
+    expect(map).toHaveTextContent(locale === "en" ? "Within 10 min by car" : locale === "zh-CN" ? "车程 10 分钟以内" : "車程 10 分鐘以內");
+    expect(copy.subtitle).toMatch(locale === "en" ? /within 10 minutes of YVR/ : locale === "zh-CN" ? /车程 10 分钟以内/ : /車程 10 分鐘以內/);
+    expect(copy.metaDescription).toMatch(locale === "en" ? /Within 10 minutes of YVR/ : locale === "zh-CN" ? /车程 10 分钟以内/ : /車程 10 分鐘以內/);
+    expect(copy.map.route).toMatch(/10/);
+    expect(copy.map.caption).toMatch(locale === "en" ? /within 10 minutes/ : locale === "zh-CN" ? /10 分钟以内/ : /10 分鐘以內/);
+    // The share is about our own fleet's airport deliveries: "nearly nine in ten", not a platform-wide figure and not "half".
+    expect(copy.map.caption).toMatch(locale === "en" ? /our own Turo fleet, nearly nine in ten/ : locale === "zh-CN" ? /我们自己的 Turo 车队.*近九成/ : /我們自己的 Turo 車隊.*近九成/);
+    expect(copy.map.caption).not.toMatch(/half|一半|半数|半數|\d+ ?%|百分/i);
     expect(map.querySelectorAll("path").length).toBeGreaterThan(20);
     // Every SVG is decorative: hidden from assistive tech and never carries words or <text>.
     for (const svg of view.container.querySelectorAll("svg")) {
@@ -246,7 +258,7 @@ describe("Turo host repair landing page", () => {
 
     expect(meta.title).toEqual({ absolute: "Turo Host Car Repair & Maintenance near YVR | SpeedX Auto Richmond" });
     expect(meta.description).toBe(
-      "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. About 10 minutes from YVR.",
+      "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. Within 10 minutes of YVR.",
     );
     expect(meta.robots).not.toMatchObject({ index: false });
     expect(meta.alternates?.canonical).toBe("https://speedxrental.com/en/turo-hosts");

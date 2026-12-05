@@ -525,7 +525,7 @@ export const zhCN: Dictionary = {
     },
     location: {
       title: "到店地址",
-      body: "2980 Number 3 Rd, Richmond, BC V6X 2B3 —— 距温哥华国际机场仅 5 分钟车程。",
+      body: "2980 Number 3 Rd, Richmond, BC V6X 2B3 —— 距温哥华国际机场车程 10 分钟以内。",
       hours: "周一至周六 · 10:00 - 18:30",
     },
   },
