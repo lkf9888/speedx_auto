@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContactBar } from "@/components/ContactBar";
 import { Container } from "@/components/Container";
 import { LocationMap } from "@/components/LocationMap";
 import { StructuredData } from "@/components/StructuredData";
-import { TuroBadge, TuroIcon, TuroMap, TuroTitle, type TuroIconName } from "@/components/TuroHostsArt";
+import { TuroBadge, TuroMap, TuroTitle, type TuroIconName } from "@/components/TuroHostsArt";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
@@ -48,6 +49,8 @@ export default async function TuroHostsPage({
   const estimateHref = `${routePath(locale, "autoRepair")}?source=${TURO_HOSTS_SOURCE}#estimate`;
   const whyIcons: TuroIconName[] = ["plane", "clock", "fleet"];
   const serviceIcons: TuroIconName[] = ["shield", "clock", "key"];
+  // Cartoon pictures in the style of the home page's process pictures; they draw no text (the words come from the copy).
+  const serviceImages = ["/images/process/step_2.png", "/images/turo-hosts/inspection.png", "/images/turo-hosts/parking-wash-airport.png"];
   const faqs = copy.faqs.map((faq) => ({ question: faq.question, answer: faq.answer }));
 
   const contacts = (placement: "hero" | "middle", theme: "light" | "dark" = "light") => (
@@ -99,16 +102,23 @@ export default async function TuroHostsPage({
               {copy.subtitle}
             </p>
           </div>
-          <ol data-testid="hero-services" className="grid gap-3 sm:grid-cols-3 lg:col-span-2 lg:row-start-3">
+          <ol data-testid="hero-services" className="grid gap-4 sm:grid-cols-3 lg:col-span-2 lg:row-start-3">
             {copy.services.map((service, index) => (
-              <li key={service.title} className="rounded-2xl bg-white p-4 ring-1 ring-brand-100">
-                <span className="flex items-center gap-2.5">
-                  <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
-                    <TuroIcon name={serviceIcons[index] ?? "wrench"} className="h-[18px] w-[18px]" />
-                  </span>
-                  <span className="font-semibold leading-5 text-ink-900">{service.title}</span>
+              <li key={service.title} className="overflow-hidden rounded-2xl bg-white ring-1 ring-brand-100">
+                <span className="relative block aspect-[3/2] bg-brand-50">
+                  <Image
+                    src={serviceImages[index] ?? serviceImages[0]}
+                    alt={service.imageAlt}
+                    fill
+                    sizes="(min-width: 1152px) 360px, (min-width: 640px) 30vw, 100vw"
+                    className="object-cover"
+                    priority={index === 0}
+                  />
                 </span>
-                <span className="mt-2 block text-sm leading-6 text-ink-600">{service.summary}</span>
+                <span className="block p-4">
+                  <span className="block font-semibold leading-5 text-ink-900">{service.title}</span>
+                  <span className="mt-2 block text-sm leading-6 text-ink-600">{service.summary}</span>
+                </span>
               </li>
             ))}
           </ol>

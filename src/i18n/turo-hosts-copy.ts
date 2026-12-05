@@ -18,7 +18,7 @@ export interface TuroHostsCopy {
   subtitle: string;
   /** The three services, as shown in the hero (title + summary) and in the services section (title + body). */
   servicesTitle: string;
-  services: Array<{ title: string; summary: string; body: string }>;
+  services: Array<{ title: string; summary: string; body: string; imageAlt: string }>;
   quoteLinkLabel: string;
   estimateLabel: string;
   whatsappText: string;
@@ -62,16 +62,19 @@ const en: TuroHostsCopy = {
     {
       title: "Repair and protection services",
       summary: "Enjoy low market prices. Price match supported.",
+      imageAlt: "Cartoon of two mechanics working on a car with its hood open on a lift in a repair shop.",
       body: "Repair and maintenance for your Turo cars, Tesla and EVs included, and body work in our shop. Enjoy low market prices. Price match supported. Free estimate, and we quote before any work starts. Protection: for ICBC claims we work with Bridgeport Collision, an ICBC-accredited body shop, and help you through the claim; for damage during a Turo trip we prepare the repair estimate, before-and-after photos and the invoice you need.",
     },
     {
       title: "Quick repair and inspection",
       summary: "Turo vehicle annual inspection supported. No appointment needed.",
+      imageAlt: "Cartoon of a mechanic checking a car on a tablet in an open garage bay, with check marks on the screen.",
       body: "Quick repair plus inspection. Turo vehicle annual inspection supported, no appointment needed. An oil change and check dropped off in the morning is ready the same afternoon, from {oil}.",
     },
     {
       title: "Parking, washing and airport delivery",
       summary: "Contact us for a quote.",
+      imageAlt: "Cartoon of a car being washed in a parking lot with an airport terminal and a plane taking off behind it.",
       body: "Parking for your cars, car washing and airport delivery. Contact us for a quote.",
     },
   ],
@@ -190,16 +193,19 @@ const zhCN: TuroHostsCopy = {
     {
       title: "维修和保障服务",
       summary: "享受市面低价，支持 price match",
+      imageAlt: "卡通插图：修车店里，两位技师在升降机上检修引擎盖打开的汽车。",
       body: "你的 Turo 车辆的维修和保养（含特斯拉和电动车），店里也能做车身维修。享受市面低价，支持 price match。免费估价，开工前先报价。保障方面：ICBC 理赔由合作的 ICBC 认证车身店 Bridgeport Collision 处理，我们协助你走完理赔；Turo 出租期间车被撞坏，我们帮你准备理赔要用的维修报价、修前修后照片和发票。",
     },
     {
       title: "快速维修加检测",
       summary: "支持 Turo 车辆年检，不需预约",
+      imageAlt: "卡通插图：技师在开放的车位里用平板检查汽车，屏幕上是一排对勾。",
       body: "快速维修加检测。支持 Turo 车辆年检，不需预约。换机油加检查，上午送来、下午取车，{oil} 起。",
     },
     {
       title: "停车代管、洗车、送机场",
       summary: "需要联络获取报价",
+      imageAlt: "卡通插图：停车场里正在洗的汽车，背后是机场航站楼和起飞的飞机。",
       body: "你的车辆的停车代管、洗车和送机场服务。需要联络获取报价。",
     },
   ],
@@ -318,16 +324,19 @@ const zhTW: TuroHostsCopy = {
     {
       title: "維修和保障服務",
       summary: "享受市面低價，支援 price match",
+      imageAlt: "卡通插圖：修車店裡，兩位技師在升降機上檢修引擎蓋打開的汽車。",
       body: "你的 Turo 車輛的維修和保養（含 Tesla 和電動車），店裡也能做車身維修。享受市面低價，支援 price match。免費估價，開工前先報價。保障方面：ICBC 理賠由合作的 ICBC 認證車身店 Bridgeport Collision 處理，我們協助你走完理賠；Turo 出租期間車被撞壞，我們幫你準備理賠要用的維修報價、修前修後照片和發票。",
     },
     {
       title: "快速維修加檢測",
       summary: "支援 Turo 車輛年檢，不需預約",
+      imageAlt: "卡通插圖：技師在開放的車位裡用平板檢查汽車，螢幕上是一排打勾。",
       body: "快速維修加檢測。支援 Turo 車輛年檢，不需預約。換機油加檢查，上午送來、下午取車，{oil} 起。",
     },
     {
       title: "停車代管、洗車、送機場",
       summary: "需要聯絡獲取報價",
+      imageAlt: "卡通插圖：停車場裡正在洗的汽車，背後是機場航站樓和起飛的飛機。",
       body: "你的車輛的停車代管、洗車和送機場服務。需要聯絡獲取報價。",
     },
   ],

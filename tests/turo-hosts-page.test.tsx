@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TuroHostsPage, { generateMetadata } from "@/app/[locale]/turo-hosts/page";
@@ -99,7 +101,9 @@ describe("Turo host repair landing page", () => {
     expect(all).not.toMatch(/Turo-certified|certified by SpeedX|SpeedX is ICBC|ICBC-accredited shop of ours|unlimited|warranty|保修|保固|cheapest|lowest price in|最低价格|最低價格|最便宜|#1/i);
     // The brief allows the partner shop to be ICBC-accredited, never SpeedX itself.
     expect(all).not.toMatch(/SPEEDX AUTO (?:is|是)[^.。]{0,20}ICBC/i);
-    expect(view.container.querySelectorAll("img")).toHaveLength(0);
+    // The only pictures on the page are the three cartoon service pictures in the hero tiles.
+    expect(view.container.querySelectorAll("img")).toHaveLength(3);
+    expect(screen.getByTestId("hero-services").querySelectorAll("img")).toHaveLength(3);
   });
 
   it.each(locales)("states the three services and keeps the airport quote-only in %s", async (locale) => {
@@ -171,7 +175,7 @@ describe("Turo host repair landing page", () => {
 
   it.each(locales)("draws \"Turo\" in headings as a self-made lettermark, keeps the real word, and says SpeedX is not affiliated, in %s", async (locale) => {
     const copy = getTuroHostsCopy(locale);
-    const { view } = await renderPage(locale);
+    await renderPage(locale);
     const h1 = screen.getByRole("heading", { level: 1 });
 
     // The word stays in the page (sr-only) for search and screen readers; the drawing is decorative and holds no text.
@@ -184,12 +188,36 @@ describe("Turo host repair landing page", () => {
       const heading = screen.getByRole("heading", { level: 2, name: title });
       expect(heading.querySelectorAll("svg")).toHaveLength(1);
     }
-    // No image files for the lettermark, and the page does not borrow Turo wording of certification.
-    expect(view.container.querySelectorAll("img")).toHaveLength(0);
+    // The lettermark is never an image file (the only <img>s are the three service pictures), and the page does not borrow Turo wording of certification.
+    expect(screen.getByRole("heading", { level: 1 }).querySelector("img")).toBeNull();
+    for (const heading of screen.getAllByRole("heading", { level: 2 })) expect(heading.querySelector("img")).toBeNull();
     const note = screen.getByTestId("turo-disclaimer");
     expect(note).toHaveTextContent(copy.disclaimer);
     expect(note.textContent).toMatch(locale === "en" ? /not affiliated with/ : locale === "zh-CN" ? /没有隶属关系/ : /沒有隸屬關係/);
     expect(note.textContent).toMatch(locale === "en" ? /independent/ : locale === "zh-CN" ? /独立/ : /獨立/);
+  });
+
+  it.each(locales)("shows a picture above each hero service card, with alt text and an image file that exists, in %s", async (locale) => {
+    const copy = getTuroHostsCopy(locale);
+    await renderPage(locale);
+    const tiles = within(screen.getByTestId("hero-services")).getAllByRole("listitem");
+
+    expect(tiles).toHaveLength(3);
+    tiles.forEach((tile, index) => {
+      const img = tile.querySelector("img");
+      expect(img).not.toBeNull();
+      expect(img?.getAttribute("alt")).toBe(copy.services[index].imageAlt);
+      expect(copy.services[index].imageAlt.length).toBeGreaterThan(15);
+      // Alt text only describes the picture: no prices, no free offers, no certification or discount claims.
+      expect(copy.services[index].imageAlt).not.toMatch(/\$|\d|%|free|complimentary|免费|免費|certified|认证|認證|ICBC|price match|discount|折扣|warranty|保修|保固|cheapest|最便宜/i);
+      // The picture comes first in the card, the words follow.
+      expect(tile.firstElementChild?.querySelector("img")).toBe(img);
+      expect(tile.querySelectorAll("svg")).toHaveLength(0);
+      // Next's image URL carries the source path; the file must be in public/.
+      const source = decodeURIComponent(new URL(img?.getAttribute("src") ?? "", "http://x").searchParams.get("url") ?? img?.getAttribute("src") ?? "");
+      expect(source).toMatch(/^\/images\/(process|turo-hosts)\/[\w-]+\.png$/);
+      expect(existsSync(join(process.cwd(), "public", source))).toBe(true);
+    });
   });
 
   it("fades the map edges instead of drawing a hard frame", async () => {
@@ -247,7 +275,6 @@ describe("Turo host repair landing page", () => {
       expect(svg.querySelector("text")).toBeNull();
       expect(svg.textContent?.trim()).toBe("");
     }
-    expect(screen.getByTestId("hero-services").querySelectorAll("svg")).toHaveLength(3);
     for (const card of copy.why) {
       expect(screen.getByRole("heading", { name: card.title }).closest("article")?.querySelectorAll("svg")).toHaveLength(1);
     }
