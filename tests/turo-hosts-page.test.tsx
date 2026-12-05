@@ -2,20 +2,18 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import TuroHostsPage, { generateMetadata } from "@/app/[locale]/turo-hosts/page";
+import { TuroHostsPanel } from "@/components/TuroHostsPanel";
 import AutoRepairPage from "@/app/[locale]/auto-repair/page";
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
 import { locales } from "@/i18n/config";
 import { priceGuideValues } from "@/lib/repair-price-guide";
 import { TURO_MAP } from "@/lib/turo-map-data";
-import { localizedAlternates, routePath } from "@/lib/site-routes";
-import type { JsonLdNode } from "@/lib/structured-data";
+import { routePath, turoHostsPath } from "@/lib/site-routes";
 
+// The Turo-host side of /hosting, rendered on its own (the merged page is covered in hosting-merge.test.tsx).
 async function renderPage(locale: string) {
-  const view = render(await TuroHostsPage({ params: Promise.resolve({ locale }) }));
-  const script = view.container.querySelector('script[type="application/ld+json"]');
-  const graph = JSON.parse(script?.textContent ?? "{}")["@graph"] as JsonLdNode[];
-  return { view, graph };
+  const view = render(<TuroHostsPanel locale={locale as (typeof locales)[number]} />);
+  return { view };
 }
 
 describe("Turo host repair landing page", () => {
@@ -82,18 +80,18 @@ describe("Turo host repair landing page", () => {
     expect(view.container.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
-  it.each(locales)("links the co-host question to the hosting page in %s", async (locale) => {
+  it.each(locales)("links the co-host question back to the owner side of the hosting page in %s", async (locale) => {
     const { view } = await renderPage(locale);
     const hosting = [...view.container.querySelectorAll<HTMLAnchorElement>("details a")].map((a) => a.getAttribute("href"));
 
-    expect(hosting).toEqual([routePath(locale, "hosting")]);
+    expect(hosting).toEqual(["#list-my-car"]);
   });
 
   it.each(locales)("keeps forbidden claims off the page and its schema in %s", async (locale) => {
     const { view } = await renderPage(locale);
-    const text = `${view.container.textContent} ${view.container.querySelector("script")?.textContent ?? ""}`;
+    const text = view.container.textContent ?? "";
     const copy = getTuroHostsCopy(locale);
-    const all = `${text} ${copy.metaTitle} ${copy.metaDescription}`;
+    const all = `${text} ${copy.metaDescription} ${copy.serviceCatalog.join(" ")}`;
 
     expect(all).not.toMatch(/\$\s?120|per hour|\/\s?h(?:ou)?r|每小时|每小時|时薪|時薪|%|commission|佣金|discount|折扣/i);
     // Airport delivery is quote-only now: nothing on the page may call it free.
@@ -280,30 +278,11 @@ describe("Turo host repair landing page", () => {
     }
   });
 
-  it("publishes English metadata from the brief with hreflang alternates", async () => {
-    const meta = await generateMetadata({ params: Promise.resolve({ locale: "en" }) });
-
-    expect(meta.title).toEqual({ absolute: "Turo Host Car Repair & Maintenance near YVR | SpeedX Auto Richmond" });
-    expect(meta.description).toBe(
-      "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. Within 10 minutes of YVR.",
-    );
-    expect(meta.robots).not.toMatchObject({ index: false });
-    expect(meta.alternates?.canonical).toBe("https://speedxrental.com/en/turo-hosts");
-    expect(meta.alternates?.languages).toMatchObject(localizedAlternates("turoHosts"));
-  });
-
-  it("publishes a FAQ and a service in the page schema", async () => {
-    const { graph } = await renderPage("en");
-
-    expect(graph.some((node) => node["@type"] === "FAQPage")).toBe(true);
-    expect(graph.some((node) => node["@type"] === "Service")).toBe(true);
-  });
-
   it.each(locales)("is linked from the auto repair page in %s", async (locale) => {
     const view = render(await AutoRepairPage({ params: Promise.resolve({ locale }) }));
     const link = view.container.querySelector<HTMLAnchorElement>("a[data-turo-hosts-link]");
 
-    expect(link?.getAttribute("href")).toBe(routePath(locale, "turoHosts"));
+    expect(link?.getAttribute("href")).toBe(turoHostsPath(locale));
     expect(link).toHaveTextContent(getTuroHostsCopy(locale).navLabel);
   });
 });

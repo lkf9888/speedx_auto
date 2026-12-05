@@ -26,6 +26,16 @@ export interface StructuredDataInput {
     /** Services listed on the page, published as an OfferCatalog. */
     catalog?: { name: string; items: string[] };
   };
+  /** Further services the same page offers (e.g. the Turo-host repair side of /hosting); each gets its own Service node. */
+  extraServices?: Array<{
+    /** Fragment after the page address, e.g. "turo-host-service". */
+    id: string;
+    name: string;
+    description: string;
+    areaServed: string[];
+    serviceType?: string;
+    catalog?: { name: string; items: string[] };
+  }>;
   breadcrumbs?: Array<{ name: string; url: string }>;
   faqs?: FaqItem[];
   video?: {
@@ -145,6 +155,31 @@ export function buildStructuredData(
               "@type": "OfferCatalog",
               name: catalog.name,
               itemListElement: catalog.items.map((item) => ({
+                "@type": "Offer",
+                itemOffered: { "@type": "Service", name: item },
+              })),
+            },
+          }
+        : {}),
+    });
+  }
+
+  for (const extra of input.extraServices ?? []) {
+    graph.push({
+      "@id": `${canonical}#${extra.id}`,
+      "@type": "Service",
+      name: extra.name,
+      serviceType: extra.serviceType ?? extra.name,
+      description: extra.description,
+      areaServed: extra.areaServed,
+      provider: { "@id": BUSINESS_ID },
+      mainEntityOfPage: { "@id": webPageId },
+      ...(extra.catalog?.items.length
+        ? {
+            hasOfferCatalog: {
+              "@type": "OfferCatalog",
+              name: extra.catalog.name,
+              itemListElement: extra.catalog.items.map((item) => ({
                 "@type": "Offer",
                 itemOffered: { "@type": "Service", name: item },
               })),

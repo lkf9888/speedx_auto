@@ -19,7 +19,6 @@ const routeSuffixes = [
   "/auto-repair/suspension",
   "/auto-repair/tesla-ev",
   "/auto-repair/prices",
-  "/turo-hosts",
   "/services",
   "/about",
   "/contact",
@@ -47,7 +46,7 @@ export const localizedPages = localeCatalog.flatMap(({ locale, lang }) =>
     suffix,
     lang,
     marker: answerMarkers[`/${locale}${suffix}`],
-    requiresContact: suffix === "/hosting" || suffix === "/auto-repair" || suffix === "/turo-hosts",
+    requiresContact: suffix === "/hosting" || suffix === "/auto-repair",
   })),
 );
 
@@ -218,6 +217,21 @@ async function fetchText(baseUrl, path, failures) {
   }
 }
 
+export async function verifyTuroHostsRedirect(baseUrl, locale) {
+  const path = `/${locale}/turo-hosts`;
+  try {
+    const response = await fetch(`${baseUrl}${path}?source=turo-hosts`, { redirect: "manual" });
+    if (![301, 308].includes(response.status)) return [`${path}: expected a permanent redirect, got HTTP ${response.status}`];
+    const location = response.headers.get("location") ?? "";
+    if (!location.endsWith(`/${locale}/hosting?source=turo-hosts#turo-host`)) {
+      return [`${path}: redirects to ${location}, expected /${locale}/hosting?source=turo-hosts#turo-host`];
+    }
+    return [];
+  } catch (error) {
+    return [`${path}: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
 export async function verifyProduction({
   baseUrl = process.env.VERIFY_BASE_URL || "https://speedxrental.com",
   canonicalOrigin = process.env.NEXT_PUBLIC_SITE_URL || "https://speedxrental.com",
@@ -229,6 +243,16 @@ export async function verifyProduction({
     if (html === null) continue;
     for (const error of validatePageDocument(html, { ...page, canonicalOrigin })) {
       failures.push(`${page.path}: ${error}`);
+    }
+  }
+
+  // The Turo-host page was merged into /hosting: its old address must redirect permanently to the Turo-host side,
+  // and /hosting must still carry that side's content.
+  for (const { locale } of localeCatalog) {
+    failures.push(...(await verifyTuroHostsRedirect(baseUrl, locale)));
+    const hosting = await fetchText(baseUrl, `/${locale}/hosting`, failures);
+    if (hosting !== null && !hosting.includes('data-panel="turo"')) {
+      failures.push(`/${locale}/hosting: the Turo-host side is missing`);
     }
   }
 

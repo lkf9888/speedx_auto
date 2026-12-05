@@ -42,6 +42,7 @@ export function contactIntentForPath(pagePath: string): ContactIntent {
   if (/\/(?:en|zh-CN|zh-TW)\/hosting(?:\/|$)/.test(pagePath)) {
     return "hosting";
   }
+  // The old Turo-host address (it now redirects to /hosting#turo-host); the Turo side of /hosting passes its intent itself.
   if (/\/(?:en|zh-CN|zh-TW)\/turo-hosts(?:\/|$)/.test(pagePath)) {
     return "turo_host_repair";
   }
@@ -49,6 +50,17 @@ export function contactIntentForPath(pagePath: string): ContactIntent {
     return "auto_repair";
   }
   return "general";
+}
+
+/**
+ * /hosting holds two sides on one page. The footer bar only knows the path, so when the Turo-host side is on at the
+ * moment of the click, the click counts as a Turo-host repair enquiry, as the buttons inside that side do.
+ */
+export function resolveContactIntent(intent: ContactIntent): ContactIntent {
+  if (intent === "hosting" && typeof document !== "undefined") {
+    if (document.querySelector('[data-host-audience][data-audience="turo"]')) return "turo_host_repair";
+  }
+  return intent;
 }
 
 export function emitContactClick(event: ContactClickEvent): void {
@@ -160,5 +172,23 @@ export function emitRepairLead(kind: RepairLeadKind, locale: Locale, source?: st
     window.gtag("event", "conversion", conversion);
   } else {
     queueGoogleCommand("event", "conversion", conversion);
+  }
+}
+
+export type HostAudience = "owner" | "turo_host";
+
+/**
+ * A visitor picked a side on /hosting ("I want to list my car" or "I'm already a Turo host"), or arrived through a
+ * link that already points at one (the old /turo-hosts address, #turo-host). Only the side, the language and how it was
+ * chosen are sent: no name, phone or anything typed.
+ */
+export function emitHostAudienceSelect(locale: Locale, audience: HostAudience, method: "click" | "link"): void {
+  if (typeof window === "undefined") return;
+  const parameters = { audience, locale, method };
+  if (window.gtag) {
+    window.gtag("event", "host_audience_select", parameters);
+  } else {
+    window.dataLayer ??= [];
+    window.dataLayer.push({ event: "host_audience_select", ...parameters });
   }
 }

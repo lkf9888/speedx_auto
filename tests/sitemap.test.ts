@@ -6,8 +6,8 @@ describe("sitemap", () => {
     const entries = sitemap();
     const urls = entries.map((entry) => entry.url);
 
-    expect(entries).toHaveLength(45);
-    expect(new Set(urls).size).toBe(45);
+    expect(entries).toHaveLength(42);
+    expect(new Set(urls).size).toBe(42);
     expect(urls).toContain(
       "https://speedxrental.com/zh-TW/auto-repair/suspension",
     );
@@ -44,6 +44,6 @@ describe("sitemap", () => {
     expect(repairPages.filter((entry) => updated.test(entry.url)).every((entry) => entry.lastModified === "2026-11-12")).toBe(true);
     expect(repairPages.filter((entry) => !updated.test(entry.url)).every((entry) => entry.lastModified === "2026-10-13")).toBe(true);
     expect(priceGuides.map((entry) => entry.lastModified)).toEqual(["2026-10-13", "2026-10-13", "2026-10-13"]);
-    expect(sitemap().find((entry) => entry.url.endsWith("/en/hosting"))?.lastModified).toBe("2026-08-11");
+    expect(sitemap().find((entry) => entry.url.endsWith("/en/hosting"))?.lastModified).toBe("2026-12-04");
   });
 });

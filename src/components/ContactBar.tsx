@@ -5,6 +5,7 @@ import type { Dictionary } from "@/i18n/dictionaries";
 import { company, mailtoLink, telLink, whatsappLink } from "@/lib/company";
 import {
   emitContactClick,
+  resolveContactIntent,
   type ContactIntent,
   type ContactMethod,
   type ContactPlacement,
@@ -64,7 +65,7 @@ export function ContactBar({
   function track(method: ContactMethod) {
     emitContactClick({
       method,
-      intent,
+      intent: resolveContactIntent(intent),
       locale,
       placement,
       pagePath: pagePath ?? window.location.pathname,

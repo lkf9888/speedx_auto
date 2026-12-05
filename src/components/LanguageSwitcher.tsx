@@ -4,16 +4,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { locales, localeNames, type Locale } from "@/i18n/config";
+import { hostAudienceFromHash } from "@/lib/host-audience";
 
 export function LanguageSwitcher({ currentLocale }: { currentLocale: Locale }) {
   const [open, setOpen] = useState(false);
   const currentPath = usePathname() ?? `/${currentLocale}`;
   const rest = currentPath.replace(/^\/[^/]+/, "") || "";
+  // /hosting remembers which side is on in its #turo-host hash; keep it across languages (read when the menu opens).
+  const [sideHash, setSideHash] = useState("");
 
   return (
     <div className="relative">
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setSideHash(hostAudienceFromHash(window.location.hash) === "turo" ? window.location.hash : "");
+          setOpen(!open);
+        }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         className="inline-flex items-center gap-1 rounded-full border border-ink-100 bg-white px-3 py-1.5 text-xs font-semibold text-ink-700 transition-colors hover:bg-ink-50"
         aria-label="Change language"
@@ -32,7 +38,7 @@ export function LanguageSwitcher({ currentLocale }: { currentLocale: Locale }) {
           {locales.map((l) => (
             <Link
               key={l}
-              href={`/${l}${rest}`}
+              href={`/${l}${rest}${rest.endsWith("/hosting") ? sideHash : ""}`}
               className={`flex items-center justify-between px-3 py-2 text-sm ${
                 l === currentLocale
                   ? "bg-brand-50 text-brand-700 font-semibold"

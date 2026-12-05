@@ -19,6 +19,7 @@ import {
   repairRouteKeys,
   repairServiceSlugs,
   routePath,
+  turoHostsPath,
 } from "@/lib/site-routes";
 
 export async function generateMetadata({
@@ -292,7 +293,7 @@ export default async function AutoRepairPage({
                 </Link>
               );
             })}
-            <Link href={routePath(locale, "turoHosts")} data-turo-hosts-link className="rounded-3xl border border-brand-200 bg-brand-50 p-5 sm:p-7 transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-lg">
+            <Link href={turoHostsPath(locale)} data-turo-hosts-link className="rounded-3xl border border-brand-200 bg-brand-50 p-5 sm:p-7 transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-lg">
               <h3 className="text-xl font-semibold text-ink-900">{turoCopy.navLabel}</h3>
               <p className="mt-3 text-sm leading-7 text-ink-600">{turoCopy.navBody}</p>
               <span className="mt-5 inline-flex text-sm font-semibold text-brand-600">{dict.cta.learnMore} →</span>

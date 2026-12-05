@@ -8,7 +8,6 @@ import type { Locale } from "@/i18n/config";
  * `{oil}` is filled with the posted oil change price from the shared price guide.
  */
 export interface TuroHostsCopy {
-  metaTitle: string;
   metaDescription: string;
   /** Short label for the link on the auto repair page. */
   navLabel: string;
@@ -48,7 +47,6 @@ export interface TuroHostsCopy {
 }
 
 const en: TuroHostsCopy = {
-  metaTitle: "Turo Host Car Repair & Maintenance near YVR | SpeedX Auto Richmond",
   metaDescription:
     "Low-price repairs with price match, quick repair and Turo vehicle inspection with no appointment. Parking, washing and airport delivery on quote. Within 10 minutes of YVR.",
   navLabel: "For Turo hosts",
@@ -179,7 +177,6 @@ const en: TuroHostsCopy = {
 };
 
 const zhCN: TuroHostsCopy = {
-  metaTitle: "Turo 车主修车保养，近 YVR 机场 | SpeedX Auto 列治文",
   metaDescription:
     "为 Turo 车主和车队提供低价维修（支持 price match）、快速维修加检测（支持 Turo 车辆年检，不需预约）；停车代管、洗车、送机场请联络报价。离 YVR 车程 10 分钟以内。",
   navLabel: "Turo 车主专区",
@@ -310,7 +307,6 @@ const zhCN: TuroHostsCopy = {
 };
 
 const zhTW: TuroHostsCopy = {
-  metaTitle: "Turo 車主修車保養，近 YVR 機場 | SpeedX Auto 列治文",
   metaDescription:
     "為 Turo 車主和車隊提供低價維修（支援 price match）、快速維修加檢測（支援 Turo 車輛年檢，不需預約）；停車代管、洗車、送機場請聯絡報價。離 YVR 車程 10 分鐘以內。",
   navLabel: "Turo 車主專區",

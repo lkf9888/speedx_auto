@@ -1,47 +1,20 @@
-import type { Metadata } from "next";
+import { HOST_AUDIENCE_HASH } from "@/lib/host-audience";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ContactBar } from "@/components/ContactBar";
 import { Container } from "@/components/Container";
-import { LocationMap } from "@/components/LocationMap";
-import { StructuredData } from "@/components/StructuredData";
 import { TuroBadge, TuroMap, TuroTitle, type TuroIconName } from "@/components/TuroHostsArt";
-import { isLocale, type Locale } from "@/i18n/config";
+import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getTuroHostsCopy } from "@/i18n/turo-hosts-copy";
 import { fillPriceGuide, priceGuideValues } from "@/lib/repair-price-guide";
-import { buildPageMetadata } from "@/lib/seo";
-import { TURO_HOSTS_SOURCE, absoluteRouteUrl, routePath } from "@/lib/site-routes";
+import { TURO_HOSTS_SOURCE, routePath } from "@/lib/site-routes";
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}): Promise<Metadata> {
-  const { locale } = await params;
-  if (!isLocale(locale)) return {};
+/** The "I'm already a Turo host" side of the /hosting page: repair, inspection, parking, washing and airport quotes. */
+export function TuroHostsPanel({ locale }: { locale: Locale }) {
+  const dict = getDictionary(locale);
   const copy = getTuroHostsCopy(locale);
-  const meta = buildPageMetadata({
-    locale,
-    route: "turoHosts",
-    title: copy.metaTitle,
-    description: copy.metaDescription,
-  });
-  // The brief's title already ends with the brand, so the site's " · SPEEDX AUTO" suffix is left off.
-  return { ...meta, title: { absolute: copy.metaTitle } };
-}
-
-export default async function TuroHostsPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  if (!isLocale(locale)) notFound();
-  const dict = getDictionary(locale as Locale);
-  const copy = getTuroHostsCopy(locale);
-  const pagePath = routePath(locale, "turoHosts");
+  const pagePath = routePath(locale, "hosting");
   const values = priceGuideValues();
   const fill = (text: string) => fillPriceGuide(text, { ...values, oil: values.oilCar });
   // The estimate button needs the assistant on the repair page; with it switched off the button is left out.
@@ -51,7 +24,6 @@ export default async function TuroHostsPage({
   const serviceIcons: TuroIconName[] = ["shield", "clock", "key"];
   // Cartoon pictures in the style of the home page's process pictures; they draw no text (the words come from the copy).
   const serviceImages = ["/images/process/step_2.png", "/images/turo-hosts/inspection.png", "/images/turo-hosts/parking-wash-airport.png"];
-  const faqs = copy.faqs.map((faq) => ({ question: faq.question, answer: faq.answer }));
 
   const contacts = (placement: "hero" | "middle", theme: "light" | "dark" = "light") => (
     <ContactBar
@@ -69,26 +41,6 @@ export default async function TuroHostsPage({
 
   return (
     <>
-      <StructuredData
-        locale={locale}
-        route="turoHosts"
-        pageName={copy.title}
-        pageDescription={copy.metaDescription}
-        service={{
-          name: copy.serviceName,
-          serviceType: copy.serviceType,
-          description: copy.metaDescription,
-          areaServed: ["Richmond", "Vancouver International Airport (YVR)", "Metro Vancouver"],
-          catalog: { name: copy.pricesTitle, items: copy.serviceCatalog },
-        }}
-        breadcrumbs={[
-          { name: dict.nav.home, url: absoluteRouteUrl(locale, "home") },
-          { name: dict.nav.autoRepair, url: absoluteRouteUrl(locale, "autoRepair") },
-          { name: copy.navLabel, url: absoluteRouteUrl(locale, "turoHosts") },
-        ]}
-        faqs={faqs}
-      />
-
       <section className="bg-hero-gradient">
         <Container className="grid gap-x-12 gap-y-8 py-10 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:py-20">
           <div className="max-w-3xl lg:col-start-1 lg:row-start-1">
@@ -238,9 +190,9 @@ export default async function TuroHostsPage({
                     {faq.hostingLink ? (
                       <>
                         {" "}
-                        <Link href={routePath(locale, "hosting")} className="font-semibold text-brand-600 hover:text-brand-700">
+                        <a href={HOST_AUDIENCE_HASH.owner} className="font-semibold text-brand-600 hover:text-brand-700">
                           {copy.hostingLinkLabel} →
-                        </Link>
+                        </a>
                       </>
                     ) : null}
                   </p>
@@ -260,8 +212,6 @@ export default async function TuroHostsPage({
           </div>
         </Container>
       </section>
-
-      <LocationMap dict={dict} className="pb-10 sm:pb-24" />
 
       <ContactBar
         dict={dict}
