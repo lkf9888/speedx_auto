@@ -26,7 +26,9 @@ describe("Turo host repair landing page", () => {
     const copy = getTuroHostsCopy(locale);
     const { view } = await renderPage(locale);
 
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(copy.title);
+    // The Turo side is a panel of /hosting, which has its own single H1 (the owner side): this side's title is an H2.
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent(copy.title);
     expect(screen.getByTestId("answer-summary")).toHaveTextContent(copy.subtitle);
     const tiles = within(screen.getByTestId("hero-services")).getAllByRole("listitem");
     expect(tiles).toHaveLength(3);
@@ -174,7 +176,7 @@ describe("Turo host repair landing page", () => {
   it.each(locales)("draws \"Turo\" in headings as a self-made lettermark, keeps the real word, and says SpeedX is not affiliated, in %s", async (locale) => {
     const copy = getTuroHostsCopy(locale);
     await renderPage(locale);
-    const h1 = screen.getByRole("heading", { level: 1 });
+    const h1 = screen.getAllByRole("heading", { level: 2 })[0];
 
     // The word stays in the page (sr-only) for search and screen readers; the drawing is decorative and holds no text.
     expect(h1).toHaveTextContent(copy.title);
@@ -187,7 +189,7 @@ describe("Turo host repair landing page", () => {
       expect(heading.querySelectorAll("svg")).toHaveLength(1);
     }
     // The lettermark is never an image file (the only <img>s are the three service pictures), and the page does not borrow Turo wording of certification.
-    expect(screen.getByRole("heading", { level: 1 }).querySelector("img")).toBeNull();
+    expect(h1.querySelector("img")).toBeNull();
     for (const heading of screen.getAllByRole("heading", { level: 2 })) expect(heading.querySelector("img")).toBeNull();
     const note = screen.getByTestId("turo-disclaimer");
     expect(note).toHaveTextContent(copy.disclaimer);

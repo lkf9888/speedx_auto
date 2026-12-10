@@ -2,7 +2,7 @@
  * /api/hosting-estimate/chat and /api/hosting-estimate/lead.
  *
  * Like the repair estimate assistant, the income report is held on the
- * server until the owner leaves a name and phone number; the shop then gets
+ * server until the owner leaves a phone number or WeChat ID (the name is optional); the shop then gets
  * an email with the contact, the car and the numbers shown. Name and phone
  * never go to the AI model.
  */
@@ -11,8 +11,9 @@ import { randomBytes } from "node:crypto";
 import { locales } from "@/i18n/config";
 import type { MessagesClient } from "@/lib/repair-chat/agent";
 import { createMailer, type Mailer } from "@/lib/repair-chat/followup";
-import { parseLead, type Lead } from "@/lib/repair-chat/lead";
+import { NO_NAME, type Lead } from "@/lib/repair-chat/lead";
 import { RateLimiter } from "@/lib/repair-chat/rate-limit";
+import { parseHostingLead } from "./contact";
 import { runHostingChat, type AssistantEvent, type ChatTurn } from "./assistant";
 import type { IncomeCard } from "./estimate";
 
@@ -141,7 +142,7 @@ export function parseHostingBody(raw: unknown): HostingChatBody | null {
   if (!isLocale(body.locale) || typeof body.message !== "string") return null;
   const message = body.message.trim();
   if (!message || message.length > MAX_MESSAGE) return null;
-  const lead = body.lead == null ? null : parseLead(body.lead);
+  const lead = body.lead == null ? null : parseHostingLead(body.lead);
   if (body.lead != null && !lead) return null;
   if (!Array.isArray(body.history) || body.history.length > MAX_HISTORY) return null;
   const history: ChatTurn[] = [];
@@ -154,17 +155,28 @@ export function parseHostingBody(raw: unknown): HostingChatBody | null {
   return { locale: body.locale, history, message, lead, sessionId: sessionIdOf(body.sessionId) };
 }
 
+/** A dollar amount in the model's own words (when it names a figure without using the estimate tool). */
+const MONEY_FIGURE = /[$＄]\s?\d|\b(?:CAD|C\$)\s?\d|\d[\d,]*(?:\.\d+)?\s?(?:[A-Za-z]+\s)?dollars?\b|\d[\d,]*(?:\.\d+)?\s?(?:CAD|加元|加币|加幣|塊|块|刀|元(?![旦宵]))/i;
+
 const LANGUAGE_LABEL: Record<string, string> = { en: "英文", "zh-CN": "简体中文", "zh-TW": "繁体中文" };
+
+/** How the owner can be reached, with the kind spelled out for the person who follows up. */
+function contactLine(lead: Lead): { label: string; line: string } {
+  return lead.phone
+    ? { label: lead.phone, line: `车主电话：${lead.phone}` }
+    : { label: `微信 ${lead.wechat}`, line: `车主微信号：${lead.wechat}（车主只留了微信号，没留电话，请在微信上联系）` };
+}
 
 export function leadEmail(session: { locale: string; transcript: ChatTurn[] }, lead: Lead, cards: IncomeCard[]) {
   const vehicles = [...new Set(cards.map((c) => c.vehicle))].join("、");
+  const contact = contactLine(lead);
   return {
-    subject: `【网站托管估价线索】${lead.name} ${lead.phone}${vehicles ? ` · ${vehicles}` : ""}`,
+    subject: `【网站托管估价线索】${lead.name === NO_NAME ? "" : `${lead.name} `}${contact.label}${vehicles ? ` · ${vehicles}` : ""}`,
     text: [
       "网站租车托管页的 AI 估价助手有一位车主留了联系方式，请跟进。",
       "",
       `车主姓名：${lead.name}`,
-      `车主电话：${lead.phone}`,
+      contact.line,
       `使用语言：${LANGUAGE_LABEL[session.locale] ?? session.locale}`,
       "",
       "—— 给车主看到的估价（已扣 30% 管理费的净收益，不含车主自付成本）——",
@@ -214,7 +226,8 @@ export async function handleHostingChat(request: Request, deps: HostingDeps = de
         );
         session.transcript.push({ role: "user", text: request_.message }, { role: "assistant", text: result.text });
         session.cards.push(...result.cards);
-        if (result.cards.length && !session.lead) {
+        // No figure reaches the browser before a contact is left: neither the report cards nor a number in the reply text.
+        if ((result.cards.length || MONEY_FIGURE.test(result.text)) && !session.lead) {
           session.held = { text: result.text, cards: result.cards };
           send({ type: "lead_required" });
         } else {
@@ -246,7 +259,7 @@ export async function handleHostingLead(request: Request, deps: HostingDeps = de
   } catch {
     raw = null;
   }
-  const lead = parseLead(raw?.lead);
+  const lead = parseHostingLead(raw?.lead);
   if (!lead || !isLocale(raw?.locale)) return Response.json({ error: "invalid" }, { status: 400, headers: NO_STORE });
   if (deps.leadLimiter.check(clientIp(request))) return Response.json({ error: "busy" }, { status: 429, headers: NO_STORE });
   const session = deps.sessions.get(sessionIdOf(raw?.sessionId));

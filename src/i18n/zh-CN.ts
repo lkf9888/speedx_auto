@@ -99,7 +99,7 @@ export const zhCN: Dictionary = {
       },
       {
         title: "托管收益估算",
-        body: "在托管页面查看收益估算时，您需要提供姓名和电话；SPEEDX AUTO 会通过电子邮件收到这些信息，以及车辆、所显示的估算和对话内容，以便团队跟进。您的姓名和电话不会发送给人工智能服务。对话内容会发送到 Anthropic 的 Claude 人工智能服务以生成回复。您提交姓名和电话时，网站会记录发生了一次托管咨询（只包括页面类型和语言）；如果您接受了衡量，还会告诉 Google Ads 和 Meta 有一次咨询，不包含您的姓名、电话或聊天内容。网站只在内存中保留对话几个小时用于显示估算，之后不再保留，您的浏览器也不会保存。",
+        body: "在托管页面查看收益估算时，您需要提供电话或微信号（姓名选填）；SPEEDX AUTO 会通过电子邮件收到这些信息，以及车辆、所显示的估算和对话内容，以便团队跟进。您的姓名和联系方式不会发送给人工智能服务。对话内容会发送到 Anthropic 的 Claude 人工智能服务以生成回复，因此请不要在聊天框里输入您的电话或微信号。网站会记录联系表单曾经显示（只包括页面类型和语言），以及您提交时发生了一次托管咨询；如果您接受了衡量，还会告诉 Google Ads 和 Meta 有一次咨询，不包含您的姓名、联系方式或聊天内容。网站只在内存中保留对话几个小时用于显示估算，之后不再保留，您的浏览器也不会保存。",
       },
       {
         title: "维修估价助手",
@@ -113,7 +113,7 @@ export const zhCN: Dictionary = {
   },
   autoRepair: zhCNAutoRepair,
   hostingEstimate: {
-    cta: "联系AI助手获得租金预估",
+    cta: "免费估算我的车能赚多少",
     eyebrow: "AI 租金估算",
     title: "您的车放 Turo，一年能赚多少？",
     intro: "告诉助手您的车型和年份，它会按 SPEEDX 托管、扣除管理费后，估算未来 12 个月您能拿到的净收益。",
@@ -123,6 +123,7 @@ export const zhCN: Dictionary = {
     placeholder: "例如：2020 本田 CR-V",
     send: "发送",
     reset: "重新开始",
+    reviewNote: "车辆是否接收、预估收益、托管费用及车主责任，都会在签署协议前逐项确认。",
     privacyNote: "回复由 Claude 生成。估算基于 SPEEDX 在大温地区的真实 Turo 订单，不代表收益保证。",
     status: {
       thinking: "思考中…",
@@ -135,13 +136,13 @@ export const zhCN: Dictionary = {
     },
     gate: {
       title: "您的收益估算已经准备好了",
-      intro: "留下姓名和电话即可查看。我们仅用于就托管您的车与您联系。",
-      name: "姓名",
-      phone: "电话",
+      scope: "估算的是未来 12 个月扣除我们管理费后的净收入，不含你自己的保险、保养和折旧。",
+      intro: "留下电话或微信号即可查看。我们仅用于就托管您的车与您联系。",
+      name: "称呼（选填）",
+      contact: "电话或微信号",
       submit: "查看估算",
-      consent: "继续即表示您同意 SPEEDX AUTO 就本次估算与您联系。您的姓名和电话不会提供给人工智能服务。",
-      invalidName: "请输入您的姓名。",
-      invalidPhone: "请输入有效的电话号码（至少 10 位数字）。",
+      consent: "继续即表示您同意 SPEEDX AUTO 就本次估算，通过您留下的联系方式与您联系。您的联系方式不会提供给人工智能服务。",
+      invalidContact: "请输入电话号码（10–15 位数字）或微信号（4–40 位字母、数字、下划线或短横线）。",
       failed: "暂时无法显示估算，请重试，或通过 WhatsApp 联系我们。",
     },
     report: {
@@ -352,11 +353,22 @@ export const zhCN: Dictionary = {
     heroSubtitle:
       "SPEEDX AUTO 为符合条件的车辆协调 Turo 日常运营；车主保留车辆所有权，并按约定获取报表与结算。",
     answerSummary:
-      "SPEEDX AUTO 为大温地区及 BC 省部分地区的符合条件车辆提供 Turo 托管。列治文 YVR 附近团队负责协调上架、定价、租客沟通、清洁、按计划交接、维护和理赔资料。车辆是否接收、预估收益、托管费用及车主责任，都会在签署协议前逐项确认。",
+      "我们帮你把车放到 Turo 上出租：上架、定价、和客人沟通、清洁、送车、保养协调；出了损坏，我们协助报案、准备理赔材料。车还是你的，按合同拿报表和结算。",
+    metaTitle: "温哥华 Turo 车辆托管｜列治文近机场｜SPEEDX 速驰汽车",
+    metaDescription:
+      "把闲置的车交给我们放到 Turo 出租：上架、定价、清洁、送车、保养协调。在管 {fleet} 台、{trips} 次行程。免费估算你的车能赚多少。",
+    trust: {
+      cars: "在管 {fleet} 台车",
+      trips: "{trips} 次 Turo 行程",
+      since: "{year} 年起",
+      where: "列治文，近 YVR 机场",
+      turoProfile: "查看我们的 Turo 主页",
+    },
+    contactAlt: "想先聊聊？",
     serviceAreaTitle: "托管服务区域",
     serviceAreaBody:
       "我们的车辆运营地点位于列治文 YVR 附近，主要服务大温地区车主；BC 省其他地区的车辆可在评估运输安排和车辆条件后决定是否接收。",
-    lastUpdated: "更新于 2026 年 8 月 11 日",
+    lastUpdated: "更新于 2026 年 12 月 10 日",
     whoItsFor: {
       title: "谁适合托管？",
       subtitle: "如果您属于以下任意一种情况，我们建议您联系我们。",

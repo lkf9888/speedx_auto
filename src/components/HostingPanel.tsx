@@ -7,6 +7,7 @@ import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getHostingArtCopy } from "@/i18n/hosting-art-copy";
 import { company } from "@/lib/company";
+import { HOSTING_ESTIMATE_ANCHOR } from "@/lib/host-audience";
 import { routePath } from "@/lib/site-routes";
 
 // Cartoon pictures in the style of the home page's process pictures; they draw no text (the words come from the copy).
@@ -23,6 +24,13 @@ export function HostingPanel({ locale }: { locale: Locale }) {
   const h = dict.hosting;
   const pagePath = routePath(locale, "hosting");
   const art = getHostingArtCopy(locale);
+  const fill = (text: string) =>
+    text
+      .replace("{fleet}", company.stats.fleetSize)
+      .replace("{trips}", company.stats.tripsCompleted)
+      .replace("{year}", String(company.foundedYear));
+  // Every number comes from company.ts, the same constants the home page uses.
+  const trust = [fill(h.trust.cars), fill(h.trust.trips), fill(h.trust.since), h.trust.where];
 
   return (
     <>
@@ -36,8 +44,18 @@ export function HostingPanel({ locale }: { locale: Locale }) {
             <h1 className="mt-4 text-4xl font-bold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl lg:text-6xl">
               {h.heroTitle}
             </h1>
-            <p className="mt-5 text-lg leading-relaxed text-ink-500">{h.heroSubtitle}</p>
-            <div className="mt-6 rounded-2xl border border-brand-100 bg-white/90 p-5 shadow-sm">
+            <p data-testid="hosting-trust" className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-ink-700">
+              {trust.map((item, i) => (
+                <span key={item} className="inline-flex items-center gap-2">
+                  {i > 0 ? <span aria-hidden className="text-ink-300">·</span> : null}
+                  {item}
+                </span>
+              ))}
+              <Link href={company.turoHostUrl} target="_blank" rel="noopener noreferrer" className="ml-1 text-brand-600 hover:text-brand-700">
+                {h.trust.turoProfile} ↗
+              </Link>
+            </p>
+            <div className="mt-5 rounded-2xl border border-brand-100 bg-white/90 p-5 shadow-sm">
               <p className="text-base leading-7 text-ink-700">{h.answerSummary}</p>
               <p className="mt-3 text-xs font-medium text-ink-400">{h.lastUpdated}</p>
             </div>
@@ -48,8 +66,10 @@ export function HostingPanel({ locale }: { locale: Locale }) {
                 intent="hosting"
                 placement="hero"
                 pagePath={pagePath}
-                quoteHref="#income-estimate"
+                quoteHref={HOSTING_ESTIMATE_ANCHOR}
                 quoteLabel={dict.hostingEstimate.cta}
+                contactsAsLinks
+                contactsLead={h.contactAlt}
               />
             </div>
           </div>
@@ -232,8 +252,10 @@ export function HostingPanel({ locale }: { locale: Locale }) {
                 placement="middle"
                 pagePath={pagePath}
                 theme="dark"
-                quoteHref="#income-estimate"
+                quoteHref={HOSTING_ESTIMATE_ANCHOR}
                 quoteLabel={dict.hostingEstimate.cta}
+                contactsAsLinks
+                contactsLead={h.contactAlt}
               />
             </div>
           </div>

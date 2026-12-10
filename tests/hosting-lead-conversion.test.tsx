@@ -95,8 +95,8 @@ describe("hosting estimate chat reports the lead once", () => {
     const gate = await screen.findByTestId("hosting-lead-gate");
     await userEvent.clear(within(gate).getByLabelText(zhCN.hostingEstimate.gate.name));
     await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.name), name);
-    await userEvent.clear(within(gate).getByLabelText(zhCN.hostingEstimate.gate.phone));
-    await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.phone), phone);
+    await userEvent.clear(within(gate).getByLabelText(zhCN.hostingEstimate.gate.contact));
+    await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.contact), phone);
     await userEvent.click(within(gate).getByRole("button", { name: zhCN.hostingEstimate.gate.submit }));
   }
 

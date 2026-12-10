@@ -100,7 +100,7 @@ export function emitContactClick(event: ContactClickEvent): void {
 
 /**
  * A confirmed hosting lead: the hosting page's income estimate accepted the
- * owner's name and phone. Call it once per visit, after the server answered
+ * owner's phone number or WeChat ID. Call it once per visit, after the server answered
  * OK. Like a repair lead, the analytics event goes out regardless of consent;
  * Meta and Google Ads only after the visitor grants it. No name, phone or chat
  * text is ever passed on.
@@ -124,6 +124,23 @@ export function emitHostingLead(locale: Locale, destination: string | null = HOS
     window.gtag("event", "conversion", conversion);
   } else {
     queueGoogleCommand("event", "conversion", conversion);
+  }
+}
+
+/**
+ * The hosting estimate's contact form was shown (SX-28), once per visit: with generate_lead it gives the share of
+ * owners who leave a contact once asked. Like the repair gate event it carries no name, phone or WeChat ID, and it
+ * is not a Meta event or an Ads conversion. It goes out through gtag like every other site event, so it follows the
+ * same consent settings and the same Google destinations as contact_click.
+ */
+export function emitHostingEstimateGateView(locale: Locale): void {
+  if (typeof window === "undefined") return;
+  const parameters = { intent: "hosting", locale };
+  if (window.gtag) {
+    window.gtag("event", "hosting_estimate_gate_view", parameters);
+  } else {
+    window.dataLayer ??= [];
+    window.dataLayer.push({ event: "hosting_estimate_gate_view", ...parameters });
   }
 }
 

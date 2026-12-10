@@ -26,9 +26,9 @@ const routeSuffixes = [
 ];
 
 const answerMarkers = {
-  "/en/hosting": "SPEEDX AUTO provides Turo fleet management",
-  "/zh-CN/hosting": "SPEEDX AUTO 为大温地区",
-  "/zh-TW/hosting": "SPEEDX AUTO 為大溫地區",
+  "/en/hosting": "We put your car on Turo and run it for you",
+  "/zh-CN/hosting": "我们帮你把车放到 Turo 上出租",
+  "/zh-TW/hosting": "我們幫你把車放到 Turo 上出租",
   "/en/auto-repair": "SPEEDX AUTO is an auto repair shop",
   "/zh-CN/auto-repair": "SPEEDX AUTO 速驰汽车是位于列治文",
   "/zh-TW/auto-repair": "SPEEDX AUTO 速馳汽車是位於列治文",

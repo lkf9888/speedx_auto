@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { getHostAudienceCopy } from "@/i18n/host-audience-copy";
 import { emitHostAudienceSelect, type HostAudience } from "@/lib/analytics";
-import { HOST_AUDIENCE_HASH, hostAudienceFromHash } from "@/lib/host-audience";
+import { HOST_AUDIENCE_CHANGE_EVENT, HOST_AUDIENCE_HASH, HOSTING_ESTIMATE_ANCHOR, hostAudienceFromHash } from "@/lib/host-audience";
 import type { Locale } from "@/lib/site-routes";
 import { Container } from "@/components/Container";
 import { TuroIcon } from "@/components/TuroHostsArt";
@@ -18,7 +18,7 @@ const analyticsName: Record<Side, HostAudience> = { owner: "owner", turo: "turo_
  * the address ends in #turo-host, and this component flips it when a card is pressed. The words of the page are all
  * in the HTML already; CSS only hides the side that is off.
  */
-const CHANGE_EVENT = "host-audience-change";
+const CHANGE_EVENT = HOST_AUDIENCE_CHANGE_EVENT;
 
 function wrapper(): HTMLElement | null {
   return document.querySelector<HTMLElement>("[data-host-audience]");
@@ -56,8 +56,13 @@ export function HostAudienceSwitch({ locale }: { locale: Locale }) {
     const onHashChange = () => {
       const next = hostAudienceFromHash(window.location.hash);
       if (!next) return; // in-page anchors such as #contact or #prices leave the side alone
+      const wasSide = readSide();
       setSide(next);
       emitHostAudienceSelect(locale, analyticsName[next], "link");
+      // The estimate box was hidden when the browser looked for it: scroll to it now that the owner side is on.
+      if (window.location.hash === HOSTING_ESTIMATE_ANCHOR && wasSide !== next) {
+        document.getElementById(HOSTING_ESTIMATE_ANCHOR.slice(1))?.scrollIntoView();
+      }
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);

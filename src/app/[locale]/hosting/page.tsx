@@ -8,6 +8,7 @@ import { HostingPanel } from "@/components/HostingPanel";
 import { LocationMap } from "@/components/LocationMap";
 import { StructuredData } from "@/components/StructuredData";
 import { TuroHostsPanel } from "@/components/TuroHostsPanel";
+import { company } from "@/lib/company";
 import { buildPageMetadata } from "@/lib/seo";
 import { absoluteRouteUrl } from "@/lib/site-routes";
 
@@ -19,12 +20,14 @@ export async function generateMetadata({
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const dict = getDictionary(locale);
-  return buildPageMetadata({
-    locale,
-    route: "hosting",
-    title: dict.nav.hosting,
-    description: dict.hosting.heroSubtitle,
-  });
+  const title = dict.hosting.metaTitle;
+  const description = dict.hosting.metaDescription
+    .replace("{fleet}", company.stats.fleetSize)
+    .replace("{trips}", company.stats.tripsCompleted)
+    .replace("{year}", String(company.foundedYear));
+  const metadata = buildPageMetadata({ locale, route: "hosting", title, description });
+  // The wording of the title already ends with the brand, so the layout's "· brand" suffix is not added again.
+  return { ...metadata, title: { absolute: title } };
 }
 
 /**

@@ -47,9 +47,9 @@ export function TuroHostsPanel({ locale }: { locale: Locale }) {
             <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-700">
               {copy.eyebrow}
             </span>
-            <h1 className="mt-4 text-balance text-[1.9rem] font-extrabold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl">
+            <h2 className="mt-4 text-balance text-[1.9rem] font-extrabold leading-[1.1] tracking-tight text-ink-900 sm:text-5xl">
               <TuroTitle text={copy.title} />
-            </h1>
+            </h2>
             <p data-testid="answer-summary" className="mt-4 leading-7 text-ink-600 sm:mt-6 sm:text-lg sm:leading-8">
               {copy.subtitle}
             </p>

@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Dictionary } from "@/i18n/dictionaries";
-import { emitHostingLead } from "@/lib/analytics";
+import { emitHostingEstimateGateView, emitHostingLead } from "@/lib/analytics";
 import { company, telLink, whatsappLink } from "@/lib/company";
+import { classifyHostingContact } from "@/lib/hosting-estimate/contact";
+import { HOST_AUDIENCE_CHANGE_EVENT } from "@/lib/host-audience";
 import type { IncomeCard } from "@/lib/hosting-estimate/estimate";
 import type { Locale } from "@/lib/site-routes";
 import { TrackedContactLink } from "./TrackedContactLink";
@@ -19,9 +21,11 @@ interface Turn {
   at?: number;
 }
 
+/** What the owner left: a phone number or a WeChat ID (one of them), and optionally a name. */
 interface Lead {
   name: string;
-  phone: string;
+  phone?: string;
+  wechat?: string;
 }
 
 const MAX_TURNS = 20;
@@ -95,18 +99,18 @@ export function IncomeReport({ card, copy }: { card: IncomeCard; copy: Copy }) {
 function LeadGate({ copy, onStart }: { copy: Copy; onStart: (lead: Lead) => Promise<boolean> }) {
   const g = copy.gate;
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [contactText, setContactText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim()) return setError(g.invalidName);
-    const digits = phone.replace(/\D/g, "").length;
-    if (digits < 10 || digits > 15 || !/^\+?[\d\s().-]+$/.test(phone.trim())) return setError(g.invalidPhone);
+    const contact = classifyHostingContact(contactText);
+    if (!contact) return setError(g.invalidContact);
     setError(null);
     setBusy(true);
-    const ok = await onStart({ name: name.trim(), phone: phone.trim() });
+    const lead: Lead = contact.kind === "phone" ? { name: name.trim(), phone: contact.phone } : { name: name.trim(), wechat: contact.wechat };
+    const ok = await onStart(lead);
     setBusy(false);
     if (!ok) setError(g.failed);
   }
@@ -117,16 +121,19 @@ function LeadGate({ copy, onStart }: { copy: Copy; onStart: (lead: Lead) => Prom
         <h3 id="hosting-gate-title" className="text-lg font-semibold text-ink-900">
           {g.title}
         </h3>
-        <p className="mt-1 text-sm leading-6 text-ink-600">{g.intro}</p>
+        <p data-testid="hosting-gate-scope" className="mt-1 rounded-lg bg-brand-50 px-3 py-2 text-sm leading-6 text-ink-700">
+          {g.scope}
+        </p>
+        <p className="mt-2 text-sm leading-6 text-ink-600">{g.intro}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm font-medium text-ink-700">
-          {g.name}
-          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-[#00a884] focus:outline-none" />
+          {g.contact}
+          <input value={contactText} onChange={(e) => setContactText(e.target.value)} autoComplete="tel" maxLength={40} aria-required="true" className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-[#00a884] focus:outline-none" />
         </label>
         <label className="block text-sm font-medium text-ink-700">
-          {g.phone}
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" autoComplete="tel" maxLength={25} className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-[#00a884] focus:outline-none" />
+          {g.name}
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} className="mt-1 w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-900 focus:border-[#00a884] focus:outline-none" />
         </label>
       </div>
       {error && (
@@ -159,12 +166,27 @@ export function HostingEstimateChat({ locale, dict, pagePath }: { locale: Locale
   const boxRef = useRef<HTMLDivElement>(null);
   /** The lead conversion goes out once per visit: not again on a second form, a re-asked question or "start over". */
   const leadReported = useRef(false);
+  /** The "form shown" event goes out once per visit, the first time the form appears. */
+  const gateViewReported = useRef(false);
 
   useEffect(() => {
     // Scroll the chat box, not the page, to the newest message.
     const box = boxRef.current;
     if (box && turns.length > 1) box.scrollTop = box.scrollHeight;
   }, [turns, pending, awaitingLead]);
+
+  useEffect(() => {
+    if (!awaitingLead || gateViewReported.current) return;
+    const report = () => {
+      // The owner side stays in the page (display:none) while the Turo-host side shows: count the form only when it can be seen.
+      if (gateViewReported.current || document.querySelector('[data-host-audience][data-audience="turo"]')) return;
+      gateViewReported.current = true;
+      emitHostingEstimateGateView(locale);
+    };
+    report();
+    window.addEventListener(HOST_AUDIENCE_CHANGE_EVENT, report);
+    return () => window.removeEventListener(HOST_AUDIENCE_CHANGE_EVENT, report);
+  }, [awaitingLead, locale]);
 
   function reply(text: string, cards: IncomeCard[], localOnly = false) {
     setTurns((prev) => [...prev, { role: "assistant", text, cards, localOnly, at: Date.now() }]);
@@ -384,6 +406,9 @@ export function HostingEstimateChat({ locale, dict, pagePath }: { locale: Locale
               </button>
             </form>
           )}
+          <p data-testid="hosting-review-note" className="bg-[#f0f2f5] px-3 pb-1.5 text-xs leading-5 text-[#667781]">
+            {copy.reviewNote}
+          </p>
           <div className="flex items-center justify-between gap-4 bg-[#f0f2f5] px-3 pb-2.5 text-xs text-[#667781]">
             <span>{copy.privacyNote}</span>
             {!noQuestionYet && !pending && (

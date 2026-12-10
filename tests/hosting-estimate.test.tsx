@@ -140,7 +140,7 @@ describe("hosting estimate endpoints", () => {
 describe("hosting page estimate chat", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("asks for name and phone before showing the report", async () => {
+  it("asks for a contact before showing the report", async () => {
     const card = (estimateIncome({ make: "Toyota", model: "RAV4", year: 2021 }, "H-1", TODAY) as { card: unknown }).card;
     const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
       url === "/api/hosting-estimate/chat"
@@ -153,7 +153,7 @@ describe("hosting page estimate chat", () => {
     const gate = await screen.findByTestId("hosting-lead-gate");
     expect(screen.queryByTestId("income-report")).not.toBeInTheDocument();
     await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.name), "王先生");
-    await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.phone), "604 555 0100");
+    await userEvent.type(within(gate).getByLabelText(zhCN.hostingEstimate.gate.contact), "604 555 0100");
     await userEvent.click(within(gate).getByRole("button", { name: zhCN.hostingEstimate.gate.submit }));
 
     const report = await screen.findByTestId("income-report");
@@ -170,6 +170,7 @@ describe("hosting page estimate chat", () => {
     expect(screen.getByRole("heading", { name: en.hostingEstimate.title })).toBeInTheDocument();
     for (const link of screen.getAllByRole("link", { name: en.hostingEstimate.cta })) {
       expect(link).toHaveAttribute("href", "#income-estimate");
+      expect(link).toHaveTextContent("Get my free estimate");
     }
     expect(document.getElementById("income-estimate")).not.toBeNull();
   });

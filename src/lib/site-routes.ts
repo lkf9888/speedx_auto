@@ -67,7 +67,7 @@ export const routeLastModified: Partial<Record<RouteKey, string>> = {
   repairSuspension: "2026-11-12",
   repairTeslaEv: "2026-10-13",
   repairPrices: "2026-10-13",
-  hosting: "2026-12-04",
+  hosting: "2026-12-10",
 };
 
 const hreflangByLocale: Record<Locale, string> = {

@@ -3,11 +3,12 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { StaffLoginMenu } from "./StaffLoginMenu";
+import { HOSTING_ESTIMATE_ANCHOR } from "@/lib/host-audience";
 import { staffAppKeys, staffAppUrls } from "@/lib/staff-apps";
 
 export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -22,6 +23,21 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
     { href: `/${locale}/about`, label: dict.nav.about, match: "about" },
     { href: `/${locale}/contact`, label: dict.nav.contact, match: "contact" },
   ];
+
+  // "List My Car" goes to the income estimate box. A Next link to a hash on the page you are already on neither fires
+  // hashchange nor reaches a box the Turo-host side has hidden, so on /hosting the hash is set directly.
+  const listCarHref = `/${locale}/hosting${HOSTING_ESTIMATE_ANCHOR}`;
+  const onListCar = (event: MouseEvent<HTMLAnchorElement>) => {
+    // Ctrl/Cmd/Shift-click and middle-click keep their normal meaning (a new tab or window); the menu stays as it is.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    setMobileOpen(false);
+    if (currentPath.replace(/\/$/, "").endsWith("/hosting")) {
+      event.preventDefault();
+      // Assigning the hash it already has does nothing, so scroll by hand then.
+      if (window.location.hash === HOSTING_ESTIMATE_ANCHOR) document.getElementById(HOSTING_ESTIMATE_ANCHOR.slice(1))?.scrollIntoView();
+      else window.location.hash = HOSTING_ESTIMATE_ANCHOR;
+    }
+  };
 
   const isActive = (match: string) =>
     match === "" ? currentPath === `/${locale}` : currentPath.includes(`/${match}`);
@@ -63,7 +79,8 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
           <LanguageSwitcher currentLocale={locale} />
           <StaffLoginMenu dict={dict} />
           <Link
-            href={`/${locale}/hosting`}
+            href={listCarHref}
+            onClick={onListCar}
             className="hidden rounded-full bg-ink-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-600 sm:inline-block"
           >
             {dict.nav.cta}
@@ -102,8 +119,8 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
               </Link>
             ))}
             <Link
-              href={`/${locale}/hosting`}
-              onClick={() => setMobileOpen(false)}
+              href={listCarHref}
+              onClick={onListCar}
               className="mt-1 rounded-lg bg-ink-900 px-3 py-2.5 text-center text-sm font-semibold text-white"
             >
               {dict.nav.cta}

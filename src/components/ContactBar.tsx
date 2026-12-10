@@ -30,6 +30,13 @@ interface ContactBarProps {
   stickyPhoneFirst?: boolean;
   /** Inline bar only: leave the phone button out when a larger call button sits right next to it. */
   hidePhone?: boolean;
+  /**
+   * Inline bar only: show WeChat, WhatsApp, phone and email as one quiet line of links under the quote button
+   * instead of a row of buttons, so the quote button is the only primary action (SX-28).
+   */
+  contactsAsLinks?: boolean;
+  /** Lead-in text of that line of links, e.g. "Prefer to talk first?". */
+  contactsLead?: string;
 }
 
 export function ContactBar({
@@ -45,6 +52,8 @@ export function ContactBar({
   whatsappText,
   stickyPhoneFirst = false,
   hidePhone = false,
+  contactsAsLinks = false,
+  contactsLead,
 }: ContactBarProps) {
   const whatsappHref = whatsappText
     ? `${whatsappLink}?text=${encodeURIComponent(whatsappText)}`
@@ -181,6 +190,25 @@ export function ContactBar({
           <SparkleIcon /> {quoteLabel ?? dict.cta.aiQuote}
         </a>
       ) : null}
+      {contactsAsLinks ? (
+        <div data-testid="contact-links" className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm ${isDark ? "text-ink-200" : "text-ink-600"}`}>
+          {contactsLead ? <span>{contactsLead}</span> : null}
+          <button type="button" onClick={copyWeChat} className="font-semibold underline-offset-2 hover:underline">
+            {dict.cta.contactWeChat}: {company.wechatId}
+          </button>
+          <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="font-semibold underline-offset-2 hover:underline" onClick={() => track("whatsapp")}>
+            {dict.cta.whatsapp}
+          </a>
+          {hidePhone ? null : (
+            <a href={telLink} className="font-semibold underline-offset-2 hover:underline" onClick={() => track("phone")}>
+              {company.phoneDisplay}
+            </a>
+          )}
+          <a href={mailtoLink} className="font-semibold underline-offset-2 hover:underline" onClick={() => track("email")}>
+            {dict.cta.email}
+          </a>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
@@ -209,6 +237,7 @@ export function ContactBar({
         <MailIcon /> {dict.cta.email}
       </a>
       </div>
+      )}
       <p className="mt-2 min-h-5 text-xs" aria-live="polite">
         {feedback}
       </p>
