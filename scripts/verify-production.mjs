@@ -260,6 +260,17 @@ export async function verifyProduction({
   if (robots !== null && !robots.includes(`${canonicalOrigin}/sitemap.xml`)) {
     failures.push("/robots.txt: canonical sitemap URL missing");
   }
+  // The site writes its own robots.txt: Google-Extended must stay allowed (Gemini citations) and the content signal must be there.
+  // If this fails, Cloudflare's managed robots.txt is probably still being added in front of the site's own.
+  if (robots !== null && /^\s*user-agent:\s*google-extended\s*$/im.test(robots)) {
+    failures.push("/robots.txt: Google-Extended is listed (Cloudflare managed robots.txt still on?)");
+  }
+  if (robots !== null && !/^content-signal:\s*search=yes,ai-train=no,use=reference\s*$/im.test(robots)) {
+    failures.push("/robots.txt: Content-Signal line missing");
+  }
+  if (robots !== null && (robots.match(/^\s*user-agent:\s*\*\s*$/gim) ?? []).length > 1) {
+    failures.push("/robots.txt: more than one 'User-agent: *' group (managed and site robots.txt both present?)");
+  }
 
   const llms = await fetchText(baseUrl, "/llms.txt", failures);
   if (llms !== null) {

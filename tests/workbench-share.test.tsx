@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import robots from "@/app/robots";
+import { buildRobotsTxt } from "@/lib/robots-txt";
 import { SharedConversationView } from "@/components/workbench/SharedConversationView";
 import { SharePanel } from "@/components/workbench/SharePanel";
 import proxy from "@/proxy";
@@ -111,7 +111,7 @@ describe("the share page route", () => {
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-robots-tag")).toContain("noindex");
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(robots().rules).toEqual([expect.objectContaining({ disallow: ["/share/", "/unsubscribe/"] })]);
+    expect(buildRobotsTxt()).toContain("Disallow: /share/\nDisallow: /unsubscribe/");
   });
 
   it("isn't served on the workbench subdomain", () => {
