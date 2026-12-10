@@ -21,9 +21,9 @@ export const enAutoRepair: AutoRepairCopy = {
     "Richmond auto repair near YVR: brakes, maintenance, diagnostics, suspension and Tesla/EV. Free online estimate in minutes. English, Cantonese, Mandarin.",
   eyebrow: "Auto repair · Richmond, BC",
   hook: { lead: "Car trouble?", accent: "Ask our AI first" },
-  title: "Auto Repair & EV Service in Richmond, BC",
+  title: "Auto Repair in Richmond, BC near YVR · Mandarin, Cantonese & English",
   summary:
-    "SPEEDX AUTO is an auto repair shop at 2980 Number 3 Road in Richmond, BC, near YVR. We handle maintenance, brakes, diagnostics, suspension, and electric vehicles, mainly Tesla. Labor is billed by industry-standard labor-guide times, and parts come from WorldPac at list price. We speak English, Cantonese, and Mandarin. Appointments are required.",
+    "SPEEDX AUTO is an independent auto repair shop at 2980 Number 3 Road in Richmond, BC, near YVR. We speak Mandarin, Cantonese, and English, and mainly work on maintenance, brakes, diagnostics, suspension, and Tesla and electric vehicles. Labor is billed by industry-standard labor-guide times, and parts come from WorldPac at list price. We speak English, Cantonese, and Mandarin. Appointments are required.",
   serviceName: "Auto repair and maintenance",
   serviceType: "Auto repair",
   facts: {
@@ -253,7 +253,7 @@ export const enAutoRepair: AutoRepairCopy = {
   ctaTitle: "Book your repair",
   ctaBody:
     "Send the vehicle details and the problem by WhatsApp or WeChat, or call SPEEDX AUTO to book an appointment.",
-  lastUpdated: "Updated November 12, 2026",
+  lastUpdated: "Updated December 10, 2026",
   services: enRepairServices,
   priceGuide: enPriceGuide,
   landing: enRepairLanding,
@@ -265,11 +265,11 @@ export const zhCNAutoRepair: AutoRepairCopy = {
     "列治文修车厂，靠近温哥华机场：保养、刹车、故障诊断、悬挂转向、特斯拉电动车维修。网上免费估价，几分钟出参考价。普通话、粤语、英语服务。",
   eyebrow: "汽车维修 · 列治文",
   hook: { lead: "车子出问题？", accent: "先问问 AI 助手" },
-  title: "列治文汽车与电动车机械维修",
+  title: "列治文中文修车厂｜普通话·粤语｜近温哥华机场 YVR",
   heroSummary:
-    "SPEEDX AUTO 做汽车常规保养、刹车、故障诊断、悬挂转向，也修电动车，以特斯拉为主。店里讲普通话、粤语和英语，需提前预约。",
+    "SPEEDX AUTO 是位于列治文 2980 Number 3 Road 的独立修车厂，普通话、粤语、英语都能沟通，主修保养、刹车、故障诊断、悬挂和特斯拉/电动车，需提前预约。",
   summary:
-    "SPEEDX AUTO 速驰汽车是位于列治文 2980 Number 3 Road 的修车厂，靠近温哥华国际机场（YVR）。我们做常规保养、刹车、故障诊断、悬挂转向，也修电动车，以特斯拉为主。工时费按行业标准工时计费；配件来自 WorldPac，按标价报价。店里讲普通话、粤语和英语，需提前预约。",
+    "SPEEDX AUTO 速驰汽车是位于列治文 2980 Number 3 Road 的独立修车厂，靠近温哥华国际机场（YVR）。我们做常规保养、刹车、故障诊断、悬挂转向，也修电动车，以特斯拉为主。工时费按行业标准工时计费；配件来自 WorldPac，按标价报价。店里讲普通话、粤语和英语，需提前预约。",
   serviceName: "汽车维修与保养",
   serviceType: "汽车维修",
   facts: {
@@ -384,7 +384,7 @@ export const zhCNAutoRepair: AutoRepairCopy = {
     quoteTitle: "钣金喷漆：单独报价",
     quoteBody: "钣金和喷漆可以做，需要单独报价。请通过 WhatsApp 或微信发送损伤照片，客服会回复报价。",
     notOfferedTitle: "不提供",
-    notOfferedBody: "不做变速箱维修或大修、四轮定位、排气管和消音器维修，也不更换挡风玻璃和车窗玻璃。",
+    notOfferedBody: "不做变速箱维修或大修、四轮定位、排气系统和消音器维修，也不更换挡风玻璃和其他汽车玻璃。",
   },
   ev: {
     title: "特斯拉与电动车维修",
@@ -449,7 +449,7 @@ export const zhCNAutoRepair: AutoRepairCopy = {
   ],
   ctaTitle: "预约维修",
   ctaBody: "通过 WhatsApp 或微信发送车辆资料和问题，或直接致电 SPEEDX AUTO 预约。",
-  lastUpdated: "更新于 2026 年 11 月 12 日",
+  lastUpdated: "更新于 2026 年 12 月 10 日",
   services: zhCNRepairServices,
   priceGuide: zhCNPriceGuide,
   landing: zhCNRepairLanding,
@@ -461,11 +461,11 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
     "列治文車房，近溫哥華機場：保養、煞車、故障診斷、避震轉向、Tesla 電動車維修。網上免費估價，幾分鐘有參考價。粵語、普通話、英語服務。",
   eyebrow: "汽車維修 · 列治文",
   hook: { lead: "車子出問題？", accent: "先問問 AI 助手" },
-  title: "列治文汽車與電動車機械維修",
+  title: "列治文中文修車廠｜國語·粵語｜近溫哥華機場 YVR",
   heroSummary:
-    "SPEEDX AUTO 提供汽車定期保養、煞車、故障診斷、避震及轉向維修，亦維修電動車，以 Tesla 為主。店內可說粵語、普通話及英語，須預先預約。",
+    "SPEEDX AUTO 是位於列治文 2980 Number 3 Road 的獨立修車廠，國語、粵語、英語都能溝通，主修保養、煞車、故障診斷、避震和 Tesla／電動車，須預先預約。",
   summary:
-    "SPEEDX AUTO 速馳汽車是位於列治文 2980 Number 3 Road 的車房，鄰近溫哥華國際機場（YVR）。我們提供定期保養、煞車、故障診斷、避震及轉向維修，亦維修電動車，以 Tesla 為主。工時費按行業標準工時收費；零件來自 WorldPac，按標價報價。店內可說粵語、普通話及英語，須預先預約。",
+    "SPEEDX AUTO 速馳汽車是位於列治文 2980 Number 3 Road 的獨立修車廠，鄰近溫哥華國際機場（YVR）。我們提供定期保養、煞車、故障診斷、避震及轉向維修，亦維修電動車，以 Tesla 為主。工時費按行業標準工時收費；零件來自 WorldPac，按標價報價。店內可說粵語、普通話及英語，須預先預約。",
   serviceName: "汽車維修與保養",
   serviceType: "汽車維修",
   facts: {
@@ -580,7 +580,7 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
     quoteTitle: "鈑金噴油：另行報價",
     quoteBody: "鈑金及噴油可以做，需另行報價。請透過 WhatsApp 或微信傳送損傷相片，客服會回覆報價。",
     notOfferedTitle: "不提供",
-    notOfferedBody: "不做波箱（變速箱）維修或大修、四輪定位、排氣系統及消音器維修，亦不更換擋風玻璃及車窗玻璃。",
+    notOfferedBody: "不做波箱（變速箱）維修或大修、四輪定位、排氣系統及消音器維修，亦不更換擋風玻璃及其他汽車玻璃。",
   },
   ev: {
     title: "Tesla 及電動車維修",
@@ -644,7 +644,7 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
   ],
   ctaTitle: "預約維修",
   ctaBody: "透過 WhatsApp 或微信傳送車輛資料和問題，或直接致電 SPEEDX AUTO 預約。",
-  lastUpdated: "更新於 2026 年 11 月 12 日",
+  lastUpdated: "更新於 2026 年 12 月 10 日",
 };
 
 export const zhTWAutoRepair: AutoRepairCopy = {

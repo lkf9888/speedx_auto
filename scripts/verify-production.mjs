@@ -29,9 +29,9 @@ const answerMarkers = {
   "/en/hosting": "We put your car on Turo and run it for you",
   "/zh-CN/hosting": "我们帮你把车放到 Turo 上出租",
   "/zh-TW/hosting": "我們幫你把車放到 Turo 上出租",
-  "/en/auto-repair": "SPEEDX AUTO is an auto repair shop",
-  "/zh-CN/auto-repair": "SPEEDX AUTO 速驰汽车是位于列治文",
-  "/zh-TW/auto-repair": "SPEEDX AUTO 速馳汽車是位於列治文",
+  "/en/auto-repair": "SPEEDX AUTO is an independent auto repair shop",
+  "/zh-CN/auto-repair": "SPEEDX AUTO 速驰汽车是位于列治文 2980 Number 3 Road 的独立修车厂",
+  "/zh-TW/auto-repair": "SPEEDX AUTO 速馳汽車是位於列治文 2980 Number 3 Road 的獨立修車廠",
   "/en/auto-repair/tesla-ev": "SPEEDX AUTO repairs electric vehicles, mainly Tesla",
   "/en/auto-repair/prices": "These are real repair prices from SPEEDX AUTO",
   "/zh-CN/auto-repair/prices": "以下是列治文 SPEEDX AUTO 的真实维修价格",
@@ -162,6 +162,16 @@ export function validatePageDocument(
   );
   if (blocks.length > 0 && !hasCanonicalWebPage) {
     errors.push("JSON-LD missing canonical WebPage node");
+  }
+  // The repair hub describes the shop on its own (not the rental business): an AutoRepair node that knows the languages.
+  if (/^\/(?:en|zh-CN|zh-TW)\/auto-repair$/.test(path)) {
+    const shop = parsedGraphs
+      .flatMap((data) => (Array.isArray(data?.["@graph"]) ? data["@graph"] : []))
+      .find((node) => node?.["@id"] === `${canonicalOrigin}/#auto-repair`);
+    const types = [shop?.["@type"]].flat();
+    if (!types.includes("AutoRepair") || types.includes("AutoRental") || !shop?.knowsLanguage?.includes("yue")) {
+      errors.push("JSON-LD missing the #auto-repair AutoRepair node with knowsLanguage");
+    }
   }
 
   if (requiresContact) {

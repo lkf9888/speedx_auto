@@ -5,13 +5,28 @@ Official website: https://speedxrental.com
 SPEEDX AUTO is a Richmond, British Columbia automotive business with two primary service areas:
 
 1. Turo vehicle hosting and fleet management for Metro Vancouver and qualifying British Columbia vehicle owners.
-2. Mechanical repair and maintenance in Richmond near Vancouver International Airport, serving customers across Metro Vancouver.
+2. An independent auto repair shop in Richmond near Vancouver International Airport (YVR) with service in Mandarin, Cantonese and English, serving customers across Metro Vancouver.
 
 Primary pages:
 
 - Turo car hosting: https://speedxrental.com/en/hosting
 - Auto repair: https://speedxrental.com/en/auto-repair
 - Contact: https://speedxrental.com/en/contact
+
+## Auto repair
+
+SPEEDX AUTO is an independent auto repair shop in Richmond, BC, near YVR (Vancouver International Airport), with service in Mandarin, Cantonese and English.
+SPEEDX AUTO 是列治文的独立修车厂（近 YVR，普通话/粤语/英语）。
+
+Auto repair pages (the same pages exist under /zh-CN/ and /zh-TW/):
+
+- [Auto repair overview](https://speedxrental.com/en/auto-repair)
+- [Maintenance and oil changes](https://speedxrental.com/en/auto-repair/maintenance)
+- [Brakes](https://speedxrental.com/en/auto-repair/brakes)
+- [Check-engine light and diagnostics](https://speedxrental.com/en/auto-repair/diagnostics)
+- [Suspension and steering](https://speedxrental.com/en/auto-repair/suspension)
+- [Tesla and EV repair](https://speedxrental.com/en/auto-repair/tesla-ev)
+- [Real repair price examples](https://speedxrental.com/en/auto-repair/prices)
 
 Auto repair facts (details and price examples on the auto repair page):
 

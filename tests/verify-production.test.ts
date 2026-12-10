@@ -27,6 +27,19 @@ describe("production verifier", () => {
     ).toEqual([]);
   });
 
+  it("wants the AutoRepair shop node on the repair hub pages only", () => {
+    const hub = validHtml
+      .replaceAll("/hosting", "/auto-repair")
+      .replace("provides Turo fleet management", "is a repair shop");
+    const options = { path: "/en/auto-repair", lang: "en", marker: "repair shop", canonicalOrigin: "https://speedxrental.com" };
+    expect(validatePageDocument(hub, options)).toEqual([expect.stringContaining("#auto-repair")]);
+    const withShop = hub.replace('{"@type":"Service"}', '{"@type":"Service"},{"@id":"https://speedxrental.com/#auto-repair","@type":["LocalBusiness","AutoRepair"],"knowsLanguage":["en","cmn","yue"]}');
+    expect(validatePageDocument(withShop, options)).toEqual([]);
+    const rental = withShop.replace('"AutoRepair"]', '"AutoRepair","AutoRental"]');
+    expect(validatePageDocument(rental, options)).toEqual([expect.stringContaining("#auto-repair")]);
+    expect(validatePageDocument(validHtml, { path: "/en/hosting", lang: "en", marker: "Turo", canonicalOrigin: "https://speedxrental.com" })).toEqual([]);
+  });
+
   it("reports missing discovery and conversion signals", () => {
     const errors = validatePageDocument("<html lang=\"en\"><body></body></html>", {
       path: "/en/hosting",

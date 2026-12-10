@@ -68,6 +68,11 @@ export default async function AutoRepairPage({
         route="autoRepair"
         pageName={copy.title}
         pageDescription={copy.summary}
+        repairShop={{
+          // Plain English place names (the Service below carries the page's own wording); the three languages the shop speaks.
+          areaServed: ["Richmond", "Vancouver", "Burnaby", "Delta", "Surrey", "New Westminster"],
+          knowsLanguage: ["en", "zh-Hans", "cmn", "yue"],
+        }}
         service={{
           name: copy.serviceName,
           serviceType: copy.serviceType,

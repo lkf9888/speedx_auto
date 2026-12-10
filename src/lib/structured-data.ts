@@ -36,6 +36,15 @@ export interface StructuredDataInput {
     serviceType?: string;
     catalog?: { name: string; items: string[] };
   }>;
+  /**
+   * The repair shop on its own, for the page that is only about repair: an AutoRepair node (the site's main node
+   * also says AutoRental, and the domain says "rental"), which the page's Service then names as its provider.
+   */
+  repairShop?: {
+    areaServed: string[];
+    /** BCP 47 codes, e.g. "en", "zh-Hans", "yue". */
+    knowsLanguage: string[];
+  };
   breadcrumbs?: Array<{ name: string; url: string }>;
   faqs?: FaqItem[];
   video?: {
@@ -60,6 +69,7 @@ export interface StructuredDataGraph {
 
 const BUSINESS_ID = "https://speedxrental.com/#business";
 const WEBSITE_ID = "https://speedxrental.com/#website";
+export const AUTO_REPAIR_ID = "https://speedxrental.com/#auto-repair";
 
 export function buildStructuredData(
   input: StructuredDataInput,
@@ -95,6 +105,36 @@ export function buildStructuredData(
     sameAs: [company.turoHostUrl],
   };
 
+  const repairShop: JsonLdNode | null = input.repairShop
+    ? {
+        "@id": AUTO_REPAIR_ID,
+        "@type": ["LocalBusiness", "AutoRepair"],
+        name: company.name,
+        alternateName: "SPEEDX AUTO 速驰汽车",
+        // The repair side of the business lives on this page.
+        url: canonical,
+        logo: "https://speedxrental.com/logo.png",
+        image: "https://speedxrental.com/logo.png",
+        telephone: company.phoneDisplay,
+        address: business.address,
+        geo: {
+          "@type": "GeoCoordinates",
+          latitude: company.geo.latitude,
+          longitude: company.geo.longitude,
+        },
+        openingHoursSpecification: {
+          "@type": "OpeningHoursSpecification",
+          dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+          opens: "10:00",
+          closes: "18:30",
+        },
+        knowsLanguage: input.repairShop.knowsLanguage,
+        areaServed: input.repairShop.areaServed.map((name) => ({ "@type": "City", name })),
+        parentOrganization: { "@id": BUSINESS_ID },
+      }
+    : null;
+  const providerId = repairShop ? AUTO_REPAIR_ID : BUSINESS_ID;
+
   const website: JsonLdNode = {
     "@id": WEBSITE_ID,
     "@type": "WebSite",
@@ -112,7 +152,7 @@ export function buildStructuredData(
     description: input.pageDescription,
     inLanguage: input.locale,
     isPartOf: { "@id": WEBSITE_ID },
-    about: { "@id": BUSINESS_ID },
+    about: { "@id": providerId },
     ...(input.service ? { mainEntity: { "@id": serviceId } } : {}),
     ...(input.breadcrumbs
       ? { breadcrumb: { "@id": breadcrumbId } }
@@ -120,7 +160,7 @@ export function buildStructuredData(
     ...(input.video ? { video: { "@id": videoId } } : {}),
   };
 
-  const graph: JsonLdNode[] = [business, website, webPage];
+  const graph: JsonLdNode[] = [business, ...(repairShop ? [repairShop] : []), website, webPage];
 
   if (input.service) {
     const { hourlyRate, catalog } = input.service;
@@ -131,7 +171,7 @@ export function buildStructuredData(
       serviceType: input.service.serviceType ?? input.service.name,
       description: input.service.description,
       areaServed: input.service.areaServed,
-      provider: { "@id": BUSINESS_ID },
+      provider: { "@id": providerId },
       mainEntityOfPage: { "@id": webPageId },
       ...(hourlyRate
         ? {

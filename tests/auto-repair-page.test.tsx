@@ -25,6 +25,45 @@ describe("auto repair hub page", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each(locales)("has a repair-shop-only AutoRepair node that the Service names as its provider, in %s", async (locale) => {
+    const { graph } = await renderPage(locale);
+    const shop = graph.find((node) => node["@id"] === "https://speedxrental.com/#auto-repair");
+    const business = graph.find((node) => node["@id"] === "https://speedxrental.com/#business");
+    const service = graph.find((node) => node["@type"] === "Service");
+
+    expect(shop?.["@type"]).toEqual(["LocalBusiness", "AutoRepair"]);
+    expect(shop?.["@type"]).not.toContain("AutoRental");
+    expect(shop).toMatchObject({
+      name: "SPEEDX AUTO",
+      knowsLanguage: ["en", "zh-Hans", "cmn", "yue"],
+      url: expect.stringMatching(/\/auto-repair$/),
+      parentOrganization: { "@id": "https://speedxrental.com/#business" },
+      geo: { "@type": "GeoCoordinates", latitude: 49.19226, longitude: -123.12911 },
+      address: business?.address,
+    });
+    expect(shop?.openingHoursSpecification).toMatchObject({ dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], opens: "10:00", closes: "18:30" });
+    expect((shop?.areaServed as { name: string }[]).map((c) => c.name)).toEqual(["Richmond", "Vancouver", "Burnaby", "Delta", "Surrey", "New Westminster"]);
+    expect(service?.provider).toEqual({ "@id": "https://speedxrental.com/#auto-repair" });
+    expect(graph.find((node) => node["@type"] === "WebPage")?.about).toEqual({ "@id": "https://speedxrental.com/#auto-repair" });
+    expect(business?.["@type"]).toContain("AutoRental");
+    // No rating or review claims without a real data source.
+    expect(JSON.stringify(graph)).not.toMatch(/aggregateRating|reviewCount|ratingValue/);
+  });
+
+  it.each(locales)("says Chinese service, near YVR and independent shop in the H1 and the first sentence, in %s", async (locale, dict) => {
+    await renderPage(locale);
+    const h1 = screen.getByRole("heading", { level: 1 }).textContent ?? "";
+    const first = screen.getByTestId("answer-summary").textContent ?? "";
+    expect(h1).toContain("YVR");
+    expect(h1).toMatch(locale === "en" ? /Mandarin, Cantonese/ : /普通话|國語/);
+    expect(h1).toMatch(locale === "en" ? /Richmond/ : /列治文中文修车厂|列治文中文修車廠/);
+    expect(first).toContain("2980 Number 3 Road");
+    expect(first).toMatch(locale === "en" ? /independent auto repair shop/ : /独立修车厂|獨立修車廠/);
+    expect(first).toMatch(locale === "en" ? /Mandarin, Cantonese/ : /普通话|國語/);
+    expect(first).toMatch(locale === "en" ? /Cantonese/ : /粤语|粵語/);
+    void dict;
+  });
+
   it.each(locales)("keeps facts and price tables collapsed but in the markup in %s", async (_, dict) => {
     const { view } = await renderPage(dict === en ? "en" : dict === zhCN ? "zh-CN" : "zh-TW");
     const sections = [...view.container.querySelectorAll("details")].filter((el) =>
@@ -44,12 +83,14 @@ describe("auto repair hub page", () => {
       const service = graph.find((node) => node["@type"] === "Service");
 
       expect(screen.getByTestId("answer-summary")).toHaveTextContent(dict.autoRepair.heroSummary ?? "");
-      expect(screen.getByTestId("answer-summary")).not.toHaveTextContent("2980");
+      // The first sentence names the shop, the street, that it is independent and the languages.
+      expect(screen.getByTestId("answer-summary")).toHaveTextContent(/独立修车厂|獨立修車廠/);
+      expect(screen.getByTestId("answer-summary")).toHaveTextContent("2980 Number 3 Road");
       expect(service?.description).toBe(dict.autoRepair.summary);
       cleanup();
     }
     await renderPage("zh-CN");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("列治文汽车与电动车机械维修");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("列治文中文修车厂｜普通话·粤语｜近温哥华机场 YVR");
   });
 
   it("lists the facts directly above the price sections", async () => {

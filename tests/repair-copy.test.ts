@@ -96,7 +96,7 @@ describe("localized auto repair copy", () => {
   it("states that wheel alignments and exhaust work are not offered", () => {
     expect(en.autoRepair.scope.notOfferedBody).toMatch(/alignment/i);
     expect(en.autoRepair.scope.notOfferedBody).toMatch(/exhaust/i);
-    expect(zhCN.autoRepair.scope.notOfferedBody).toMatch(/四轮定位.*排气管/);
+    expect(zhCN.autoRepair.scope.notOfferedBody).toMatch(/四轮定位.*排气系统/);
     expect(zhTW.autoRepair.scope.notOfferedBody).toMatch(/四輪定位.*排氣/);
     const llms = readFileSync(join(process.cwd(), "public", "llms.txt"), "utf8");
     expect(llms).toMatch(/wheel alignment/);
@@ -179,5 +179,15 @@ describe("repair search snippets", () => {
     expect(llms).not.toMatch(/per hour|\/h\b|\$120/i);
     expect(llms).toContain("https://speedxrental.com/en/auto-repair#estimate");
     expect(llms).toContain("https://speedxrental.com/en/auto-repair/prices");
+  });
+
+  it("opens the repair part of llms.txt with the positioning sentence and lists the seven repair pages", () => {
+    const llms = readFileSync(join(process.cwd(), "public", "llms.txt"), "utf8");
+    const section = llms.split("## Auto repair")[1] ?? "";
+    expect(section.trim().split("\n")[0]).toBe("SPEEDX AUTO is an independent auto repair shop in Richmond, BC, near YVR (Vancouver International Airport), with service in Mandarin, Cantonese and English.");
+    expect(section).toContain("SPEEDX AUTO 是列治文的独立修车厂（近 YVR，普通话/粤语/英语）");
+    for (const path of ["", "/maintenance", "/brakes", "/diagnostics", "/suspension", "/tesla-ev", "/prices"]) {
+      expect(section).toMatch(new RegExp(`^- \\[[^\\]]+\\]\\(https://speedxrental\\.com/en/auto-repair${path}\\)$`, "m"));
+    }
   });
 });

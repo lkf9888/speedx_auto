@@ -9,6 +9,8 @@ export const company = {
   addressLine1: "2980 Number 3 Rd",
   addressLine2: "Richmond, BC V6X 2B3",
   addressFull: "2980 Number 3 Rd, Richmond, BC V6X 2B3",
+  /** The shop's door (BC Address Geocoder, exact civic-number match; same point as the map on /turo-hosts), rounded to about a metre. */
+  geo: { latitude: 49.19226, longitude: -123.12911 },
   googleMapsQuery: "SPEEDX+AUTO+2980+Number+3+Rd+Richmond+BC",
   turoHostUrl: "https://turo.com/ca/en/host/31630256",
   /** The direct-booking site (TATO), framed on /rent. Overridable to
