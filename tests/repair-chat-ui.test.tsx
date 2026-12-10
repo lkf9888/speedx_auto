@@ -155,7 +155,12 @@ describe("RepairChat", () => {
     expect(card).toHaveTextContent(en.repairChat.demo.remarkRange);
     expect(screen.getByTestId("screenshot-tip")).toHaveTextContent("E-ABC123");
     const whatsapp = screen.getByRole("link", { name: en.repairChat.estimate.book });
-    expect(decodeURIComponent(whatsapp.getAttribute("href")!)).toContain(en.repairChat.whatsappIntroNoName);
+    // The page's link address stays plain (analytics that read link addresses never see the message); a click opens the prefilled one.
+    expect(whatsapp.getAttribute("href")).not.toContain("?text=");
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    await userEvent.click(whatsapp);
+    expect(decodeURIComponent(String(openSpy.mock.calls[0][0]))).toContain(en.repairChat.whatsappIntroNoName);
+    openSpy.mockRestore();
     expect(screen.queryByTestId("contact-help")).not.toBeInTheDocument();
 
     // The contact goes to /api/repair-lead, never to the model.

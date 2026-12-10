@@ -136,7 +136,8 @@ function EstimateView({
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <TrackedContactLink
-          href={whatsappHref(copy, card, leadName)}
+          href={whatsappLink}
+          prefilledHref={whatsappHref(copy, card, leadName)}
           method="whatsapp"
           intent="auto_repair"
           locale={locale}
@@ -171,7 +172,8 @@ function ContactHelp({ copy, whatsappText, locale, pagePath }: { copy: ChatCopy;
       <p data-testid="gate-whatsapp" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <span>{copy.gate.whatsappPrompt}</span>
         <TrackedContactLink
-          href={`${whatsappLink}?text=${encodeURIComponent(whatsappText)}`}
+          href={whatsappLink}
+          prefilledHref={`${whatsappLink}?text=${encodeURIComponent(whatsappText)}`}
           method="whatsapp"
           intent="auto_repair"
           locale={locale}

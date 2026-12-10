@@ -14,7 +14,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-`NEXT_PUBLIC_GA_MEASUREMENT_ID` is optional. Leave it empty until a real GA4 web data stream is created. Google Ads destination `AW-625073096` remains configured independently.
+`NEXT_PUBLIC_GA_MEASUREMENT_ID` is optional (a build-time variable: changing it needs a new build). Production uses the GA4 web data stream `G-9EV25WK8BR` (property "SpeedX 官网 speedxrental.com", set on Railway); leave it empty locally. Google Ads destination `AW-625073096` remains configured independently.
 
 Website WhatsApp, telephone, and WeChat clicks also send their own Google Ads `conversion` event, using labels verified in the SpeedX Ads account on 2026-10-02. These are **secondary observation actions**, not confirmed inquiries, connected calls, or sales. Keep them outside custom bidding goals. They use no monetary value, count once per ad interaction, and have a 30-day click attribution window; Ads totals are therefore not the raw count of every visitor's button clicks. Existing `contact_click` events remain unchanged.
 

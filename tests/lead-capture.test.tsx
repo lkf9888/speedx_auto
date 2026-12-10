@@ -194,8 +194,14 @@ describe("asking for the contact in the chat", () => {
     expect(screen.getByText(en.repairChat.gate.chatAsk)).toBeInTheDocument();
     expect(emitRepairGateShown).toHaveBeenCalledWith("en", "estimate");
     const link = within(help).getByRole("link", { name: en.repairChat.gate.whatsappButton });
-    const text = decodeURIComponent((link.getAttribute("href") ?? "").split("?text=")[1]);
     expect(link.getAttribute("href")).toContain("wa.me/");
+    expect(link.getAttribute("href")).not.toContain("?text=");
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    await userEvent.click(link);
+    const opened = String(openSpy.mock.calls[0][0]);
+    openSpy.mockRestore();
+    const text = decodeURIComponent(opened.split("?text=")[1]);
+    expect(opened).toContain("wa.me/");
     expect(text).toContain(en.repairChat.gate.whatsappIntro);
     expect(text).toContain("front pads on my 2015 Civic");
 

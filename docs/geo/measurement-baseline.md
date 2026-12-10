@@ -12,7 +12,7 @@ Deployment status: implementation complete locally; production deployment and li
 - Intents: hosting, auto repair, and general.
 - Consent Mode v2 defaults analytics and advertising storage to denied.
 - Existing Google Ads destination: `AW-625073096`.
-- GA4 status: code-ready but not live. A valid `NEXT_PUBLIC_GA_MEASUREMENT_ID` and production DebugView or Realtime proof are still required.
+- GA4 status (2026-12-10): wired in code. Production sets `NEXT_PUBLIC_GA_MEASUREMENT_ID=G-9EV25WK8BR` (property "SpeedX 官网 speedxrental.com", web data stream "speedxrental.com 官网", America/Vancouver, CAD) on Railway at build time; the tag follows Consent Mode v2 like the Ads tag. Realtime proof is checked in the GA4 admin by the marketing owner.
 - A click is an intent signal, not proof of a conversation, qualified lead, booking, repair order, or signed management agreement.
 
 ## Funnel definitions

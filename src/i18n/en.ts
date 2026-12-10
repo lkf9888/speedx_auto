@@ -61,7 +61,7 @@ export const en = {
   consent: {
     title: "Your privacy choices",
     description:
-      "Choose whether SPEEDX AUTO may use Google and Meta (Facebook, Instagram) measurement cookies to understand ad and contact-button activity.",
+      "Choose whether SPEEDX AUTO may use Google and Meta (Facebook, Instagram) measurement cookies to understand site visits, ad and contact-button activity.",
     accept: "Accept",
     decline: "Decline",
     privacyLink: "Privacy details",
@@ -82,7 +82,7 @@ export const en = {
       },
       {
         title: "Google measurement",
-        body: "The site keeps its Google Ads destination and can also use Google Analytics 4 when a valid property ID is configured. Consent Mode v2 starts with ad and analytics storage denied and updates only after your choice.",
+        body: "The site uses Google Analytics 4 to count visits and to see how pages, contact buttons and forms are used, and it keeps its Google Ads destination. Consent Mode v2 starts with ad and analytics storage denied and updates only after your choice: if you decline in the cookie choice shown on your first visit, no analytics or advertising cookies are stored on your device and Google receives only limited signals without cookie identifiers, such as the page address. The events this site sends to Google Analytics do not include your name, phone number, WeChat ID, email address or chat messages; for forms, only the fact that a form was used is recorded, not what you typed. Google Analytics also records standard details such as the page address (including any campaign tags in the link you arrived by), device type and approximate location.",
       },
       {
         title: "Meta (Facebook and Instagram) measurement",

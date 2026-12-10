@@ -62,7 +62,7 @@ export const zhCN: Dictionary = {
   consent: {
     title: "您的隐私选择",
     description:
-      "请选择是否允许 SPEEDX AUTO 使用 Google 和 Meta（Facebook、Instagram）衡量 Cookie，以了解广告和联系按钮的点击情况。",
+      "请选择是否允许 SPEEDX AUTO 使用 Google 和 Meta（Facebook、Instagram）衡量 Cookie，以了解网站访问、广告和联系按钮的点击情况。",
     accept: "接受",
     decline: "拒绝",
     privacyLink: "隐私详情",
@@ -83,7 +83,7 @@ export const zhCN: Dictionary = {
       },
       {
         title: "Google 数据衡量",
-        body: "网站会保留现有 Google Ads 目标；配置有效的媒体资源 ID 后，也可使用 Google Analytics 4。Consent Mode v2 会先将广告和分析存储设为拒绝，之后仅根据您的选择更新。",
+        body: "网站使用 Google Analytics 4 统计访问量，并了解页面、联系按钮和表单的使用情况，同时保留现有 Google Ads 目标。Consent Mode v2 会先将广告和分析存储设为拒绝，之后仅根据您的选择更新：如果您在首次访问时的 cookie 选择中拒绝，您的设备上不会存储分析或广告 cookie，Google 只会收到不含 cookie 标识的有限信号，例如页面地址。本网站发送给 Google Analytics 的事件不包含您的姓名、电话、微信号、邮箱或聊天内容；对于表单，只记录有人使用过表单，不记录您填写的内容。Google Analytics 还会记录页面地址（包括您来源链接中的推广标记）、设备类型和大致位置等标准信息。",
       },
       {
         title: "Meta（Facebook 和 Instagram）数据衡量",
