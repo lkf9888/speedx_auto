@@ -33,7 +33,9 @@ Auto repair facts (details and price examples on the auto repair page):
 - Labor: billed by industry-standard labor-guide times (ALLDATA)
 - Flat prices before tax: oil change from $95 (oil and filter included), tire change from $25 per tire, A/C recharge $150 (R-134a) or $230 (R-1234yf)
 - Electric vehicles: mainly Tesla; high-voltage battery checks, drive motor repair, fault-code diagnosis (https://speedxrental.com/en/auto-repair/tesla-ev)
-- Body work and paint: quoted case by case; transmission repair, wheel alignment, exhaust and muffler repair, and auto glass replacement are not offered
+- Makes serviced: Tesla and other EVs, Japanese, German, Korean and American brands
+- Warranty: parts carry the parts maker's warranty; no separate labour warranty
+- Body work and paint: taken on and sent to a partner body shop, quoted case by case; transmission repair, wheel alignment, exhaust and muffler repair, and auto glass replacement are not offered
 - Languages: English, Cantonese, Mandarin
 - Payment: cash, credit card, WeChat Pay
 - Appointments required

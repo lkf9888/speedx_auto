@@ -138,7 +138,7 @@ export const enAutoRepair: AutoRepairCopy = {
     ],
     quoteTitle: "Body work and paint: quoted case by case",
     quoteBody:
-      "We do body and paint work, but it is quoted individually. Send photos of the damage by WhatsApp or WeChat and the team will reply with a quote.",
+      "We take body and paint jobs and send them to a partner body shop, quoted individually. Send photos of the damage by WhatsApp or WeChat and the team will reply with a quote.",
     notOfferedTitle: "Not offered",
     notOfferedBody:
       "We don't repair or rebuild transmissions, do wheel alignments, or repair exhaust systems and mufflers, and we don't replace windshields or other auto glass.",
@@ -210,6 +210,11 @@ export const enAutoRepair: AutoRepairCopy = {
         "Yes, mainly Tesla. We do high-voltage battery checks, drive motor repair, fault-code diagnosis, and routine work such as brakes and suspension. For other EV brands, contact us first to confirm.",
     },
     {
+      question: "Which cars do you work on?",
+      answer:
+        "Tesla and other EVs, Japanese brands (Toyota, Honda, Nissan, Lexus), German brands (BMW, Mercedes-Benz, Audi, Volkswagen), and Korean and American brands (Hyundai, Kia, Ford, Chevrolet).",
+    },
+    {
       question: "Do I need an appointment?",
       answer: "Yes. Book by WhatsApp, phone, or WeChat so the team can confirm the time and the work.",
     },
@@ -222,9 +227,13 @@ export const enAutoRepair: AutoRepairCopy = {
       answer: "Cash, credit card, or WeChat Pay.",
     },
     {
-      question: "Do you do body work and paint?",
+      question: "Is there a warranty?",
+      answer: "Parts carry the parts maker's warranty. We don't offer a separate labour warranty.",
+    },
+    {
+      question: "Do you do collision and paint work?",
       answer:
-        "Yes, quoted case by case. Send photos of the damage by WhatsApp or WeChat and the team will reply with a quote.",
+        "Yes. We take the job and send it to a partner body shop. It is quoted case by case: send photos of the damage by WhatsApp or WeChat and the team will reply with a quote.",
     },
     {
       question: "Do you repair transmissions?",
@@ -382,7 +391,7 @@ export const zhCNAutoRepair: AutoRepairCopy = {
       "特斯拉等电动车的电池检测、电机维修、故障码检测",
     ],
     quoteTitle: "钣金喷漆：单独报价",
-    quoteBody: "钣金和喷漆可以做，需要单独报价。请通过 WhatsApp 或微信发送损伤照片，客服会回复报价。",
+    quoteBody: "钣金和喷漆可以接，由合作的钣金厂来做，需要单独报价。请通过 WhatsApp 或微信发送损伤照片，客服会回复报价。",
     notOfferedTitle: "不提供",
     notOfferedBody: "不做变速箱维修或大修、四轮定位、排气系统和消音器维修，也不更换挡风玻璃和其他汽车玻璃。",
   },
@@ -431,10 +440,18 @@ export const zhCNAutoRepair: AutoRepairCopy = {
       question: "能修特斯拉和其他电动车吗？",
       answer: "能，以特斯拉为主。可以做高压电池检测、驱动电机维修、故障码诊断，以及刹车、悬挂等常规项目。其他品牌电动车请先联系确认。",
     },
+    {
+      question: "修哪些车？",
+      answer: "Tesla 和其他电车、日系（丰田、本田、日产、雷克萨斯）、德系（宝马、奔驰、奥迪、大众）、韩系和美系（现代、起亚、福特、雪佛兰）。",
+    },
     { question: "需要预约吗？", answer: "需要。请通过 WhatsApp、电话或微信预约，确认时间和维修项目。" },
     { question: "店里讲什么语言？", answer: "普通话、粤语和英语。" },
     { question: "怎么付款？", answer: "现金、信用卡或微信支付。" },
-    { question: "做钣金喷漆吗？", answer: "做，需要单独报价。请通过 WhatsApp 或微信发送损伤照片，客服会回复报价。" },
+    { question: "有保修吗？", answer: "零件按厂家保修，工时不另外保修。" },
+    {
+      question: "做钣金喷漆吗？",
+      answer: "可以接，由我们合作的钣金厂来做，需要单独报价。请通过 WhatsApp 或微信发送损伤照片，客服会回复报价。",
+    },
     { question: "修变速箱吗？", answer: "不修。我们不做变速箱维修或大修。" },
     { question: "做四轮定位或修排气管吗？", answer: "不做。我们不做四轮定位，也不修排气管和消音器。" },
     { question: "配件从哪里来？", answer: "来自 WorldPac，按标价报价。同一配件有多个品牌适配时，估价单会列出选项供您选择。" },
@@ -578,7 +595,7 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
       "Tesla 等電動車的電池檢測、電動馬達維修、故障碼檢測",
     ],
     quoteTitle: "鈑金噴油：另行報價",
-    quoteBody: "鈑金及噴油可以做，需另行報價。請透過 WhatsApp 或微信傳送損傷相片，客服會回覆報價。",
+    quoteBody: "鈑金及噴油可以接，由合作的鈑金廠來做，需另行報價。請透過 WhatsApp 或微信傳送損傷相片，客服會回覆報價。",
     notOfferedTitle: "不提供",
     notOfferedBody: "不做波箱（變速箱）維修或大修、四輪定位、排氣系統及消音器維修，亦不更換擋風玻璃及其他汽車玻璃。",
   },
@@ -626,10 +643,18 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
       question: "可以維修 Tesla 和其他電動車嗎？",
       answer: "可以，以 Tesla 為主。可做高壓電池檢測、電動馬達維修、故障碼診斷，以及煞車、避震等一般項目。其他品牌電動車請先聯絡確認。",
     },
+    {
+      question: "修哪些車？",
+      answer: "Tesla 和其他電動車、日系（豐田、本田、日產、凌志）、德系（寶馬、平治、奧迪、福士）、韓系和美系（現代、起亞、福特、雪佛蘭）。",
+    },
     { question: "需要預約嗎？", answer: "需要。請透過 WhatsApp、電話或微信預約，確認時間和維修項目。" },
     { question: "店內說甚麼語言？", answer: "粵語、普通話及英語。" },
     { question: "可以怎樣付款？", answer: "現金、信用卡或微信支付。" },
-    { question: "有沒有做鈑金噴油？", answer: "有，需另行報價。請透過 WhatsApp 或微信傳送損傷相片，客服會回覆報價。" },
+    { question: "有保修嗎？", answer: "零件按廠家保修，工時不另外保修。" },
+    {
+      question: "有沒有做鈑金噴油？",
+      answer: "可以接，由我們合作的鈑金廠來做，需另行報價。請透過 WhatsApp 或微信傳送損傷相片，客服會回覆報價。",
+    },
     { question: "有沒有維修波箱？", answer: "沒有。我們不做波箱（變速箱）維修或大修。" },
     { question: "有沒有做四輪定位或維修排氣喉？", answer: "沒有。我們不做四輪定位，亦不維修排氣系統及消音器。" },
     { question: "零件從哪裡來？", answer: "來自 WorldPac，按標價報價。同一零件有多個品牌適用時，估價單會列出選項供您選擇。" },
