@@ -16,7 +16,7 @@ export const enRepairLanding: LandingSet = {
     eyebrow: "Winter tire season",
     title: "Winter tires on, from {tireUpTo18} a tire",
     subtitle:
-      "From October 1 to March 31, most BC highways require winter tires or chains. Book your tire change at our Richmond shop near YVR, and we check your brakes for free while the wheels are off.",
+      "From October 1, most BC highways require winter tires (M+S or mountain/snowflake symbol), until March 31 or April 30 depending on the route. Book your tire change at our Richmond shop near YVR, and we check your brakes for free while the wheels are off.",
     highlights: [
       { value: "{tireUpTo18}", label: "per tire, up to 18 in." },
       { value: "{tireOver18}", label: "per tire, over 18 in." },
@@ -131,7 +131,7 @@ export const zhCNRepairLanding: LandingSet = {
     metaDescription: "SPEEDX AUTO 列治文车间换冬季胎每条 {tireUpTo18} 起，免费检查刹车，靠近温哥华机场。WhatsApp 预约，普通话、粤语、英语服务。",
     eyebrow: "冬季胎季节",
     title: "换冬季胎，每条 {tireUpTo18} 起",
-    subtitle: "每年 10 月 1 日至 3 月 31 日，BC 省大部分高速公路要求使用冬季胎或携带防滑链。到我们靠近 YVR 的列治文车间换胎，拆轮子时免费帮您检查刹车。",
+    subtitle: "每年 10 月 1 日起，BC 省大部分高速公路要求使用冬季胎（M+S 或雪山标志），按路段到次年 3 月 31 日或 4 月 30 日为止。到我们靠近 YVR 的列治文车间换胎，拆轮子时免费帮您检查刹车。",
     highlights: [
       { value: "{tireUpTo18}", label: "每条，18 寸及以下" },
       { value: "{tireOver18}", label: "每条，18 寸以上" },
@@ -205,7 +205,7 @@ export const zhTWRepairLanding: LandingSet = {
     metaDescription: "SPEEDX AUTO 列治文車房換冬季胎每條 {tireUpTo18} 起，免費檢查煞車，鄰近溫哥華機場。WhatsApp 預約，粵語、普通話、英語服務。",
     eyebrow: "冬季胎季節",
     title: "換冬季胎，每條 {tireUpTo18} 起",
-    subtitle: "每年 10 月 1 日至 3 月 31 日，BC 省大部分高速公路要求使用冬季胎或攜帶防滑鏈。到我們鄰近 YVR 的列治文車房換胎，拆輪時免費幫您檢查煞車。",
+    subtitle: "每年 10 月 1 日起，BC 省大部分高速公路要求使用冬季胎（M+S 或雪山標誌），按路段至翌年 3 月 31 日或 4 月 30 日為止。到我們鄰近 YVR 的列治文車房換胎，拆輪時免費幫您檢查煞車。",
     highlights: [
       { value: "{tireUpTo18}", label: "每條，18 吋或以下" },
       { value: "{tireOver18}", label: "每條，18 吋以上" },

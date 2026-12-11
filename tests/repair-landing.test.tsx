@@ -47,6 +47,18 @@ describe("paid-social landing pages", () => {
     expect(screen.getAllByText(`$${FLAT_PRICES.tirePerWheel.over_18} per tire`).length).toBeGreaterThan(0);
   });
 
+  it("states the BC winter tire rule correctly in every language", () => {
+    for (const [locale, dict] of dictionaries) {
+      const winter = dict.autoRepair.landing["winter-tires"];
+      const text = `${winter.metaDescription} ${winter.subtitle}`;
+      expect(text, locale).not.toMatch(/chains|防滑[链鏈]/i);
+      expect(winter.subtitle, locale).toMatch(/October 1,|10 月 1 日/);
+      expect(winter.subtitle, locale).toMatch(/April 30|4 月 30 日/);
+      expect(winter.subtitle, locale).toMatch(/March 31|3 月 31 日/);
+      expect(winter.subtitle, locale).toMatch(/M\+S/);
+    }
+  });
+
   it("tags landing page contacts as auto repair", async () => {
     window.dataLayer = [];
     render(await RepairLandingPage({ params: Promise.resolve({ locale: "zh-TW", slug: "tesla-ev" }) }));
