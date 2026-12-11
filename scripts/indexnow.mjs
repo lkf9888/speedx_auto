@@ -46,7 +46,10 @@ export function buildPayload(urls, origin, { key, fileName }) {
 }
 
 async function main(argv) {
-  const origin = argv.find((arg) => !arg.startsWith("--")) ?? "https://speedxrental.com";
+  // Once the domains are split, the company pages (and their sitemap) are on speedxauto.co; the rental site's own
+  // three pages are submitted by naming its origin: npm run indexnow -- https://speedxrental.com
+  const defaultOrigin = process.env.NEXT_PUBLIC_SITE_MODE === "split" ? "https://speedxauto.co" : "https://speedxrental.com";
+  const origin = argv.find((arg) => !arg.startsWith("--")) ?? defaultOrigin;
   const only = argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
   const dryRun = argv.includes("--dry-run");
   const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");

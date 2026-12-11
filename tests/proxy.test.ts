@@ -72,6 +72,12 @@ describe("split site mode", () => {
     expect(response.headers.get("location")).toBe("https://speedxauto.co/en/auto-repair/brakes?gclid=abc");
   });
 
+  it("tells caches that a redirect chosen by language varies with it", async () => {
+    const run = await splitProxy();
+    expect(run(request("/hosting", "speedxrental.com", { "accept-language": "zh-TW" })).headers.get("vary")).toContain("Accept-Language");
+    expect(run(request("/en/hosting", "speedxrental.com")).headers.get("vary")).toBeNull();
+  });
+
   it("makes the redirect permanent once DOMAIN_REDIRECT_STATUS=301", async () => {
     vi.stubEnv("DOMAIN_REDIRECT_STATUS", "301");
     const run = await splitProxy();

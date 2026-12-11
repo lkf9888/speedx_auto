@@ -5,7 +5,8 @@ import { COMPANY_HOSTS, COMPANY_SITE_URL, RENTAL_HOSTS, RENTAL_URL } from "@/lib
 export type HostDecision =
   | { kind: "pass" }
   | { kind: "rewrite"; pathname: string }
-  | { kind: "redirect"; url: string }
+  /** `negotiated`: the target depends on the visitor's Accept-Language, so caches must not share it between languages. */
+  | { kind: "redirect"; url: string; negotiated?: boolean }
   | { kind: "notfound" };
 
 export interface HostRequest {
@@ -67,7 +68,7 @@ function decideRental(request: HostRequest): HostDecision {
   const rent = /^\/(en|zh-CN|zh-TW)\/rent$/.exec(path);
   if (rent) return { kind: "redirect", url: `${RENTAL_URL}${rentalPath(rent[1])}${request.search}` };
   if (path === "/rent") {
-    return { kind: "redirect", url: `${RENTAL_URL}${rentalPath(localeFromAcceptLanguage(request.acceptLanguage))}${request.search}` };
+    return { kind: "redirect", negotiated: true, url: `${RENTAL_URL}${rentalPath(localeFromAcceptLanguage(request.acceptLanguage))}${request.search}` };
   }
 
   // Everything else belonged to the company site.
@@ -75,7 +76,7 @@ function decideRental(request: HostRequest): HostDecision {
   if (turo) return { kind: "redirect", url: `${COMPANY_SITE_URL}/${turo[1]}/hosting${request.search}#turo-host` };
   if (LOCALE_PREFIX.test(path)) return { kind: "redirect", url: companyTarget(request, request.pathname) };
   const locale = localeFromAcceptLanguage(request.acceptLanguage);
-  return { kind: "redirect", url: companyTarget(request, `/${locale}${request.pathname}`) };
+  return { kind: "redirect", negotiated: true, url: companyTarget(request, `/${locale}${request.pathname}`) };
 }
 
 function decideCompany(request: HostRequest): HostDecision {
@@ -86,7 +87,7 @@ function decideCompany(request: HostRequest): HostDecision {
   const rent = /^\/(en|zh-CN|zh-TW)\/rent$/.exec(path);
   if (rent) return { kind: "redirect", url: `${RENTAL_URL}${rentalPath(rent[1])}${request.search}` };
   if (path === "/rent") {
-    return { kind: "redirect", url: `${RENTAL_URL}${rentalPath(localeFromAcceptLanguage(request.acceptLanguage))}${request.search}` };
+    return { kind: "redirect", negotiated: true, url: `${RENTAL_URL}${rentalPath(localeFromAcceptLanguage(request.acceptLanguage))}${request.search}` };
   }
   return PASS;
 }

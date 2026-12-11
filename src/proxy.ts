@@ -81,8 +81,11 @@ function domainRoute(request: NextRequest): NextResponse | null {
       url.pathname = decision.pathname;
       return NextResponse.rewrite(url);
     }
-    case "redirect":
-      return NextResponse.redirect(decision.url, domainRedirectStatus());
+    case "redirect": {
+      const response = NextResponse.redirect(decision.url, domainRedirectStatus());
+      if (decision.negotiated) response.headers.set("Vary", "Accept-Language");
+      return response;
+    }
     case "notfound":
       return new NextResponse(null, { status: 404 });
     default:

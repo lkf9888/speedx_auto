@@ -42,10 +42,17 @@ describe("rental site (speedxrental.com) once the domains are split", () => {
   });
 
   it("picks the language for old addresses that had none, the way the site always did", () => {
-    expect(decide("speedxrental.com", "/hosting", "", "zh-TW,zh;q=0.9")).toEqual({ kind: "redirect", url: "https://speedxauto.co/zh-TW/hosting" });
-    expect(decide("speedxrental.com", "/auto-repair", "", "zh-CN")).toEqual({ kind: "redirect", url: "https://speedxauto.co/zh-CN/auto-repair" });
-    expect(decide("speedxrental.com", "/about", "", "fr")).toEqual({ kind: "redirect", url: "https://speedxauto.co/en/about" });
-    expect(decide("speedxrental.com", "/rent", "", "zh")).toEqual({ kind: "redirect", url: "https://speedxrental.com/zh-CN" });
+    expect(decide("speedxrental.com", "/hosting", "", "zh-TW,zh;q=0.9")).toMatchObject({ kind: "redirect", url: "https://speedxauto.co/zh-TW/hosting" });
+    expect(decide("speedxrental.com", "/auto-repair", "", "zh-CN")).toMatchObject({ kind: "redirect", url: "https://speedxauto.co/zh-CN/auto-repair" });
+    expect(decide("speedxrental.com", "/about", "", "fr")).toMatchObject({ kind: "redirect", url: "https://speedxauto.co/en/about" });
+    expect(decide("speedxrental.com", "/rent", "", "zh")).toMatchObject({ kind: "redirect", url: "https://speedxrental.com/zh-CN" });
+  });
+
+  it("marks language-dependent redirects so caches keep them apart", () => {
+    expect(decide("speedxrental.com", "/hosting", "", "zh-TW")).toMatchObject({ negotiated: true });
+    expect(decide("speedxrental.com", "/rent", "", "zh")).toMatchObject({ negotiated: true });
+    expect(decide("speedxauto.co", "/rent", "", "zh")).toMatchObject({ negotiated: true });
+    expect(decide("speedxrental.com", "/en/hosting")).not.toHaveProperty("negotiated");
   });
 
   it("never redirects what mail already sent, webhooks and assets point at", () => {
