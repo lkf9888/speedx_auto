@@ -153,7 +153,7 @@ export const enAutoRepair: AutoRepairCopy = {
       "Fault-code reading and diagnosis",
       "Brakes, suspension, and routine maintenance on EVs",
     ],
-    note: "For other EV brands, send the model and the problem first and we will confirm whether we can take the job.",
+    note: "We work on Tesla and other EV brands. Send the model and the problem when you book.",
     linkLabel: "Read the Tesla and EV repair guide",
   },
   servicesTitle: "Service guides",
@@ -207,7 +207,7 @@ export const enAutoRepair: AutoRepairCopy = {
     {
       question: "Do you repair Teslas and other electric vehicles?",
       answer:
-        "Yes, mainly Tesla. We do high-voltage battery checks, drive motor repair, fault-code diagnosis, and routine work such as brakes and suspension. For other EV brands, contact us first to confirm.",
+        "Yes, mainly Tesla. We do high-voltage battery checks, drive motor repair, fault-code diagnosis, and routine work such as brakes and suspension. We also work on other EV brands.",
     },
     {
       question: "Which cars do you work on?",
@@ -399,7 +399,7 @@ export const zhCNAutoRepair: AutoRepairCopy = {
     title: "特斯拉与电动车维修",
     body: "我们维修电动车，以特斯拉为主。工时费同样按标准工时计费。",
     items: ["高压电池检测", "驱动电机维修", "故障码读取与诊断", "电动车的刹车、悬挂和常规保养"],
-    note: "其他品牌的电动车，请先发送车型和问题，我们确认能否承接。",
+    note: "Tesla 和其他品牌电动车都接，预约时请发送车型和问题。",
     linkLabel: "查看特斯拉与电动车维修详情",
   },
   servicesTitle: "维修项目指南",
@@ -438,7 +438,7 @@ export const zhCNAutoRepair: AutoRepairCopy = {
     },
     {
       question: "能修特斯拉和其他电动车吗？",
-      answer: "能，以特斯拉为主。可以做高压电池检测、驱动电机维修、故障码诊断，以及刹车、悬挂等常规项目。其他品牌电动车请先联系确认。",
+      answer: "能，以特斯拉为主。可以做高压电池检测、驱动电机维修、故障码诊断，以及刹车、悬挂等常规项目。其他品牌电动车也接。",
     },
     {
       question: "修哪些车？",
@@ -603,7 +603,7 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
     title: "Tesla 及電動車維修",
     body: "我們維修電動車，以 Tesla 為主。工時費同樣按標準工時收費。",
     items: ["高壓電池檢測", "電動馬達維修", "故障碼讀取及診斷", "電動車的煞車、避震及定期保養"],
-    note: "其他品牌的電動車，請先傳送車款和問題，我們確認能否承接。",
+    note: "Tesla 和其他品牌電動車都接，預約時請傳送車款和問題。",
     linkLabel: "查看 Tesla 及電動車維修詳情",
   },
   servicesTitle: "維修項目指南",
@@ -641,7 +641,7 @@ const zhTWHub: Omit<AutoRepairCopy, "services" | "priceGuide" | "landing"> = {
     },
     {
       question: "可以維修 Tesla 和其他電動車嗎？",
-      answer: "可以，以 Tesla 為主。可做高壓電池檢測、電動馬達維修、故障碼診斷，以及煞車、避震等一般項目。其他品牌電動車請先聯絡確認。",
+      answer: "可以，以 Tesla 為主。可做高壓電池檢測、電動馬達維修、故障碼診斷，以及煞車、避震等一般項目。其他品牌電動車也接。",
     },
     {
       question: "修哪些車？",

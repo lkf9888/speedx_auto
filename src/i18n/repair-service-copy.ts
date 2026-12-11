@@ -560,7 +560,7 @@ const enSeeds: ServiceSeeds = {
       },
       {
         question: "Do you work on other EV brands?",
-        answer: "Sometimes. Send the make, model, and the problem first and we will confirm whether we can take the job.",
+        answer: "Yes. We work on Tesla and other EV brands. Send the make, model, and the problem when you book.",
       },
       {
         question: "Do I need an appointment?",
@@ -1044,7 +1044,7 @@ const zhCNSeeds: ServiceSeeds = {
       },
       {
         question: "其他品牌的电动车能修吗？",
-        answer: "部分可以。请先发送品牌、车型和问题，我们确认能否承接。",
+        answer: "可以。Tesla 和其他品牌电动车都接，预约时请发送品牌、车型和问题。",
       },
       {
         question: "需要预约吗？",
@@ -1528,7 +1528,7 @@ const zhTWSeeds: ServiceSeeds = {
       },
       {
         question: "其他品牌的電動車可以維修嗎？",
-        answer: "部分可以。請先傳送品牌、車款和問題，我們確認能否承接。",
+        answer: "可以。Tesla 和其他品牌電動車都接，預約時請傳送品牌、車款和問題。",
       },
       {
         question: "需要預約嗎？",

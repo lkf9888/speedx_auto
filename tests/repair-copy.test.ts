@@ -206,4 +206,11 @@ describe("repair hub brands, warranty and body shop FAQs", () => {
     expect(text).toMatch(/partner body shop|合作的钣金厂|合作的鈑金廠/);
     expect(text).not.toMatch(/ICBC/);
   });
+
+  it.each(dictionaries)("no longer asks customers to confirm other EV brands first in %s", (_, dict) => {
+    const copy = JSON.stringify(dict.autoRepair);
+    expect(copy).not.toMatch(
+      /contact us first to confirm|confirm whether we can take the job|Sometimes\. Send|send the make and model first|请先联系确认|我们确认能否承接|部分可以|请先发送品牌和车型|請先聯絡確認|我們確認能否承接|請先傳送品牌和車款/,
+    );
+  });
 });
