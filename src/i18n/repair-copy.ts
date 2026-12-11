@@ -231,7 +231,7 @@ export const enAutoRepair: AutoRepairCopy = {
       answer: "Parts carry the parts maker's warranty. We don't offer a separate labour warranty.",
     },
     {
-      question: "Do you do collision and paint work?",
+      question: "Do you do body work and paint?",
       answer:
         "Yes. We take the job and send it to a partner body shop. It is quoted case by case: send photos of the damage by WhatsApp or WeChat and the team will reply with a quote.",
     },

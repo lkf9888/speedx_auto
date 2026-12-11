@@ -201,7 +201,8 @@ describe("repair hub brands, warranty and body shop FAQs", () => {
     expect(text).toMatch(/BMW|宝马|寶馬/);
     expect(text).toMatch(/Hyundai|现代|現代/);
     expect(text).toMatch(/Ford|福特/);
-    expect(faqs.some((f) => /warranty|保修/.test(f.question) && /parts|零件/.test(f.answer))).toBe(true);
+    const warranty = faqs.find((f) => /warranty|保修/.test(f.question));
+    expect(warranty?.answer).toMatch(/parts maker's warranty.*no separate labour warranty|零件按厂家保修，工时不另外保修|零件按廠家保修，工時不另外保修/);
     expect(text).toMatch(/partner body shop|合作的钣金厂|合作的鈑金廠/);
     expect(text).not.toMatch(/ICBC/);
   });
