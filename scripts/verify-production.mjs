@@ -245,10 +245,11 @@ export async function verifyTuroHostsRedirect(baseUrl, locale) {
 export async function verifyProduction({
   baseUrl = process.env.VERIFY_BASE_URL || "https://speedxrental.com",
   canonicalOrigin = process.env.NEXT_PUBLIC_SITE_URL || "https://speedxrental.com",
+  pages = localizedPages,
 } = {}) {
   const failures = [];
 
-  for (const page of localizedPages) {
+  for (const page of pages) {
     const html = await fetchText(baseUrl, page.path, failures);
     if (html === null) continue;
     for (const error of validatePageDocument(html, { ...page, canonicalOrigin })) {
@@ -296,7 +297,7 @@ export async function verifyProduction({
     failures.push(
       ...validateSitemap(
         sitemap,
-        localizedPages.map((page) => page.path),
+        pages.map((page) => page.path),
         canonicalOrigin,
       ),
     );
@@ -305,12 +306,89 @@ export async function verifyProduction({
   return failures;
 }
 
+async function expectRedirect(from, to, { permanent }) {
+  try {
+    const response = await fetch(from, { redirect: "manual" });
+    const allowed = permanent ? [301, 308] : [301, 302, 307, 308];
+    if (!allowed.includes(response.status)) return [`${from}: expected a redirect (${allowed.join("/")}), got HTTP ${response.status}`];
+    const location = response.headers.get("location") ?? "";
+    return location === to ? [] : [`${from}: redirects to ${location}, expected ${to}`];
+  } catch (error) {
+    return [`${from}: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
+async function expectStatus(url, wanted) {
+  try {
+    const response = await fetch(url, { redirect: "manual" });
+    return wanted(response.status) ? [] : [`${url}: unexpected HTTP ${response.status}`];
+  } catch (error) {
+    return [`${url}: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
+/**
+ * The split layout (NEXT_PUBLIC_SITE_MODE=split): the company site on speedxauto.co, the stand-alone rental site on
+ * speedxrental.com, and the old company addresses on speedxrental.com redirecting. Pass permanent: true once
+ * DOMAIN_REDIRECT_STATUS=301 is on.
+ */
+export async function verifySplit({
+  companyUrl = "https://speedxauto.co",
+  rentalUrl = "https://speedxrental.com",
+  permanent = false,
+} = {}) {
+  const failures = await verifyProduction({
+    baseUrl: companyUrl,
+    canonicalOrigin: companyUrl,
+    pages: localizedPages.filter((page) => page.suffix !== "/rent"),
+  });
+  const textOf = (path, base = rentalUrl) => fetchText(base, path, failures);
+
+  for (const [path, locale] of [["/", "en"], ["/zh-CN", "zh-CN"], ["/zh-TW", "zh-TW"]]) {
+    const html = await textOf(path);
+    if (html === null) continue;
+    const canonical = path === "/" ? rentalUrl : `${rentalUrl}${path}`;
+    if (!html.includes(`rel="canonical" href="${canonical}"`)) failures.push(`${rentalUrl}${path}: canonical is not ${canonical}`);
+    if (!html.includes("2980 Number 3 Rd")) failures.push(`${rentalUrl}${path}: pickup address missing from the page text`);
+    if (!html.includes(`${rentalUrl}/#rental`) || html.includes("#auto-repair")) failures.push(`${rentalUrl}${path}: rental structured data missing or mixed with the repair shop`);
+    if (!html.includes(`lang="${locale === "en" ? "en" : locale === "zh-CN" ? "zh-Hans" : "zh-Hant"}"`)) failures.push(`${rentalUrl}${path}: wrong html lang`);
+  }
+  const robots = await textOf("/robots.txt");
+  if (robots !== null && !robots.includes(`${rentalUrl}/sitemap.xml`)) failures.push(`${rentalUrl}/robots.txt: sitemap line is not the rental site's`);
+  const sitemap = await textOf("/sitemap.xml");
+  if (sitemap !== null && (sitemap.match(/<loc>/g) ?? []).length !== 3) failures.push(`${rentalUrl}/sitemap.xml: expected exactly the 3 rental pages`);
+  const llms = await textOf("/llms.txt");
+  if (llms !== null && !llms.startsWith("# SPEEDX AUTO Car Rental")) failures.push(`${rentalUrl}/llms.txt: not the rental site's file`);
+
+  const moves = [
+    [`${rentalUrl}/en/hosting?gclid=1`, `${companyUrl}/en/hosting?gclid=1`],
+    [`${rentalUrl}/zh-CN/auto-repair/prices`, `${companyUrl}/zh-CN/auto-repair/prices`],
+    [`${rentalUrl}/zh-TW/lp/winter-tires?utm_source=x`, `${companyUrl}/zh-TW/lp/winter-tires?utm_source=x`],
+    [`${rentalUrl}/en/turo-hosts?source=turo-hosts`, `${companyUrl}/en/hosting?source=turo-hosts#turo-host`],
+    [`${rentalUrl}/en`, `${rentalUrl}/`],
+    [`${rentalUrl}/zh-CN/rent`, `${rentalUrl}/zh-CN`],
+    [`${companyUrl}/en/rent`, `${rentalUrl}/`],
+  ];
+  for (const [from, to] of moves) failures.push(...(await expectRedirect(from, to, { permanent })));
+
+  // What mail already sent and webhooks point at must keep working on the old address.
+  for (const path of ["/unsubscribe/verify-probe", "/share/verify-probe"]) {
+    failures.push(...(await expectStatus(`${rentalUrl}${path}`, (status) => status < 300 || status >= 400)));
+  }
+  failures.push(...(await expectStatus(`${rentalUrl}/email/logo.png`, (status) => status === 200)));
+  for (const base of [rentalUrl, companyUrl]) failures.push(...(await expectStatus(`${base}/rental/en`, (status) => status === 404)));
+  return failures;
+}
+
 async function main() {
   const baseUrl =
-    process.argv[2] ||
+    process.argv.slice(2).find((arg) => !arg.startsWith("--")) ||
     process.env.VERIFY_BASE_URL ||
     "https://speedxrental.com";
-  const failures = await verifyProduction({ baseUrl });
+  const splitMode = process.argv.includes("--split");
+  const failures = splitMode
+    ? await verifySplit({ permanent: process.argv.includes("--permanent") })
+    : await verifyProduction({ baseUrl });
 
   if (failures.length > 0) {
     console.error(`Production verification failed (${failures.length} checks):`);
@@ -319,6 +397,10 @@ async function main() {
     return;
   }
 
+  if (splitMode) {
+    console.log("Split verification passed: company site, rental site and redirects.");
+    return;
+  }
   console.log(
     `Production verification passed for ${localizedPages.length} localized pages, robots.txt, llms.txt, and sitemap.xml at ${baseUrl}.`,
   );

@@ -1,5 +1,7 @@
 import { company } from "@/lib/company";
+import { siteMode } from "@/lib/site-mode";
 import {
+  BASE_URL,
   absoluteRouteUrl,
   type Locale,
   type RouteKey,
@@ -67,9 +69,11 @@ export interface StructuredDataGraph {
   "@graph": JsonLdNode[];
 }
 
-const BUSINESS_ID = "https://speedxrental.com/#business";
-const WEBSITE_ID = "https://speedxrental.com/#website";
-export const AUTO_REPAIR_ID = "https://speedxrental.com/#auto-repair";
+const BUSINESS_ID = `${BASE_URL}/#business`;
+const WEBSITE_ID = `${BASE_URL}/#website`;
+export const AUTO_REPAIR_ID = `${BASE_URL}/#auto-repair`;
+/** Once the domains are split, car rental has its own site and its own entity (see rental-structured-data.ts). */
+const BUSINESS_TYPES = siteMode() === "split" ? ["LocalBusiness", "AutoRepair"] : ["LocalBusiness", "AutoRental", "AutoRepair"];
 
 export function buildStructuredData(
   input: StructuredDataInput,
@@ -83,12 +87,12 @@ export function buildStructuredData(
 
   const business: JsonLdNode = {
     "@id": BUSINESS_ID,
-    "@type": ["LocalBusiness", "AutoRental", "AutoRepair"],
+    "@type": BUSINESS_TYPES,
     name: company.name,
     alternateName: "SPEEDX AUTO 速驰汽车",
-    url: "https://speedxrental.com",
-    logo: "https://speedxrental.com/logo.png",
-    image: "https://speedxrental.com/logo.png",
+    url: BASE_URL,
+    logo: `${BASE_URL}/logo.png`,
+    image: `${BASE_URL}/logo.png`,
     telephone: company.phoneDisplay,
     email: company.email,
     foundingDate: String(company.foundedYear),
@@ -113,8 +117,8 @@ export function buildStructuredData(
         alternateName: "SPEEDX AUTO 速驰汽车",
         // The repair side of the business lives on this page.
         url: canonical,
-        logo: "https://speedxrental.com/logo.png",
-        image: "https://speedxrental.com/logo.png",
+        logo: `${BASE_URL}/logo.png`,
+        image: `${BASE_URL}/logo.png`,
         telephone: company.phoneDisplay,
         address: business.address,
         geo: {
@@ -139,7 +143,7 @@ export function buildStructuredData(
     "@id": WEBSITE_ID,
     "@type": "WebSite",
     name: company.name,
-    url: "https://speedxrental.com",
+    url: BASE_URL,
     publisher: { "@id": BUSINESS_ID },
     inLanguage: ["en", "zh-CN", "zh-TW"],
   };

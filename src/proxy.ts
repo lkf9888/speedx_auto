@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { defaultLocale, locales } from "./i18n/config";
+import { decideHost, isCompanyHost } from "./lib/host-routing";
+import { domainRedirectStatus, siteMode } from "./lib/site-mode";
 
 function detectLocaleFromAcceptLanguage(accept: string | null): string {
   if (!accept) return defaultLocale;
@@ -52,13 +54,52 @@ function shareRoute(request: NextRequest): NextResponse | null {
   return response;
 }
 
-export default function proxy(request: NextRequest) {
+/** Files that are the same in every language: never given a /<locale> prefix. */
+const TEXT_FILES = new Set(["/robots.txt", "/sitemap.xml", "/llms.txt"]);
+
+/**
+ * Domain layout (see lib/site-mode.ts). In "split" mode the host decides what is served: the rental site on
+ * speedxrental.com, the company site on speedxauto.co, and the old company addresses on speedxrental.com redirect.
+ * In "legacy" mode nothing changes, except that the new rental page tree is never reachable by its internal address.
+ */
+function domainRoute(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  const host = request.headers.get("host") ?? "";
+  const internalRentalTree = pathname === "/rental" || pathname.startsWith("/rental/") || pathname === "/llms-company.txt";
+  // The rental page tree and its files are reached only through the host rules; locally they can be opened as they are.
+  if (internalRentalTree && LOCAL_HOST.test(host)) return NextResponse.next();
+  if (siteMode() !== "split") return internalRentalTree ? new NextResponse(null, { status: 404 }) : null;
+  const decision = decideHost({
+    host,
+    pathname,
+    search: request.nextUrl.search,
+    acceptLanguage: request.headers.get("accept-language"),
+  });
+  switch (decision.kind) {
+    case "rewrite": {
+      const url = request.nextUrl.clone();
+      url.pathname = decision.pathname;
+      return NextResponse.rewrite(url);
+    }
+    case "redirect":
+      return NextResponse.redirect(decision.url, domainRedirectStatus());
+    case "notfound":
+      return new NextResponse(null, { status: 404 });
+    default:
+      return null;
+  }
+}
+
+function route(request: NextRequest): NextResponse {
   const workbench = workbenchRoute(request);
   if (workbench) return workbench;
   const share = shareRoute(request);
   if (share) return share;
+  const domain = domainRoute(request);
+  if (domain) return domain;
 
   const { pathname } = request.nextUrl;
+  if (TEXT_FILES.has(pathname)) return NextResponse.next();
 
   const pathnameHasLocale = locales.some(
     (locale) => pathname.startsWith(`/${locale}/`) || pathname === `/${locale}`,
@@ -71,8 +112,17 @@ export default function proxy(request: NextRequest) {
   return NextResponse.redirect(url);
 }
 
+export default function proxy(request: NextRequest) {
+  const response = route(request);
+  // Until the move is switched on, speedxauto.co (already pointed at this service) must not be indexed as a copy.
+  if (siteMode() !== "split" && isCompanyHost(request.headers.get("host") ?? "")) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  return response;
+}
+
 export const config = {
   matcher: [
-    "/((?!_next|api|favicon.ico|logo.png|robots.txt|sitemap.xml|llms.txt|indexnow-|images/|email/).*)",
+    "/((?!_next|api|favicon.ico|logo.png|indexnow-|images/|email/).*)",
   ],
 };

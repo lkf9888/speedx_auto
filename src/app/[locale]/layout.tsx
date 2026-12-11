@@ -9,6 +9,7 @@ import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { ConsentBanner } from "@/components/ConsentBanner";
 import { MetaPixel } from "@/components/MetaPixel";
 import { buildPageMetadata } from "@/lib/seo";
+import { BASE_URL } from "@/lib/site-routes";
 import "../globals.css";
 
 const inter = Inter({
@@ -38,7 +39,7 @@ export async function generateMetadata({
 
   return {
     ...pageMetadata,
-    metadataBase: new URL("https://speedxrental.com"),
+    metadataBase: new URL(BASE_URL),
     title: {
       default: `${dict.meta.siteName} — ${dict.meta.tagline}`,
       template: `%s · ${dict.meta.siteName}`,

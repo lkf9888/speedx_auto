@@ -12,6 +12,8 @@ import {
 
 interface ConsentBannerProps {
   locale: Locale;
+  /** Where the privacy text lives when it is not this site's own /<locale>/privacy (the stand-alone rental site). */
+  privacyHref?: string;
   copy: {
     title: string;
     description: string;
@@ -21,7 +23,7 @@ interface ConsentBannerProps {
   };
 }
 
-export function ConsentBanner({ locale, copy }: ConsentBannerProps) {
+export function ConsentBanner({ locale, copy, privacyHref }: ConsentBannerProps) {
   const appliedChoice = useRef<ConsentChoice | null>(null);
   const choice = useSyncExternalStore(
     subscribeToConsent,
@@ -60,7 +62,7 @@ export function ConsentBanner({ locale, copy }: ConsentBannerProps) {
           <p className="mt-1 text-sm leading-6 text-ink-500">
             {copy.description}{" "}
             <Link
-              href={`/${locale}/privacy`}
+              href={privacyHref ?? `/${locale}/privacy`}
               className="font-semibold text-brand-600 hover:text-brand-700"
             >
               {copy.privacyLink}

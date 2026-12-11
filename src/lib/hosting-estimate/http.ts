@@ -21,7 +21,7 @@ const MAX_HISTORY = 20;
 const MAX_MESSAGE = 800;
 const MAX_TURN_TEXT = 3000;
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
-const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?speedxrental\.com$/, /^http:\/\/localhost(:\d+)?$/];
+const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?(speedxrental\.com|speedxauto\.co)$/, /^http:\/\/localhost(:\d+)?$/];
 
 export type HostingStreamEvent =
   | AssistantEvent

@@ -10,6 +10,7 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 import { StaffLoginMenu } from "./StaffLoginMenu";
 import { HOSTING_ESTIMATE_ANCHOR } from "@/lib/host-audience";
 import { staffAppKeys, staffAppUrls } from "@/lib/staff-apps";
+import { rentalSiteRootUrl, siteMode } from "@/lib/site-mode";
 
 export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -17,7 +18,8 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
 
   const items = [
     { href: `/${locale}`, label: dict.nav.home, match: "" },
-    { href: `/${locale}/rent`, label: dict.nav.rent, match: "rent" },
+    // Once the domains are split, car rental is its own site.
+    { href: siteMode() === "split" ? rentalSiteRootUrl(locale) : `/${locale}/rent`, label: dict.nav.rent, match: "rent" },
     { href: `/${locale}/hosting`, label: dict.nav.hosting, match: "hosting" },
     { href: `/${locale}/auto-repair`, label: dict.nav.autoRepair, match: "auto-repair" },
     { href: `/${locale}/about`, label: dict.nav.about, match: "about" },

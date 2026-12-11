@@ -60,13 +60,13 @@ const HEADER = `# As a condition of accessing this website, you agree to abide b
 `;
 
 /** The whole robots.txt of the site (Next's robots metadata cannot write the Content-Signal line, so it is built by hand). */
-export function buildRobotsTxt(): string {
+export function buildRobotsTxt(baseUrl: string = BASE_URL): string {
   const training = BLOCKED_CRAWLERS.map((agents) => [...agents.map((a) => `User-agent: ${a}`), "Disallow: /"].join("\n")).join("\n\n");
   return [
     HEADER,
     // Shared workbench conversations are private links, never for search engines.
     "User-agent: *\nContent-Signal: search=yes,ai-train=no,use=reference\nAllow: /\nDisallow: /share/\nDisallow: /unsubscribe/",
     `# Training crawlers\n${training}`,
-    `Sitemap: ${BASE_URL}/sitemap.xml`,
+    `Sitemap: ${baseUrl}/sitemap.xml`,
   ].join("\n\n") + "\n";
 }

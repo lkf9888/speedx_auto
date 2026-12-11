@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BASE_URL } from "@/lib/site-routes";
 import type { Conversation, ShareLink } from "@/lib/workbench/conversation-types";
 
 const when = (at: number) => new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -8,7 +9,7 @@ const when = (at: number) => new Date(at).toLocaleString("zh-CN", { month: "nume
 /** The share page is on the main site: the workbench subdomain needs a staff sign-in. */
 export function shareLinkUrl(token: string): string {
   const local = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
-  return `${local ? window.location.origin : "https://speedxrental.com"}/share/${token}`;
+  return `${local ? window.location.origin : BASE_URL}/share/${token}`;
 }
 
 /**

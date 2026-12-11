@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { siteMode } from "@/lib/site-mode";
 import {
   CONTENT_LAST_MODIFIED,
   absoluteRouteUrl,
@@ -10,7 +11,8 @@ import {
 } from "@/lib/site-routes";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const routes = Object.keys(routePaths) as RouteKey[];
+  // Once the domains are split the rent page lives only on the rental site (its own sitemap).
+  const routes = (Object.keys(routePaths) as RouteKey[]).filter((route) => !(siteMode() === "split" && route === "rent"));
 
   return locales.flatMap((locale) =>
     routes.map((route) => {

@@ -1,4 +1,5 @@
 import { company } from "@/lib/company";
+import { BASE_URL } from "@/lib/site-routes";
 import { shopNow } from "./booking";
 
 /**
@@ -155,7 +156,7 @@ export function turnContext(
   const lines = [
     `Page language: ${LANGUAGE_NAMES[locale] ?? "English"}. The customer's latest message is in ${language}: write your whole reply in ${language}, even though tool results are in English.`,
     "The customer has already been greeted and asked for their vehicle (year, make and model, or VIN) and the problem; do not greet them again.",
-    `Turo hosting page for this language: https://speedxrental.com/${LANGUAGE_NAMES[locale] ? locale : "en"}/hosting`,
+    `Turo hosting page for this language: ${BASE_URL}/${LANGUAGE_NAMES[locale] ? locale : "en"}/hosting`,
     `Today at the shop (Vancouver time): ${shopToday(now)}.`,
   ];
   if (askForContact) {

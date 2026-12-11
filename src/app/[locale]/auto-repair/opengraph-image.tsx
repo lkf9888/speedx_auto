@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { locales } from "@/i18n/config";
+import { BASE_URL } from "@/lib/site-routes";
 
 // Share card for the repair pages (Facebook, WhatsApp, iMessage, LinkedIn).
 // Text only, in English for every locale: the bundled font has no Chinese
@@ -59,7 +60,7 @@ export default function Image() {
             ))}
           </div>
           <div style={{ display: "flex", fontSize: 26, color: "#a8a8b6" }}>
-            2980 No. 3 Rd, Richmond · speedxrental.com
+            2980 No. 3 Rd, Richmond · {BASE_URL.replace("https://", "")}
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@
  * Types and pure rendering only, safe for the browser preview.
  */
 import { NO_NAME } from "@/lib/repair-chat/lead";
+import { BASE_URL } from "@/lib/site-routes";
 import { withoutDiscount } from "@/lib/repair-chat/house-rules";
 import { estimateRanges, type EstimateCard } from "@/lib/repair-chat/pricing";
 
@@ -50,8 +51,8 @@ export const SHOP = {
   address: "2980 Number 3 Rd, Richmond, BC V6X 2B3",
   hours: { en: "Mon–Sat 10:00–18:30", zh: "周一至周六 10:00–18:30" },
   wechat: "SPEEDX2020",
-  site: "https://speedxrental.com",
-  logo: "https://speedxrental.com/email/logo.png",
+  site: BASE_URL,
+  logo: `${BASE_URL}/email/logo.png`,
 };
 
 const cents = (value: number) => Math.round(value * 100) / 100;

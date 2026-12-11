@@ -39,7 +39,7 @@ import { getWebsiteInbox, type WebsiteInbox } from "@/lib/workbench/website-inbo
 const MAX_HISTORY = 30;
 const MAX_MESSAGE = 1500;
 const MAX_TURN_TEXT = 4000;
-const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?speedxrental\.com$/, /^http:\/\/localhost(:\d+)?$/];
+const ALLOWED_ORIGINS = [/^https:\/\/(www\.)?(speedxrental\.com|speedxauto\.co)$/, /^http:\/\/localhost(:\d+)?$/];
 
 /** Customer messages the assistant may take, still without a clear request or a price, before it stops asking and invites a phone or email (Kevin, 2026-12-02: after 3 messages). */
 export const ASK_CONTACT_AFTER = 2;

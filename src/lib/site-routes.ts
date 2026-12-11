@@ -1,9 +1,11 @@
 import { locales, type Locale } from "@/i18n/config";
+import { siteUrl } from "@/lib/site-mode";
 
 export { locales };
 export type { Locale };
 
-export const BASE_URL = "https://speedxrental.com";
+/** The company site's address (speedxrental.com until the domains are split, then speedxauto.co). */
+export const BASE_URL = siteUrl();
 export const CONTENT_LAST_MODIFIED = "2026-08-11";
 
 export const repairServiceSlugs = [
