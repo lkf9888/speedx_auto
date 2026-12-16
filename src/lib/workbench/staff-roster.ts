@@ -1,8 +1,8 @@
 /**
  * Who may use the workbench (Kevin, 2026-11-16): the owners (WORKBENCH_OWNER_EMAILS) and the staff accounts the owners
  * add or disable in the workbench itself. Cloudflare Access still proves who someone is (their email); this roster
- * decides whether that email may use the workbench. Without WORKBENCH_OWNER_EMAILS nothing is enforced here and every
- * Access-approved email is an owner, as before.
+ * decides whether that email may use the workbench. Without WORKBENCH_OWNER_EMAILS nobody is an owner (default deny):
+ * Access approving an email is not enough. Only outside production, WORKBENCH_DEV_EMAIL still gets in for local work.
  *
  * The roster lives in Cloudflare KV under one key. If it can't be read, only the owners get in (fail closed).
  */
@@ -33,7 +33,7 @@ const EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,120}\.[a-z]{2,}$/;
 
 export const cleanEmail = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase() : "");
 
-/** The owners' emails; null when WORKBENCH_OWNER_EMAILS isn't set (then the roster isn't enforced). */
+/** The owners' emails; null when WORKBENCH_OWNER_EMAILS isn't set (then nobody is an owner). */
 export function ownerEmails(env: NodeJS.ProcessEnv = process.env): string[] | null {
   const list = (env.WORKBENCH_OWNER_EMAILS ?? "")
     .split(",")
@@ -175,10 +175,11 @@ export async function signedInStaff(headers: Headers, access: RosterAccess = {})
   const user = await (access.verify ?? ((h) => staffUser(h, env)))(headers);
   if (!user) return null;
   const owners = ownerEmails(env);
-  // Not set up yet: every email Cloudflare Access lets in is an owner, as it was before the roster existed.
-  if (!owners) return { ...user, role: "owner" };
   const email = cleanEmail(user.email);
-  if (owners.includes(email) || (env.NODE_ENV !== "production" && env.WORKBENCH_DEV_EMAIL && cleanEmail(env.WORKBENCH_DEV_EMAIL) === email)) return { ...user, role: "owner" };
+  const isDevEmail = env.NODE_ENV !== "production" && !!env.WORKBENCH_DEV_EMAIL && cleanEmail(env.WORKBENCH_DEV_EMAIL) === email;
+  if (isDevEmail || owners?.includes(email)) return { ...user, role: "owner" };
+  // Owners not configured: default deny. No owner means no staff either, so the roster is not even read.
+  if (!owners) return null;
   try {
     const member = (await activeStaff(access)).find((m) => m.email === email && m.active === true);
     return member ? { ...user, role: "staff", name: member.name || undefined } : null;

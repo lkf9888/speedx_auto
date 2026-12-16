@@ -16,9 +16,23 @@ const NOW = Date.UTC(2026, 10, 16);
 beforeEach(() => forgetStaffCache());
 
 describe("who may use the workbench", () => {
-  it("lets every Access-approved email in as an owner until the owners are configured", async () => {
-    expect(await signedInStaff(new Headers(), { env: env(), verify: as("a@x.ca") })).toEqual({ email: "a@x.ca", role: "owner" });
+  it("refuses everyone, owner or staff, until the owners are configured", async () => {
+    const roster = new StaffRoster(memoryKv(), () => new Date(NOW));
+    await roster.add("lee@x.ca", "Lee", "kevin@x.ca");
+    for (const owners of [undefined, "", " , "]) {
+      const e = { NODE_ENV: "production", ...(owners === undefined ? {} : { WORKBENCH_OWNER_EMAILS: owners }) } as NodeJS.ProcessEnv;
+      for (const email of ["a@x.ca", "kevin@x.ca", "lee@x.ca"]) {
+        expect(await signedInStaff(new Headers(), { env: e, roster: () => roster, verify: as(email), now: () => NOW })).toBeNull();
+      }
+    }
     expect(await signedInStaff(new Headers(), { env: env(), verify: as(null) })).toBeNull();
+  });
+
+  it("keeps WORKBENCH_DEV_EMAIL for local work, never in production", async () => {
+    const dev = (nodeEnv: string) => ({ NODE_ENV: nodeEnv, WORKBENCH_DEV_EMAIL: "Dev@x.ca" }) as NodeJS.ProcessEnv;
+    expect(await signedInStaff(new Headers(), { env: dev("development"), verify: as("dev@x.ca") })).toMatchObject({ role: "owner" });
+    expect(await signedInStaff(new Headers(), { env: dev("development"), verify: as("other@x.ca") })).toBeNull();
+    expect(await signedInStaff(new Headers(), { env: dev("production"), verify: as("dev@x.ca") })).toBeNull();
   });
 
   it("owners always get in, staff only while active, everyone else is refused", async () => {
