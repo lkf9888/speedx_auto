@@ -42,6 +42,9 @@ export async function handleStaff(request: Request, deps: StaffDeps = defaultDep
   // Only an owner manages accounts; until the owners are configured nobody can, so a roster can't be set up by accident.
   const owners = deps.owners();
   if (!owners || user.role !== "owner") return json({ error: "forbidden", message: owners ? "只有老板账号能管理员工账号" : "还没有设置老板账号（WORKBENCH_OWNER_EMAILS）" }, 403);
+  // The old Access roster is managed by the Access owners only. Account members (and their admins) are managed in the account service,
+  // so an account admin cannot create access that would outlive their own removal.
+  if (user.via === "account" && request.method !== "GET") return json({ error: "forbidden", message: "账号登录的管理员请在 Platinum 里管理成员；这里的旧名单只能由老板账号修改" }, 403);
   const roster = deps.roster();
   if (!roster) return json({ error: "config", message: "员工名单需要先配置 Cloudflare KV" }, 503);
   try {

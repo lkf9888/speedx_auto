@@ -21,6 +21,8 @@ export interface StaffUser {
   role?: "owner" | "staff";
   /** The name the owner gave the account, when there is one. */
   name?: string;
+  /** Set when the person signed in with a car-manager account token (car-manager-auth.ts). */
+  via?: "account";
 }
 
 interface AccessConfig {
