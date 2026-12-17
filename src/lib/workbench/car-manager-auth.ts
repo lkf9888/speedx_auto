@@ -27,6 +27,7 @@
  *   CAR_MANAGER_JWKS_URL     the public key set, e.g. https://app.speedxauto.co/api/auth/jwks (https only)
  *   CAR_MANAGER_TENANT_ID    the SpeedX tenant id (uuid)
  *   CAR_MANAGER_SERVICE_URL  the account service origin for status checks and the exchange, e.g. https://app.speedxauto.co
+ *   CAR_MANAGER_APP_URL      optional here, needed by the cookie exchange: where people sign in, e.g. https://app.speedxauto.co
  *   CAR_MANAGER_SERVICE_KEY  this back-end's service credential (≥ 32 chars; the account service's SERVICE_KEY)
  *   CAR_MANAGER_JWKS_TTL_SECONDS  optional, key cache lifetime, 30–600 (default 300)
  *
@@ -42,6 +43,7 @@ export interface CarManagerConfig {
   tenantId: string;
   ttlMs: number;
   serviceUrl: string;   // origin of the account service
+  appUrl: string | null;   // origin of the app where people sign in (CAR_MANAGER_APP_URL); the cookie exchange needs it
   serviceKey: string;
 }
 
@@ -84,8 +86,23 @@ export function carManagerConfig(env: NodeJS.ProcessEnv = process.env): CarManag
   }
   const ttl = Number(env.CAR_MANAGER_JWKS_TTL_SECONDS ?? 300);
   const seconds = Number.isFinite(ttl) ? Math.min(600, Math.max(30, Math.trunc(ttl))) : 300;
-  return { issuer, jwksUrl, tenantId, ttlMs: seconds * 1000, serviceUrl, serviceKey };
+  let appUrl: string | null = null;
+  try {
+    const raw = env.CAR_MANAGER_APP_URL?.trim();
+    if (raw) {
+      const url = new URL(raw);
+      const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+      if (url.protocol === "https:" || (local && env.NODE_ENV !== "production")) appUrl = url.origin;
+    }
+  } catch {
+    appUrl = null;
+  }
+  return { issuer, jwksUrl, tenantId, ttlMs: seconds * 1000, serviceUrl, serviceKey, appUrl };
 }
+
+/** Log lines never carry one-time codes, browser secrets or tokens, whatever an error message happened to quote. */
+export const redactSecrets = (text: string): string =>
+  text.replace(/([?&](?:code|state_hash|state|token)=)[^&\s"']+/gi, "$1[redacted]").replace(/eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, "[jwt]");
 
 export const SESSION_COOKIE = "__Host-wb_at";
 
@@ -297,12 +314,12 @@ export async function verifyCarManagerToken(
     if (!(await (deps.recheck ?? ((c) => sharedRecheck(config).check(c)))(claims))) return null;
     return claims;
   } catch (error) {
-    console.error("car manager token check failed", (error as Error).message);
+    console.error("car manager token check failed", redactSecrets((error as Error).message));
     return null;
   }
 }
 
 /** The workbench user for a verified token. The token carries no email, so the id stands in wherever one is logged. */
 export function carManagerUser(claims: CarManagerClaims): StaffUser {
-  return { email: `${claims.sub}@account.invalid`, role: claims.role === "admin" ? "owner" : "staff" };
+  return { email: `${claims.sub}@account.invalid`, role: claims.role === "admin" ? "owner" : "staff", via: "account" };
 }

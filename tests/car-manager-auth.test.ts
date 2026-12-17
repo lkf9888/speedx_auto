@@ -1,7 +1,8 @@
-import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { carManagerConfig, carManagerCredential, JwksCache, MembershipRecheck, verifyCarManagerToken, type CarManagerClaims, type CarManagerDeps, type StatusFetch } from "@/lib/workbench/car-manager-auth";
-import { handleExchange, handleLogout } from "@/lib/workbench/car-manager-session";
+import { handleStaff } from "@/lib/workbench/staff-http";
+import { handleExchange, handleLogout, handleStart, STATE_COOKIE } from "@/lib/workbench/car-manager-session";
 import { memoryKv } from "@/lib/workbench/kv";
 import { forgetStaffCache, signedInStaff, StaffRoster } from "@/lib/workbench/staff-roster";
 
@@ -13,7 +14,7 @@ const TENANT = randomUUID();
 const NOW = Date.UTC(2026, 11, 17, 12, 0, 0);
 const SEC = NOW / 1000;
 
-const ON = { NODE_ENV: "production", CAR_MANAGER_AUTH: "on", CAR_MANAGER_ISSUER: ISSUER, CAR_MANAGER_JWKS_URL: `${ISSUER}/v1/jwks`, CAR_MANAGER_TENANT_ID: TENANT, CAR_MANAGER_SERVICE_URL: ISSUER, CAR_MANAGER_SERVICE_KEY: "k".repeat(40) } as NodeJS.ProcessEnv;
+const ON = { NODE_ENV: "production", CAR_MANAGER_AUTH: "on", CAR_MANAGER_ISSUER: ISSUER, CAR_MANAGER_JWKS_URL: `${ISSUER}/v1/jwks`, CAR_MANAGER_TENANT_ID: TENANT, CAR_MANAGER_SERVICE_URL: ISSUER, CAR_MANAGER_SERVICE_KEY: "k".repeat(40), CAR_MANAGER_APP_URL: "https://app.example.test" } as NodeJS.ProcessEnv;
 
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 function keypair(kid: string) {
@@ -290,7 +291,8 @@ describe("where the token comes from", () => {
 describe("cookie exchange route", () => {
   const code = "c".repeat(43);
   const respond = (body: unknown, ok = true) => vi.fn(async () => ({ ok, json: async () => body }));
-  const req = (url = `https://repair.example.test/workbench/auth/exchange?code=${code}`, method = "GET") => new Request(url, { method });
+  const STATE = "s".repeat(43);
+  const req = (url = `https://repair.example.test/workbench/auth/exchange?code=${code}`, method = "GET", cookie: string | null = `${STATE_COOKIE}=${STATE}`) => new Request(url, { method, headers: cookie ? { cookie } : {} });
   const run = async (body: unknown, opts: { ok?: boolean; env?: NodeJS.ProcessEnv; url?: string } = {}) => {
     const http = respond(body, opts.ok ?? true);
     const res = await handleExchange(req(opts.url), { env: opts.env ?? ON, http, cache: cacheOf(K), now: () => NOW, recheck: yes });
@@ -302,10 +304,11 @@ describe("cookie exchange route", () => {
     const { res, http, text } = await run({ access: t, expiresIn: 900, sid: randomUUID() });
     expect(res.status).toBe(200);
     const [url, init] = http.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];
-    expect(url).toBe(`${ISSUER}/v1/service/exchange`); expect(init.headers["x-service-key"]).toBe("k".repeat(40)); expect(JSON.parse(init.body)).toEqual({ code, module: "repair" });
+    expect(url).toBe(`${ISSUER}/v1/service/exchange`); expect(init.headers["x-service-key"]).toBe("k".repeat(40)); expect(JSON.parse(init.body)).toEqual({ code, module: "repair", state: STATE });
     const cookie = res.headers.get("set-cookie")!;
     expect(cookie).toMatch(/^__Host-wb_at=/); expect(cookie).toContain(t);
     for (const attr of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/", "Max-Age=900"]) expect(cookie).toContain(attr);
+    expect(res.headers.getSetCookie().some((c) => c.startsWith(`${STATE_COOKIE}=; Max-Age=0`))).toBe(true);   // the one-time secret is cleared
     expect(cookie).not.toMatch(/Domain=/i);
     expect(text).toContain('http-equiv="refresh"'); expect(text).toContain("url=/workbench");        // a page, not a 302: SameSite=Strict
     expect(res.headers.get("location")).toBeNull(); expect(res.headers.get("referrer-policy")).toBe("no-referrer"); expect(res.headers.get("cache-control")).toBe("no-store");
@@ -320,9 +323,9 @@ describe("cookie exchange route", () => {
       ["bad code shape", run({ access: token(K, good()) }, { url: "https://repair.example.test/workbench/auth/exchange?code=short" })],
       ["no code", run({ access: token(K, good()) }, { url: "https://repair.example.test/workbench/auth/exchange" })],
     ];
-    for (const [name, p] of cases) { const { res } = await p; expect(res.status, name).toBe(403); expect(res.headers.get("set-cookie"), name).toBeNull(); }
+    for (const [name, p] of cases) { const { res } = await p; expect(res.status, name).toBe(403); expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-wb_at=")), name).toBe(false); }
     const live = await handleExchange(req(), { env: ON, http: respond({ access: token(K, good()), expiresIn: 900 }), cache: cacheOf(K), now: () => NOW, recheck: async () => false });
-    expect(live.status).toBe(403); expect(live.headers.get("set-cookie")).toBeNull();                 // the live check applies before the cookie is set
+    expect(live.status).toBe(403); expect(live.headers.getSetCookie().some((c) => c.startsWith("__Host-wb_at="))).toBe(false);                 // the live check applies before the cookie is set
     const down = await handleExchange(req(), { env: ON, http: vi.fn(async () => { throw new Error("down"); }), cache: cacheOf(K), now: () => NOW, recheck: yes });
     expect(down.status).toBe(403);
   });
@@ -333,7 +336,40 @@ describe("cookie exchange route", () => {
     expect((await handleExchange(req(), { env: off, http })).status).toBe(404);
     expect((await handleExchange(req(), { env: { ...ON, CAR_MANAGER_SERVICE_KEY: undefined } as NodeJS.ProcessEnv, http })).status).toBe(404);
     expect((await handleExchange(req(undefined, "POST"), { env: ON, http })).status).toBe(404);
+    expect(handleStart(new Request("https://repair.example.test/workbench/auth/start"), { env: off }).status).toBe(404);
+    expect(handleStart(new Request("https://repair.example.test/workbench/auth/start"), { env: { ...ON, CAR_MANAGER_APP_URL: undefined } as NodeJS.ProcessEnv }).status).toBe(404);
+    expect(handleStart(new Request("https://repair.example.test/workbench/auth/start", { method: "POST" }), { env: ON }).status).toBe(404);
     expect(http).not.toHaveBeenCalled();
+  });
+
+  it("first leg: leaves a secret in this browser (Lax, HttpOnly, Secure, host-only) and sends only its hash to the app", () => {
+    const res = handleStart(new Request("https://repair.example.test/workbench/auth/start"), { env: ON });
+    expect(res.status).toBe(302);
+    const cookie = res.headers.get("set-cookie")!;
+    const secret = new RegExp(`^${STATE_COOKIE}=([A-Za-z0-9_-]{43});`).exec(cookie)![1]!;
+    for (const attr of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=300"]) expect(cookie).toContain(attr);
+    expect(cookie).not.toMatch(/Domain=/i);
+    const to = new URL(res.headers.get("location")!);
+    expect(to.origin + to.pathname).toBe("https://app.example.test/m/repair");
+    expect(to.searchParams.get("state_hash")).toBe(createHash("sha256").update(secret).digest("hex"));
+    expect(res.headers.get("location")).not.toContain(secret);                                          // the secret itself never leaves the browser/cookie
+    const other = handleStart(new Request("https://repair.example.test/workbench/auth/start"), { env: ON }).headers.get("set-cookie");
+    expect(other).not.toBe(cookie);                                                                      // a fresh secret every time
+  });
+
+  it("a callback without this browser's secret is refused and spends nothing: no state, a malformed state, or a link made for someone else", async () => {
+    const t = token(K, good());
+    for (const cookie of [null, `${STATE_COOKIE}=short`, "other=1"]) {
+      const http = respond({ access: t, expiresIn: 900 });
+      const res = await handleExchange(req(undefined, "GET", cookie), { env: ON, http, cache: cacheOf(K), now: () => NOW, recheck: yes });
+      expect(res.status).toBe(403); expect(http).not.toHaveBeenCalled();                                // the code is not even sent to the account service
+      expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-wb_at="))).toBe(false);
+    }
+    // a victim lured onto the attacker's callback holds a different secret: the account service refuses, and no session cookie is set
+    const http = respond({ error: "invalid_token" }, false);
+    const res = await handleExchange(req(), { env: ON, http, cache: cacheOf(K), now: () => NOW, recheck: yes });
+    expect(res.status).toBe(403); expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-wb_at="))).toBe(false);
+    expect(res.headers.getSetCookie().some((c) => c.startsWith(`${STATE_COOKIE}=; Max-Age=0`))).toBe(true);
   });
 
   it("logout clears the cookie, only from the workbench's own pages", () => {
@@ -343,5 +379,18 @@ describe("cookie exchange route", () => {
     for (const site of ["cross-site", "same-site", "none", undefined]) expect(handleLogout(post(site), { env: ON }).status).toBe(403);
     expect(handleLogout(new Request("https://repair.example.test/workbench/auth/logout"), { env: ON }).status).toBe(404);
     expect(handleLogout(post("same-origin"), { env: { ...ON, CAR_MANAGER_AUTH: undefined } as NodeJS.ProcessEnv }).status).toBe(404);
+  });
+});
+
+describe("account admins and the old Access roster", () => {
+  const call = (user: { email: string; role: "owner" | "staff"; via?: "account" }, method: string) =>
+    handleStaff(new Request("https://repair.example.test/api/workbench/staff", { method, ...(method === "GET" ? {} : { body: JSON.stringify({ email: "x@y.ca", name: "X" }) }) }), {
+      user: async () => user, owners: () => ["kevin@x.ca"], roster: () => new StaffRoster(memoryKv()), log: () => {},
+    });
+  it("an account admin (an owner by role) can read the old list but not change it; an Access owner still can", async () => {
+    const admin = { email: "id@account.invalid", role: "owner" as const, via: "account" as const };
+    expect((await call(admin, "GET")).status).toBe(200);
+    for (const m of ["POST", "PATCH", "DELETE"]) expect((await call(admin, m)).status, m).toBe(403);
+    expect((await call({ email: "kevin@x.ca", role: "owner" }, "POST")).status).toBe(201);
   });
 });
