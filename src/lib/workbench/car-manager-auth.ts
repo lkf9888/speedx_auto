@@ -206,9 +206,10 @@ export class MembershipRecheck {
     if (hit && hit.until > now) return Promise.resolve(hit.ok);
     let pending = this.inflight.get(key);
     if (!pending) {
+      const asked = now;   // the window runs from when we asked, not from when the answer arrived: a slow reply cannot stretch it
       pending = this.ask(claims).then((ok) => {
         if (this.seen.size >= RECHECK_MAX) this.seen.clear();
-        this.seen.set(key, { ok, until: this.clock() + (ok ? RECHECK_TTL_MS : RECHECK_DENY_MS) });
+        this.seen.set(key, { ok, until: asked + (ok ? RECHECK_TTL_MS : RECHECK_DENY_MS) });
         return ok;
       }).finally(() => this.inflight.delete(key));   // a failure is remembered only briefly, and never as a yes
       this.inflight.set(key, pending);

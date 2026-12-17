@@ -251,6 +251,16 @@ describe("live membership re-check (fake clock)", () => {
     expect(await r.check()).toBe(false);
   });
 
+  it("a slow answer does not stretch the 60 seconds: the window starts when the question was asked", async () => {
+    let now = NOW; const gate: { open: () => void } = { open: () => {} };
+    const http = vi.fn<StatusFetch>(() => new Promise((resolve) => { gate.open = () => resolve({ ok: true, json: async () => status() }); }));
+    const check = new MembershipRecheck({ serviceUrl: ISSUER, serviceKey: "k".repeat(40) }, () => now, http);
+    const first = check.check(claims); now += 20_000; gate.open(); expect(await first).toBe(true);
+    now += 41_000; await Promise.resolve();                       // 61 s after the question, 41 s after the answer
+    const second = check.check(claims); gate.open(); await second;
+    expect(http).toHaveBeenCalledTimes(2);
+  });
+
   it("concurrent requests share one look", async () => {
     const r = rig(status());
     expect(await Promise.all([r.check(), r.check(), r.check()])).toEqual([true, true, true]);
