@@ -16,7 +16,7 @@
  * Configuration (all required when the switch is on; anything missing or malformed means every Bearer request is refused):
  *   CAR_MANAGER_AUTH         "on" to enable
  *   CAR_MANAGER_ISSUER       the token issuer, e.g. https://app.speedxauto.co
- *   CAR_MANAGER_JWKS_URL     the public key set, e.g. https://app.speedxauto.co/v1/jwks (https only)
+ *   CAR_MANAGER_JWKS_URL     the public key set, e.g. https://app.speedxauto.co/api/auth/jwks (https only)
  *   CAR_MANAGER_TENANT_ID    the SpeedX tenant id (uuid)
  *   CAR_MANAGER_JWKS_TTL_SECONDS  optional, key cache lifetime, 30–600 (default 300)
  *
@@ -50,6 +50,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = "repair";
 const LEEWAY_S = 5;
 const MAX_LIFETIME_S = 60 * 60;
+const MAX_ISSUED_LIFETIME_S = 20 * 60;
 
 /** The configuration, or null when anything is missing or malformed (then every Bearer request is refused). */
 export function carManagerConfig(env: NodeJS.ProcessEnv = process.env): CarManagerConfig | null {
@@ -70,10 +71,10 @@ export function carManagerConfig(env: NodeJS.ProcessEnv = process.env): CarManag
 }
 
 export function bearerToken(headers: Headers): string | null {
-  const header = headers.get("authorization");
-  if (header === null) return null;
-  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
-  return match ? match[1] : "";   // a malformed Authorization header is still "a new-path request" and gets refused
+  const header = headers.get("authorization")?.trim();
+  if (header === undefined || !/^Bearer(\s|$)/i.test(header)) return null;   // other schemes (Basic …) are not ours: the old path decides
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  return match ? match[1] : "";   // "Bearer" with nothing usable after it is a new-path request and gets refused
 }
 
 type JwkWithKid = JsonWebKey & { kid?: string };
@@ -86,13 +87,15 @@ const fetchJwks: JwksLoader = async (url) => {
   return Array.isArray(body.keys) ? body.keys : [];
 };
 
-const UNKNOWN_KID_COOLDOWN_MS = 30_000;
+const UNKNOWN_KID_COOLDOWN_MS = 10_000;
+const FAILED_REFRESH_BACKOFF_MS = 5_000;
 
 /** Caches the public keys. A key that leaves the published set leaves the cache at the next refresh; a failed refresh never extends the old keys past their TTL. */
 export class JwksCache {
   private keys: JwkWithKid[] = [];
   private at = -Infinity;
   private lastForced = -Infinity;
+  private failedAt = -Infinity;
   private inflight: Promise<void> | null = null;
 
   constructor(
@@ -108,6 +111,9 @@ export class JwksCache {
         const keys = (await this.load(this.url)) as JwkWithKid[];
         this.keys = keys;
         this.at = this.clock();
+      } catch (error) {
+        this.failedAt = this.clock();
+        throw error;
       } finally {
         this.inflight = null;
       }
@@ -119,10 +125,11 @@ export class JwksCache {
     const now = this.clock();
     if (now - this.at >= this.ttlMs) {
       this.keys = [];   // expired keys are never used, even if the refresh below fails
+      if (now - this.failedAt < FAILED_REFRESH_BACKOFF_MS) throw new Error("jwks unavailable");   // don't hammer a failing endpoint
       await this.refresh();
     }
     let jwk = this.keys.find((k) => k.kid === kid);
-    if (!jwk && now - this.lastForced >= UNKNOWN_KID_COOLDOWN_MS) {   // a new key was just published: look once, not on every bad token
+    if (!jwk && now - this.lastForced >= UNKNOWN_KID_COOLDOWN_MS && now - this.failedAt >= FAILED_REFRESH_BACKOFF_MS) {   // a new key was just published: look once, not on every bad token
       this.lastForced = now;
       await this.refresh();
       jwk = this.keys.find((k) => k.kid === kid);
@@ -160,7 +167,8 @@ export async function verifyCarManagerToken(
   const parts = token.split(".");
   if (parts.length !== 3 || parts.some((p) => !p)) return null;
   try {
-    const header = JSON.parse(b64(parts[0]).toString("utf8")) as { alg?: string; kid?: string };
+    const header = JSON.parse(b64(parts[0]).toString("utf8")) as { alg?: string; kid?: string; crit?: unknown };
+    if (header.crit !== undefined) return null;   // a critical extension we do not understand (RFC 7515 §4.1.11)
     if (header.alg !== "EdDSA" || typeof header.kid !== "string" || !header.kid) return null;
     const jwk = await (deps.cache ?? sharedCache(config)).find(header.kid);
     if (!jwk || jwk.kty !== "OKP" || jwk.crv !== "Ed25519") return null;
@@ -172,8 +180,10 @@ export async function verifyCarManagerToken(
     const audiences = Array.isArray(p.aud) ? p.aud : [p.aud];
     if (!audiences.includes(MODULE)) return null;
     const seconds = (deps.now?.() ?? Date.now()) / 1000;
-    const { sub, tid, role, mods, ver, cost, exp, nbf } = p;
+    const { sub, tid, role, mods, ver, cost, exp, nbf, iat } = p;
     if (typeof exp !== "number" || exp + LEEWAY_S < seconds || exp > seconds + MAX_LIFETIME_S) return null;
+    // The service issues 15-minute tokens: when it says when it issued one, a longer life is not ours.
+    if (iat !== undefined && (typeof iat !== "number" || iat > seconds + LEEWAY_S || exp - iat > MAX_ISSUED_LIFETIME_S)) return null;
     if (nbf !== undefined && (typeof nbf !== "number" || nbf > seconds + LEEWAY_S)) return null;
     if (typeof tid !== "string" || tid.toLowerCase() !== config.tenantId) return null;
     if (typeof sub !== "string" || !UUID.test(sub)) return null;

@@ -54,6 +54,8 @@ describe("account token verification", () => {
     ["odd role", { role: "owner" }],
     ["bad version", { ver: 0 }],
     ["bad subject", { sub: "not-a-uuid" }],
+    ["issued with a two-hour life", { iat: SEC - 3600, exp: SEC + 3600 }],
+    ["issued in the future", { iat: SEC + 600 }],
   ])("refuses a token that is %s", async (_name, over) => {
     expect(await verifyWith(token(K, good(over)), [K])).toBeNull();
   });
@@ -66,6 +68,7 @@ describe("account token verification", () => {
     const other = keypair("k1");                                                                       // same kid, different key
     expect(await verifyWith(token(K, good(), {}, other.privateKey), [K])).toBeNull();
     expect(await verifyWith(token(keypair("zzz"), good()), [K])).toBeNull();                          // kid not published
+    expect(await verifyWith(token(K, good(), { crit: ["exp"] }), [K])).toBeNull();
     expect(await verifyWith(token(K, good(), { alg: "none" }), [K])).toBeNull();
     expect(await verifyWith(token(K, good(), { alg: "HS256" }), [K])).toBeNull();
     expect(await verifyWith(`${h}.${p}.`, [K])).toBeNull();
@@ -109,7 +112,15 @@ describe("public key cache", () => {
     await cache.find("k1"); load.mockClear();
     await cache.find("nope"); await cache.find("nope"); await cache.find("nope2");
     expect(load).toHaveBeenCalledTimes(1);
-    now += 31_000; await cache.find("nope"); expect(load).toHaveBeenCalledTimes(2);
+    now += 11_000; await cache.find("nope"); expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off after a failed refresh instead of retrying on every request", async () => {
+    let now = NOW; const load = vi.fn(async () => { throw new Error("down"); });
+    const cache = new JwksCache("u", 300_000, load, () => now);
+    await expect(cache.find("k1")).rejects.toThrow(); await expect(cache.find("k1")).rejects.toThrow(); await expect(cache.find("k2")).rejects.toThrow();
+    expect(load).toHaveBeenCalledTimes(1);
+    now += 6_000; await expect(cache.find("k1")).rejects.toThrow(); expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("a failed key fetch refuses the request instead of letting it in", async () => {
@@ -160,7 +171,9 @@ describe("workbench sign-in with both paths", () => {
       const h = new Headers({ authorization: `Bearer ${t}` });
       expect(await signedInStaff(h, { ...base, verify: access("kevin@x.ca") })).toBeNull();   // Access says owner; the bad token still wins
     }
-    expect(await signedInStaff(new Headers({ authorization: "Basic abc" }), { ...base, verify: access("kevin@x.ca") })).toBeNull();
+    expect(await signedInStaff(new Headers({ authorization: "Bearer" }), { ...base, verify: access("kevin@x.ca") })).toBeNull();
+    // another Authorization scheme is not ours: the old path decides, as if the header were absent
+    expect(await signedInStaff(new Headers({ authorization: "Basic abc" }), { ...base, verify: access("kevin@x.ca") })).toMatchObject({ role: "owner" });
     // and a good token does not need (or borrow) an Access sign-in
     expect(await signedInStaff(bearer(token(K, good())), { ...base, verify: access(null) })).toMatchObject({ role: "staff" });
   });
