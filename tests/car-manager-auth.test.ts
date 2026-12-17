@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { carManagerConfig, JwksCache, verifyCarManagerToken, type CarManagerDeps } from "@/lib/workbench/car-manager-auth";
+import { carManagerConfig, carManagerCredential, JwksCache, MembershipRecheck, verifyCarManagerToken, type CarManagerClaims, type CarManagerDeps, type StatusFetch } from "@/lib/workbench/car-manager-auth";
+import { handleExchange, handleLogout } from "@/lib/workbench/car-manager-session";
 import { memoryKv } from "@/lib/workbench/kv";
 import { forgetStaffCache, signedInStaff, StaffRoster } from "@/lib/workbench/staff-roster";
 
@@ -12,7 +13,7 @@ const TENANT = randomUUID();
 const NOW = Date.UTC(2026, 11, 17, 12, 0, 0);
 const SEC = NOW / 1000;
 
-const ON = { NODE_ENV: "production", CAR_MANAGER_AUTH: "on", CAR_MANAGER_ISSUER: ISSUER, CAR_MANAGER_JWKS_URL: `${ISSUER}/v1/jwks`, CAR_MANAGER_TENANT_ID: TENANT } as NodeJS.ProcessEnv;
+const ON = { NODE_ENV: "production", CAR_MANAGER_AUTH: "on", CAR_MANAGER_ISSUER: ISSUER, CAR_MANAGER_JWKS_URL: `${ISSUER}/v1/jwks`, CAR_MANAGER_TENANT_ID: TENANT, CAR_MANAGER_SERVICE_URL: ISSUER, CAR_MANAGER_SERVICE_KEY: "k".repeat(40) } as NodeJS.ProcessEnv;
 
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 function keypair(kid: string) {
@@ -29,7 +30,8 @@ function token(key: Key, claims: Record<string, unknown>, header: Record<string,
   return `${h}.${p}.${sign(null, Buffer.from(`${h}.${p}`), signer).toString("base64url")}`;
 }
 const cacheOf = (...keys: Key[]) => new JwksCache(`${ISSUER}/v1/jwks`, 300_000, async () => keys.map((k) => k.jwk), () => NOW);
-const verifyWith = (t: string, keys: Key[], env = ON, extra: CarManagerDeps = {}) => verifyCarManagerToken(t, env, { cache: cacheOf(...keys), now: () => NOW, ...extra });
+const yes = async () => true;   // the live re-check is exercised separately below
+const verifyWith = (t: string, keys: Key[], env = ON, extra: CarManagerDeps = {}) => verifyCarManagerToken(t, env, { cache: cacheOf(...keys), now: () => NOW, recheck: yes, ...extra });
 const bearer = (t: string) => new Headers({ authorization: `Bearer ${t}` });
 
 let K: Key;
@@ -77,17 +79,19 @@ describe("account token verification", () => {
 
   it("is refused when the configuration is incomplete or unsafe", async () => {
     const t = token(K, good());
-    for (const drop of ["CAR_MANAGER_ISSUER", "CAR_MANAGER_JWKS_URL", "CAR_MANAGER_TENANT_ID"]) {
+    for (const drop of ["CAR_MANAGER_ISSUER", "CAR_MANAGER_JWKS_URL", "CAR_MANAGER_TENANT_ID", "CAR_MANAGER_SERVICE_URL", "CAR_MANAGER_SERVICE_KEY"]) {
       const env = { ...ON, [drop]: undefined } as NodeJS.ProcessEnv;
       expect(await verifyWith(t, [K], env)).toBeNull();
     }
     expect(carManagerConfig({ ...ON, CAR_MANAGER_JWKS_URL: "http://app.example.test/jwks" })).toBeNull();      // plain http
     expect(carManagerConfig({ ...ON, CAR_MANAGER_TENANT_ID: "speedx" })).toBeNull();
+    expect(carManagerConfig({ ...ON, CAR_MANAGER_SERVICE_KEY: "too-short" })).toBeNull();
+    expect(carManagerConfig({ ...ON, CAR_MANAGER_SERVICE_URL: "http://app.example.test" })).toBeNull();
     expect(carManagerConfig({ ...ON, CAR_MANAGER_JWKS_URL: "http://localhost:4310/v1/jwks" })).toBeNull();     // production
     expect(carManagerConfig({ ...ON, NODE_ENV: "development", CAR_MANAGER_JWKS_URL: "http://localhost:4310/v1/jwks" })).not.toBeNull();
   });
 
-  it("asks the optional live check about every accepted token", async () => {
+  it("always asks the live check, and a no refuses", async () => {
     const recheck = vi.fn(async () => false);
     expect(await verifyWith(token(K, good()), [K], ON, { recheck })).toBeNull();
     expect(recheck).toHaveBeenCalledOnce();
@@ -132,7 +136,7 @@ describe("public key cache", () => {
 describe("workbench sign-in with both paths", () => {
   const access = (email: string | null) => async () => (email ? { email } : null);
   const accessEnv = { ...ON, WORKBENCH_OWNER_EMAILS: "kevin@x.ca" } as NodeJS.ProcessEnv;
-  const deps = (keys: Key[]) => ({ cache: cacheOf(...keys), now: () => NOW });
+  const deps = (keys: Key[]) => ({ cache: cacheOf(...keys), now: () => NOW, recheck: yes });
 
   it("switch off: behaves as before — a Bearer token is ignored and Access + owners/roster decide", async () => {
     const off = { NODE_ENV: "production", WORKBENCH_OWNER_EMAILS: "kevin@x.ca" } as NodeJS.ProcessEnv;
@@ -182,5 +186,152 @@ describe("workbench sign-in with both paths", () => {
     const half = { NODE_ENV: "production", CAR_MANAGER_AUTH: "on", WORKBENCH_OWNER_EMAILS: "kevin@x.ca" } as NodeJS.ProcessEnv;
     expect(await signedInStaff(bearer(token(K, good())), { env: half, verify: access("kevin@x.ca"), carManager: deps([K]) })).toBeNull();
     expect(await signedInStaff(new Headers(), { env: half, verify: access("kevin@x.ca") })).toMatchObject({ role: "owner" });
+  });
+});
+
+describe("live membership re-check (fake clock)", () => {
+  const SUB = randomUUID(), SID = randomUUID();
+  const claims: CarManagerClaims = { sub: SUB, sid: SID, tid: TENANT, role: "staff", mods: ["repair"], ver: 3, cost: true, exp: SEC + 600 };
+  const status = (over: Record<string, unknown> = {}) => ({ active: true, role: "staff", mods: ["repair"], cost: true, ver: 3, ...over });
+  function rig(initial: unknown) {
+    let now = NOW, answer: unknown = initial, fail: "none" | "throw" | "http" | "json" = "none";
+    const http = vi.fn<StatusFetch>(async () => {
+      if (fail === "throw") throw new Error("down");
+      if (fail === "http") return { ok: false, json: async () => ({}) };
+      if (fail === "json") return { ok: true, json: async () => { throw new Error("bad"); } };
+      return { ok: true, json: async () => answer };
+    });
+    const check = new MembershipRecheck({ serviceUrl: ISSUER, serviceKey: "k".repeat(40) }, () => now, http);
+    return { check: () => check.check(claims), http, set: (a: unknown) => { answer = a; }, failWith: (f: typeof fail) => { fail = f; }, tick: (ms: number) => { now += ms; } };
+  }
+
+  it("sends the service credential and the session, and trusts a matching answer for at most 60 seconds", async () => {
+    const r = rig(status());
+    expect(await r.check()).toBe(true);
+    const [url, init] = r.http.mock.calls[0]!;
+    expect(url).toBe(`${ISSUER}/v1/service/membership`); expect(init.headers["x-service-key"]).toBe("k".repeat(40));
+    expect(JSON.parse(init.body)).toEqual({ sub: SUB, tid: TENANT, sid: SID });
+    r.tick(59_000); expect(await r.check()).toBe(true); expect(r.http).toHaveBeenCalledTimes(1);   // cached
+    r.tick(2_000); await r.check(); expect(r.http).toHaveBeenCalledTimes(2);                          // 61 s: asked again
+  });
+
+  it.each([
+    ["removed", { active: false }],
+    ["demoted", { role: "admin" }],
+    ["cost taken away", { cost: false }],
+    ["repair module taken away", { mods: ["gps"] }],
+    ["permissions changed (ver)", { ver: 4 }],
+    ["answer is nonsense", { active: "yes" }],
+  ])("%s: refused at the next look, and no later than 60 s after the change", async (_n, change) => {
+    const r = rig(status());
+    expect(await r.check()).toBe(true);
+    r.set(status(change));
+    r.tick(30_000); expect(await r.check()).toBe(true);        // still inside the cache window: the longest a change can go unseen is 60 s
+    r.tick(31_000); expect(await r.check()).toBe(false);       // 61 s after the last look
+  });
+
+  it("a sign-out in the app (active false for that session) stops the session the same way", async () => {
+    const r = rig(status());
+    await r.check(); r.set({ active: false }); r.tick(61_000);
+    expect(await r.check()).toBe(false);
+  });
+
+  it("any failure is a refusal, never remembered as a yes, and retried after a few seconds", async () => {
+    for (const mode of ["throw", "http", "json"] as const) {
+      const r = rig(status()); r.failWith(mode);
+      expect(await r.check()).toBe(false); expect(await r.check()).toBe(false);
+      expect(r.http).toHaveBeenCalledTimes(1);                  // the refusal is held for a few seconds so a broken service is not hammered
+      r.failWith("none"); r.tick(6_000);
+      expect(await r.check()).toBe(true);
+    }
+  });
+
+  it("an old yes is not reused after a failure: once the window ends, a failed look refuses", async () => {
+    const r = rig(status()); await r.check(); r.failWith("throw"); r.tick(61_000);
+    expect(await r.check()).toBe(false);
+  });
+
+  it("concurrent requests share one look", async () => {
+    const r = rig(status());
+    expect(await Promise.all([r.check(), r.check(), r.check()])).toEqual([true, true, true]);
+    expect(r.http).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("where the token comes from", () => {
+  const withCookie = (v: string, site?: string) => new Headers({ cookie: `a=b; __Host-wb_at=${v}; c=d`, ...(site ? { "sec-fetch-site": site } : {}) });
+  it("reads a Bearer header, or the session cookie when the request is same-origin; otherwise it is refused or not ours", () => {
+    expect(carManagerCredential(new Headers({ authorization: "Bearer abc.def.ghi" }))).toBe("abc.def.ghi");
+    expect(carManagerCredential(withCookie("t.t.t", "same-origin"))).toBe("t.t.t");
+    expect(carManagerCredential(withCookie("t.t.t", "none"))).toBe("t.t.t");                        // typed address / bookmark
+    for (const site of ["cross-site", "same-site", undefined]) expect(carManagerCredential(withCookie("t.t.t", site))).toBe("");   // cookie but not same-origin: refused, not passed on
+    expect(carManagerCredential(withCookie("%E0%A4%A", "same-origin"))).toBe("");
+    expect(carManagerCredential(new Headers({ cookie: "other=1" }))).toBeNull();
+    expect(carManagerCredential(new Headers())).toBeNull();
+    expect(carManagerCredential(new Headers({ authorization: "Bearer good", cookie: "__Host-wb_at=cookie" }))).toBe("good");   // the header wins
+  });
+
+  it("a cookie request from another site is refused even when the Access path would admit it", async () => {
+    const h = withCookie("junk", "cross-site");
+    expect(await signedInStaff(h, { env: { ...ON, WORKBENCH_OWNER_EMAILS: "kevin@x.ca" } as NodeJS.ProcessEnv, verify: async () => ({ email: "kevin@x.ca" }) })).toBeNull();
+  });
+});
+
+describe("cookie exchange route", () => {
+  const code = "c".repeat(43);
+  const respond = (body: unknown, ok = true) => vi.fn(async () => ({ ok, json: async () => body }));
+  const req = (url = `https://repair.example.test/workbench/auth/exchange?code=${code}`, method = "GET") => new Request(url, { method });
+  const run = async (body: unknown, opts: { ok?: boolean; env?: NodeJS.ProcessEnv; url?: string } = {}) => {
+    const http = respond(body, opts.ok ?? true);
+    const res = await handleExchange(req(opts.url), { env: opts.env ?? ON, http, cache: cacheOf(K), now: () => NOW, recheck: yes });
+    return { res, http, text: await res.text() };
+  };
+
+  it("spends the code with the service credential and sets an HttpOnly Secure SameSite=Strict cookie, then continues from its own page", async () => {
+    const t = token(K, good());
+    const { res, http, text } = await run({ access: t, expiresIn: 900, sid: randomUUID() });
+    expect(res.status).toBe(200);
+    const [url, init] = http.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];
+    expect(url).toBe(`${ISSUER}/v1/service/exchange`); expect(init.headers["x-service-key"]).toBe("k".repeat(40)); expect(JSON.parse(init.body)).toEqual({ code, module: "repair" });
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^__Host-wb_at=/); expect(cookie).toContain(t);
+    for (const attr of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/", "Max-Age=900"]) expect(cookie).toContain(attr);
+    expect(cookie).not.toMatch(/Domain=/i);
+    expect(text).toContain('http-equiv="refresh"'); expect(text).toContain("url=/workbench");        // a page, not a 302: SameSite=Strict
+    expect(res.headers.get("location")).toBeNull(); expect(res.headers.get("referrer-policy")).toBe("no-referrer"); expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("sets no cookie when the code is refused, the token does not verify, or anything fails", async () => {
+    const cases: [string, Promise<{ res: Response }>][] = [
+      ["account service refuses", run({ error: "invalid_token" }, { ok: false })],
+      ["not a token", run({ access: "nope" })],
+      ["wrong tenant", run({ access: token(K, good({ tid: randomUUID() })), expiresIn: 900 })],
+      ["no repair grant", run({ access: token(K, good({ mods: ["gps"] })), expiresIn: 900 })],
+      ["bad code shape", run({ access: token(K, good()) }, { url: "https://repair.example.test/workbench/auth/exchange?code=short" })],
+      ["no code", run({ access: token(K, good()) }, { url: "https://repair.example.test/workbench/auth/exchange" })],
+    ];
+    for (const [name, p] of cases) { const { res } = await p; expect(res.status, name).toBe(403); expect(res.headers.get("set-cookie"), name).toBeNull(); }
+    const live = await handleExchange(req(), { env: ON, http: respond({ access: token(K, good()), expiresIn: 900 }), cache: cacheOf(K), now: () => NOW, recheck: async () => false });
+    expect(live.status).toBe(403); expect(live.headers.get("set-cookie")).toBeNull();                 // the live check applies before the cookie is set
+    const down = await handleExchange(req(), { env: ON, http: vi.fn(async () => { throw new Error("down"); }), cache: cacheOf(K), now: () => NOW, recheck: yes });
+    expect(down.status).toBe(403);
+  });
+
+  it("does not exist while the switch is off or the settings are incomplete, and only answers GET", async () => {
+    const off = { ...ON, CAR_MANAGER_AUTH: undefined } as NodeJS.ProcessEnv;
+    const http = respond({ access: token(K, good()) });
+    expect((await handleExchange(req(), { env: off, http })).status).toBe(404);
+    expect((await handleExchange(req(), { env: { ...ON, CAR_MANAGER_SERVICE_KEY: undefined } as NodeJS.ProcessEnv, http })).status).toBe(404);
+    expect((await handleExchange(req(undefined, "POST"), { env: ON, http })).status).toBe(404);
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it("logout clears the cookie, only from the workbench's own pages", () => {
+    const post = (site?: string) => new Request("https://repair.example.test/workbench/auth/logout", { method: "POST", headers: site ? { "sec-fetch-site": site } : {} });
+    const ok = handleLogout(post("same-origin"), { env: ON });
+    expect(ok.status).toBe(204); expect(ok.headers.get("set-cookie")).toMatch(/^__Host-wb_at=; Max-Age=0; Path=\/; HttpOnly; Secure; SameSite=Strict/);
+    for (const site of ["cross-site", "same-site", "none", undefined]) expect(handleLogout(post(site), { env: ON }).status).toBe(403);
+    expect(handleLogout(new Request("https://repair.example.test/workbench/auth/logout"), { env: ON }).status).toBe(404);
+    expect(handleLogout(post("same-origin"), { env: { ...ON, CAR_MANAGER_AUTH: undefined } as NodeJS.ProcessEnv }).status).toBe(404);
   });
 });

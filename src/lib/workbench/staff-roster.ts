@@ -7,7 +7,7 @@
  * The roster lives in Cloudflare KV under one key. If it can't be read, only the owners get in (fail closed).
  */
 import { staffUser, type StaffUser } from "./access";
-import { bearerToken, carManagerEnabled, carManagerUser, verifyCarManagerToken, type CarManagerDeps } from "./car-manager-auth";
+import { carManagerCredential, carManagerEnabled, carManagerUser, verifyCarManagerToken, type CarManagerDeps } from "./car-manager-auth";
 import { cloudflareKv, type KvClient } from "./kv";
 
 export interface StaffMember {
@@ -175,10 +175,10 @@ async function activeStaff(access: RosterAccess): Promise<StaffMember[]> {
  */
 export async function signedInStaff(headers: Headers, access: RosterAccess = {}): Promise<StaffUser | null> {
   const env = access.env ?? process.env;
-  // Optional second sign-in (off unless CAR_MANAGER_AUTH=on). A request with a Bearer token is judged by that path alone:
-  // failure is a refusal, never a fall-back to the Access path. Without a Bearer token nothing below changes.
+  // Optional second sign-in (off unless CAR_MANAGER_AUTH=on). A request carrying an account token (Bearer header or session cookie) is judged by that path alone:
+  // failure is a refusal, never a fall-back to the Access path. Without one nothing below changes.
   if (carManagerEnabled(env)) {
-    const token = bearerToken(headers);
+    const token = carManagerCredential(headers);
     if (token !== null) {
       const claims = await verifyCarManagerToken(token, env, { now: access.now, ...access.carManager });
       return claims ? carManagerUser(claims) : null;
