@@ -7,6 +7,7 @@
  * The roster lives in Cloudflare KV under one key. If it can't be read, only the owners get in (fail closed).
  */
 import { staffUser, type StaffUser } from "./access";
+import { bearerToken, carManagerEnabled, carManagerUser, verifyCarManagerToken, type CarManagerDeps } from "./car-manager-auth";
 import { cloudflareKv, type KvClient } from "./kv";
 
 export interface StaffMember {
@@ -143,6 +144,8 @@ export interface RosterAccess {
   /** The verified Access user; replaced in tests. */
   verify?: (headers: Headers) => Promise<StaffUser | null>;
   now?: () => number;
+  /** Car-manager token checks (only used when CAR_MANAGER_AUTH is on); replaced in tests. */
+  carManager?: CarManagerDeps;
 }
 
 // The active emails are cached briefly so that a request doesn't wait on KV; a change through this server shows at once.
@@ -172,6 +175,15 @@ async function activeStaff(access: RosterAccess): Promise<StaffMember[]> {
  */
 export async function signedInStaff(headers: Headers, access: RosterAccess = {}): Promise<StaffUser | null> {
   const env = access.env ?? process.env;
+  // Optional second sign-in (off unless CAR_MANAGER_AUTH=on). A request with a Bearer token is judged by that path alone:
+  // failure is a refusal, never a fall-back to the Access path. Without a Bearer token nothing below changes.
+  if (carManagerEnabled(env)) {
+    const token = bearerToken(headers);
+    if (token !== null) {
+      const claims = await verifyCarManagerToken(token, env, { now: access.now, ...access.carManager });
+      return claims ? carManagerUser(claims) : null;
+    }
+  }
   const user = await (access.verify ?? ((h) => staffUser(h, env)))(headers);
   if (!user) return null;
   const owners = ownerEmails(env);
