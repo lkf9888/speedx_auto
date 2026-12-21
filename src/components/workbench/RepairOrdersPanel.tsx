@@ -30,6 +30,10 @@ import {
   type PaymentMethod,
 } from "@/lib/repair-orders/order";
 import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
+import { LABOR, TAX } from "@/lib/pricing/rules";
+
+/** A new labor line's rate: the rate this order already charges, else the walk-in rate. */
+const laborRateOf = (doc: OrderDoc): number => doc.lines.find((l) => l.kind === "labor" && l.qty > 0 && l.unitCents > 0)?.unitCents ?? LABOR.walkInRate * 100;
 
 /**
  * 工单 (Kevin, 2026-12-21): the shop's own estimate → invoice → payment → receipt,
@@ -323,8 +327,8 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
   return (
     <div className="w-full max-w-xs space-y-0.5 text-sm">
       {row("小计（税前）", dollars(totals.subtotal))}
-      {row("GST 5%", dollars(totals.gst))}
-      {row("PST 7%", dollars(totals.pst))}
+      {row(`GST ${TAX.gstPercent}%`, dollars(totals.gst))}
+      {row(`PST ${TAX.pstPercent}%`, dollars(totals.pst))}
       {row("合计", dollars(totals.total), true)}
       {paid !== undefined && paid !== 0 && row("已收", dollars(paid))}
       {paid !== undefined && (
@@ -622,7 +626,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
           {!locked && (
             <div className="flex flex-wrap items-center gap-1.5">
               {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
-                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? 12000 : 0)] })} className={btn}>
+                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? laborRateOf(doc) : 0)] })} className={btn}>
                   + {KIND_LABEL[kind]}
                 </button>
               ))}

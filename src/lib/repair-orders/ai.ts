@@ -9,6 +9,7 @@ import { fallbackOptions, type MessagesClient } from "@/lib/repair-chat/agent";
 import { WORKBENCH_MODEL } from "@/lib/workbench/assistant";
 import { dollars, KIND_LABEL, lineAmount, totalsOf, type OrderDoc } from "./doc";
 import { OP_NAMES, readOps, type OrderOp } from "./ops";
+import { TAX } from "@/lib/pricing/rules";
 
 const TOOL: Anthropic.Beta.BetaTool = {
   name: "edit_order",
@@ -62,7 +63,7 @@ const TOOL: Anthropic.Beta.BetaTool = {
 const SYSTEM = `You help staff at SPEEDX AUTO, a car repair shop in Richmond, BC, change a repair order by saying what they want.
 Call edit_order with the operations that do exactly what they asked, nothing more. Never compute money yourself: to reach an agreed price use target_total_after_tax (the customer pays that amount in all, tax included: "总共", "含税", "落地价", "all in") or target_subtotal (before tax: "税前", "抹零到" without tax words); for a percentage use discount_percent; "减半" on labor is discount_percent 50 with scope labor; "免工时" is discount_percent 100 with scope labor.
 "九折" means 10% off, "八五折" 15% off, "打 X 折" means (10 − X) × 10 % off.
-Prices are in Canadian dollars. Taxes are GST 5% and PST 7%; only change them when asked ("免税", "不收 PST").
+Prices are in Canadian dollars. Taxes are GST ${TAX.gstPercent}% and PST ${TAX.pstPercent}%; only change them when asked ("免税", "不收 PST").
 If the request is unclear or would need information you don't have, don't call the tool: ask one short question in the staff member's language.`;
 
 export function docForPrompt(doc: OrderDoc): string {

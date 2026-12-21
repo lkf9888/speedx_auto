@@ -10,11 +10,12 @@
  */
 import { customerText } from "./customer-text";
 import { etaLabel, finish, FRIEND_OTHER_MARKUP, type StaffQuote, type StaffQuoteOption } from "./quote";
+import { PARTS } from "@/lib/pricing/rules";
 
 /** Westcan parts: our cost times this is the customer's part price. */
-export const WESTCAN_MARKUP = 1.3;
+export const WESTCAN_MARKUP = PARTS.otherSupplierMarkup;
 /** Lordco (Nexpart site 1000027): same rule, cost times 1.3 (Kevin, 2026-11-15). */
-export const LORDCO_MARKUP = 1.3;
+export const LORDCO_MARKUP = PARTS.otherSupplierMarkup;
 const MAX_OPTIONS = 8;
 const MAX_ROWS = 50;
 
@@ -196,7 +197,7 @@ export function mergeWestcan(quote: StaffQuote, answer: WestcanAnswer, now = new
       const { eta, ...rest } = o;
       return eta ? { ...rest, eta } : rest;
     }),
-    notes: [...quote.notes.filter((n) => !n.startsWith("Westcan")), "Westcan 零件按拿货价 × 1.3 报价。顺序：WorldPac 本地有货 → Westcan → WorldPac 调货。"],
+    notes: [...quote.notes.filter((n) => !n.startsWith("Westcan")), `Westcan 零件按拿货价 × ${WESTCAN_MARKUP} 报价。顺序：WorldPac 本地有货 → Westcan → WorldPac 调货。`],
     westcan: { ...quote.westcan, checked: checked(unique.length) },
   };
   // Saved final prices point at option numbers that just moved.
@@ -245,7 +246,7 @@ export function mergeLordco(quote: StaffQuote, answer: WestcanAnswer, now = new 
       const { eta, ...others } = o;
       return eta ? { ...others, eta } : others;
     }),
-    notes: [...quote.notes.filter((n) => !n.startsWith("Lordco")), "Lordco 零件按拿货价 × 1.3 报价。顺序：WorldPac 本地 → Westcan → Lordco → WorldPac 调货。"],
+    notes: [...quote.notes.filter((n) => !n.startsWith("Lordco")), `Lordco 零件按拿货价 × ${LORDCO_MARKUP} 报价。顺序：WorldPac 本地 → Westcan → Lordco → WorldPac 调货。`],
     westcan: { ...quote.westcan, lordco: { at, found: unique.length } },
   };
   delete merged.final;

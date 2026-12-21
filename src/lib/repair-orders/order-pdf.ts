@@ -9,6 +9,7 @@ import { company } from "@/lib/company";
 import { defaultLogoUrl, pagePdf } from "@/lib/workbench/quote-pdf";
 import { lineAmount, type OrderLine } from "./doc";
 import { current, METHOD_LABEL, orderNo, paidCents, type Order } from "./order";
+import { TAX } from "@/lib/pricing/rules";
 
 export type OrderPdfKind = "estimate" | "invoice" | "receipt";
 const TITLE: Record<OrderPdfKind, string> = { estimate: "Estimate", invoice: "Invoice", receipt: "Receipt" };
@@ -111,8 +112,8 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
   const summary = el("div", { display: "flex", justifyContent: "flex-end", marginTop: "12px" }, undefined, [
     el("div", { width: "340px" }, undefined, [
       sum("Subtotal (before tax)", money(totals.subtotal), { bold: true }),
-      sum("GST (5%)", money(totals.gst)),
-      sum("PST (7%)", money(totals.pst)),
+      sum(`GST (${TAX.gstPercent}%)`, money(totals.gst)),
+      sum(`PST (${TAX.pstPercent}%)`, money(totals.pst)),
       el("div", { borderTop: `2px solid ${INK}`, marginTop: "6px", paddingTop: "6px" }, undefined, [sum("Total", money(totals.total), { big: true })]),
       ...payments,
       ...(kind === "estimate"

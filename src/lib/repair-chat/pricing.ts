@@ -2,13 +2,14 @@ import type { PartOption, ServiceQuote } from "@/lib/worldpac/catalog";
 import { flatWord, flatWordEn, type FlatQuote, type FlatService } from "./flat-price";
 import type { TireOption } from "./tires";
 import { laborShortfall, MIN_LABOR_HOURS } from "./labor-minimum";
+import { LABOR } from "@/lib/pricing/rules";
 
 export { laborShortfall, MIN_LABOR_HOURS };
 
 /** Posted shop labor rate for walk-in customers, CAD per hour. */
-export const WALK_IN_LABOR_RATE = 120;
+export const WALK_IN_LABOR_RATE = LABOR.walkInRate;
 /** Customers referred by an existing customer pay 80% of the labor rate. */
-export const REFERRAL_LABOR_MULTIPLIER = 0.8;
+export const REFERRAL_LABOR_MULTIPLIER = LABOR.referralMultiplier;
 
 export interface EstimatePartOption {
   description: string;

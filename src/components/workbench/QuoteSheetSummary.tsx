@@ -26,6 +26,7 @@ import { orderLine } from "@/lib/workbench/links";
 import { supplierLabel, type StaffQuote } from "@/lib/workbench/quote";
 import { taxOn } from "@/lib/workbench/tax";
 import type { QuoteJob } from "@/lib/repair-orders/from-quote";
+import { TAX } from "@/lib/pricing/rules";
 
 const usd = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
 const money = (value: number) => usd.format(value);
@@ -172,7 +173,7 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
     ),
     ...(discountTotal > 0 ? [`工时按 $120/h 原价，已优惠 −$${discountTotal.toFixed(2)}`] : []),
     `${pending.length ? "已报价部分合计" : "合计"}（税前）：$${total.toFixed(2)}`,
-    `GST 5%：$${taxed.gst.toFixed(2)}　PST 7%：$${taxed.pst.toFixed(2)}`,
+    `GST ${TAX.gstPercent}%：$${taxed.gst.toFixed(2)}　PST ${TAX.pstPercent}%：$${taxed.pst.toFixed(2)}`,
     `税后${pending.length ? "合计（已报价部分）" : "合计"}：$${taxed.total.toFixed(2)}`,
     "以上为参考价，最终以到店检查为准。",
     `报价编号 ${priced.map((l) => l.chosen!.quote.id).join(" / ")}`,
@@ -328,8 +329,8 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
             )}
           </div>
           <div data-testid="quote-sheet-after-tax" className="mt-1 space-y-1 border-t border-slate-600 pt-2">
-            <p className={kv}><span>GST 5%</span><span className="tabular-nums">{money(taxed.gst)}</span></p>
-            <p className={kv}><span>PST 7%</span><span className="tabular-nums">{money(taxed.pst)}</span></p>
+            <p className={kv}><span>GST {TAX.gstPercent}%</span><span className="tabular-nums">{money(taxed.gst)}</span></p>
+            <p className={kv}><span>PST {TAX.pstPercent}%</span><span className="tabular-nums">{money(taxed.pst)}</span></p>
             <p className={`${kv} text-white! font-bold`}><span>税后</span><span className="tabular-nums">{money(taxed.total)}</span></p>
           </div>
           <div className="mt-2 flex flex-col gap-2">

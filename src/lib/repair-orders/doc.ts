@@ -7,9 +7,10 @@
  * is both on everything, as tax.ts). Each tax is rounded once on its whole
  * base, the way a till does.
  */
+import { OWNER_GATE, TAX } from "@/lib/pricing/rules";
 
-export const GST_PERCENT = 5;
-export const PST_PERCENT = 7;
+export const GST_PERCENT = TAX.gstPercent;
+export const PST_PERCENT = TAX.pstPercent;
 
 export type LineKind = "part" | "labor" | "fee" | "discount";
 export const LINE_KINDS: readonly LineKind[] = ["part", "labor", "fee", "discount"];
@@ -214,7 +215,7 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
 export function ownerThreshold(before: OrderDoc, after: OrderDoc = before): number {
   const gross = after.lines.filter((l) => l.kind !== "discount").reduce((sum, l) => sum + lineAmount(l), 0);
   const base = before.lines.length ? totalsOf(before).subtotal : gross;
-  return Math.min(5000, Math.round(Math.max(0, base) * 0.1));
+  return Math.min(OWNER_GATE.dollars * 100, Math.round(Math.max(0, base) * OWNER_GATE.percent));
 }
 
 export function needsOwner(before: OrderDoc, after: OrderDoc): boolean {

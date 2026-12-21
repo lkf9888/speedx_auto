@@ -1,5 +1,7 @@
+import { LABOR } from "@/lib/pricing/rules";
+
 /** The shop charges at least this much labor per order (all the jobs quoted together), not per job. Safe for the browser. */
-export const MIN_LABOR_HOURS = 0.5;
+export const MIN_LABOR_HOURS = LABOR.minimumHoursPerOrder;
 
 /** Hours to add so an order's labor reaches the minimum; 0 when it already does or has no labor. */
 export function laborShortfall(jobHours: number[]): number {
