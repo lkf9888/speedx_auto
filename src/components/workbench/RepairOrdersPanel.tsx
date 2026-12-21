@@ -37,6 +37,7 @@ import { LABOR, referralLaborRate, TAX } from "@/lib/pricing/rules";
 import type { FleetCarChoice } from "@/lib/repair-orders/fleet-http";
 import { ORIGIN_LABEL, type WeekMetrics } from "@/lib/repair-orders/metrics";
 import { BASE_URL } from "@/lib/site-routes";
+import { PAY_DAYS, PAY_LINK_EVENT, payEventText, reminderText } from "@/lib/repair-orders/payment-link";
 import { APPROVAL_DAYS, approvalEventText, currentLink, customerAnswer } from "@/lib/repair-orders/approval";
 
 /** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
@@ -590,6 +591,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 
       <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
       <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+      <PayBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("customerName", "客人")}
@@ -833,7 +835,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 }
 
 function eventText(kind: string, d: Record<string, unknown>): string {
-  const approval = approvalEventText(kind, d);
+  const approval = approvalEventText(kind, d) ?? payEventText(kind, d);
   if (approval) return approval;
   if (kind === "fleet") return d.car ? `设为车队车 ${String(d.car)}（内部单）` : `不再算车队车 ${String(d.unlinked ?? "")}`;
   const cents = (v: unknown) => dollars(Number(v) || 0);
@@ -1194,6 +1196,93 @@ function ApprovalBox({
             {copied ? "已复制" : "复制"}
           </button>
           <span className="w-full text-ink-500">链接只显示这一次；客人看到的是报价明细和合计（工时只显示金额），看不到电话、VIN 和成本。重新生成后旧链接就失效。</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Payment reminder with a Clover pay link (phase 2): only once staff have marked the
+ * work completed. Staff send the prepared text themselves (copy, or open a text message).
+ */
+function PayBox({
+  order,
+  busy,
+  dirty,
+  onAnswer,
+}: {
+  order: Order;
+  busy: boolean;
+  dirty: boolean;
+  onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [working, setWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [openedAt] = useState(() => Date.now());
+  const link = currentLink(order, PAY_LINK_EVENT);
+  const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const balance = balanceCents(order);
+  if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
+  if (balance <= 0 && !live) return null;
+  const text = url ? reminderText({ number: order.number, vehicle: order.vehicle, balanceCents: balance, url }) : "";
+  const phone = order.customerPhone.replace(/[^\d+]/g, "");
+
+  async function make(cancel = false) {
+    if (dirty && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (cancel && !window.confirm("取消后客人手上的付款链接就打不开了，确定吗？")) return;
+    setWorking(true);
+    const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "pay_link", cancel: true } : { action: "pay_link" });
+    setWorking(false);
+    if (!onAnswer(reply, cancel ? "已取消付款链接" : `已生成付款链接（${PAY_DAYS} 天有效），把提醒发给客人`)) return;
+    setCopied(false);
+    setUrl(reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "");
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div data-testid="pay-box" className="mx-4 mt-3 rounded-lg border border-ink-100 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">💳 付款提醒</span>
+        <span className="text-ink-600">
+          {balance <= 0 ? "已付清" : live ? `付款链接有效到 ${when(live.expires)}，待付 ${dollars(balance)}` : `待付 ${dollars(balance)}，发个 Clover 付款链接给客人`}
+        </span>
+        {order.status === "completed" && balance > 0 && (
+          <span className="ml-auto flex gap-1.5">
+            <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
+              {live ? "重新生成付款链接" : "生成付款链接"}
+            </button>
+            {live && (
+              <button type="button" disabled={busy || working} onClick={() => void make(true)} className={btn}>
+                取消链接
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {url && (
+        <div className="mt-2 space-y-2">
+          <textarea readOnly value={text} rows={4} aria-label="付款提醒" onFocus={(e) => e.target.select()} className={`${input} w-full text-xs`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void copy()} className={primary}>
+              {copied ? "已复制" : "复制提醒"}
+            </button>
+            {phone && (
+              <a href={`sms:${phone}?body=${encodeURIComponent(text)}`} className={btn}>
+                用短信发
+              </a>
+            )}
+            <span className="text-ink-500">链接只显示这一次。客人付的是打开时的待付金额，在 Clover 页面刷卡；付款成功后会自动记一笔「线上付款」。</span>
+          </div>
         </div>
       )}
     </div>

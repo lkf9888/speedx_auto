@@ -27,11 +27,11 @@ export interface ApprovalLink {
   expires: string;
 }
 
-/** The order's live link, if any (the newest link event, unless it was a cancel). */
-export function currentLink(order: Pick<Order, "events">): ApprovalLink | null {
+/** The order's live link of this kind (an approval link by default, or a pay link), if any (the newest link event, unless it was a cancel). */
+export function currentLink(order: Pick<Order, "events">, kind: string = LINK_EVENT): ApprovalLink | null {
   for (let i = order.events.length - 1; i >= 0; i--) {
     const e = order.events[i];
-    if (e.kind !== LINK_EVENT) continue;
+    if (e.kind !== kind) continue;
     const hash = typeof e.detail.hash === "string" ? e.detail.hash : "";
     const expires = typeof e.detail.expires === "string" ? e.detail.expires : "";
     return hash && expires ? { hash, expires } : null;

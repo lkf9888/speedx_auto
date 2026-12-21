@@ -38,6 +38,9 @@ import { OrderError, type Change, type OrderListQuery, type OrderStore } from ".
 import { getOrderStore } from "./store-access";
 import { currentLink } from "./approval";
 import { cancelApprovalLink, newApprovalLink } from "./approval-http";
+import { cloverConfig } from "./clover";
+import { cancelPayLink, newPayLink } from "./pay-http";
+import { PAY_LINK_EVENT } from "./payment-link";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -47,6 +50,8 @@ export interface OrdersDeps {
   log: (entry: Record<string, unknown>) => void;
   /** The clock for link expiry; the real one when left out. */
   now?: () => Date;
+  /** Clover is set up, so pay links work; read from the environment when left out. */
+  cloverReady?: () => boolean;
 }
 
 let anthropic: MessagesClient | undefined;
@@ -288,6 +293,26 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
           needsOwner: needsOwner(current(order).doc, applied.doc) && !isOwner(user),
         },
       });
+    }
+    if (body.action === "pay_link") {
+      let link: { token: string; expires: string } | null = null;
+      const ready = deps.cloverReady?.() ?? cloverConfig() !== null;
+      const order = await s.change(id, user.email, (o): Change => {
+        if (body.cancel === true) {
+          if (!currentLink(o, PAY_LINK_EVENT)) refuse("invalid", "这张单没有在用的付款链接");
+          return cancelPayLink();
+        }
+        if (o.fleet) refuse("invalid", "车队内部单不用收款");
+        // Kevin, 2026-12-21: payment reminders only after staff confirm the work is done.
+        if (o.status !== "completed") refuse("invalid", "先点「已完工」确认修好了，才能给客人发付款提醒");
+        if (balanceCents(o) <= 0) refuse("invalid", "这张单没有欠款");
+        if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
+        const made = newPayLink(o, deps.now?.() ?? new Date());
+        link = { token: made.token, expires: made.expires };
+        return made.change;
+      });
+      deps.log({ action: body.cancel === true ? "pay_link_cancel" : "pay_link", by: user.email, number: order.number, balance: balanceCents(order) });
+      return json({ order, shop: deps.shop(), link });
     }
     if (body.action === "approval_link") {
       let link: { token: string; expires: string } | null = null;

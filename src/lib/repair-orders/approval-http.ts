@@ -58,7 +58,7 @@ function live(order: Order, hash: string, now: Date): boolean {
   return !!link && link.hash === hash && Date.parse(link.expires) > now.getTime() && order.status !== "void";
 }
 
-export function customerView(order: Order, gstNumber: string): CustomerView {
+export function customerView(order: Order, gstNumber: string, linkKind: string = LINK_EVENT): CustomerView {
   const v = current(order);
   return {
     number: order.number,
@@ -70,7 +70,7 @@ export function customerView(order: Order, gstNumber: string): CustomerView {
     lines: v.doc.lines.map((l) => ({ kind: l.kind, description: l.description, qty: l.kind === "labor" ? 1 : l.qty, amountCents: lineAmount(l) })),
     totals: v.totals,
     gstNumber,
-    expires: currentLink(order)?.expires ?? "",
+    expires: currentLink(order, linkKind)?.expires ?? "",
     answer: customerAnswer(order),
   };
 }
@@ -91,7 +91,7 @@ export async function handleApproval(request: Request, token: string, deps: Appr
   if (!store) return json({ error: "config", message: "暂时打不开，请稍后再试。Please try again later." }, 503);
   const hash = hashToken(token);
   try {
-    const id = await store.orderForApprovalHash(hash);
+    const id = await store.orderForEvent(LINK_EVENT, "hash", hash);
     const order = id ? await store.get(id) : null;
     if (!order || !live(order, hash, deps.now())) return json(GONE, 404);
     if (request.method === "GET") return json({ view: customerView(order, deps.shop().gstNumber) });
