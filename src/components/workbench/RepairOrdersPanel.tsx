@@ -61,11 +61,11 @@ interface Proposal {
 }
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
-  estimate: "bg-slate-100 text-slate-800",
-  approved: "bg-sky-50 text-sky-900",
-  in_progress: "bg-amber-50 text-amber-900",
-  completed: "bg-indigo-50 text-indigo-900",
-  closed: "bg-emerald-50 text-emerald-900",
+  estimate: "bg-[color:var(--cm-off-bg)] text-[color:var(--cm-text)]",
+  approved: "bg-[color:var(--cm-accent-soft)] text-[color:var(--cm-accent-d)]",
+  in_progress: "bg-[color:var(--cm-warn-bg)] text-[color:var(--cm-warn)]",
+  completed: "bg-[color:var(--cm-accent)] text-[color:var(--cm-on-accent)]",
+  closed: "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]",
   void: "bg-neutral-200 text-neutral-600 line-through",
 };
 const ACTION_LABEL: Record<OrderStatus, string> = {
@@ -214,7 +214,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
         </button>
       </form>
       {error && (
-        <p role="alert" className="px-4 pb-3 text-red-700">
+        <p role="alert" className="px-4 pb-3 text-[color:var(--cm-bad)]">
           {error}
         </p>
       )}
@@ -232,7 +232,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
                 </span>
                 <span className="text-right tabular-nums">
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
-                  {o.status !== "void" && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-red-700">欠 {dollars(o.totalCents - o.paidCents)}</span>}
+                  {o.status !== "void" && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
                 </span>
               </button>
             </li>
@@ -260,7 +260,7 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
   };
   const discount = line.kind === "discount";
   return (
-    <tr data-testid="order-line" className={discount ? "bg-emerald-50/60" : undefined}>
+    <tr data-testid="order-line" className={discount ? "bg-[color:var(--cm-ok-bg)]" : undefined}>
       <td className="px-2 py-1 text-xs text-ink-500">{index + 1}</td>
       <td className="px-1 py-1">
         <select
@@ -291,7 +291,7 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
       </td>
       <td className="px-1 py-1">
         <span className="flex items-center gap-0.5">
-          {discount && <span className="text-emerald-800">−</span>}
+          {discount && <span className="text-[color:var(--cm-ok)]">−</span>}
           <input aria-label={`第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} w-24 text-right`} />
         </span>
       </td>
@@ -305,10 +305,10 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           PST
         </label>
       </td>
-      <td className={`px-2 py-1 text-right tabular-nums ${discount ? "font-semibold text-emerald-800" : ""}`}>{dollars(lineAmount(line))}</td>
+      <td className={`px-2 py-1 text-right tabular-nums ${discount ? "font-semibold text-[color:var(--cm-ok)]" : ""}`}>{dollars(lineAmount(line))}</td>
       <td className="px-1 py-1 text-right">
         {!locked && (
-          <button type="button" onClick={onRemove} aria-label={`删除第 ${index + 1} 行`} className="rounded px-2 text-ink-400 hover:text-red-700">
+          <button type="button" onClick={onRemove} aria-label={`删除第 ${index + 1} 行`} className="rounded px-2 text-ink-400 hover:text-[color:var(--cm-bad)]">
             ✕
           </button>
         )}
@@ -332,7 +332,7 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
       {row("合计", dollars(totals.total), true)}
       {paid !== undefined && paid !== 0 && row("已收", dollars(paid))}
       {paid !== undefined && (
-        <p className={`flex justify-between gap-6 font-semibold ${totals.total - paid > 0 ? "text-red-700" : "text-emerald-800"}`}>
+        <p className={`flex justify-between gap-6 font-semibold ${totals.total - paid > 0 ? "text-[color:var(--cm-bad)]" : "text-[color:var(--cm-ok)]"}`}>
           <span>{totals.total - paid >= 0 ? "待收" : "多收（要退给客人）"}</span>
           <span className="tabular-nums">{dollars(Math.abs(totals.total - paid))}</span>
         </p>
@@ -494,7 +494,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                   if (s === "completed" && !window.confirm("确认这台车已经修好了？完工后才能给客人发付款提醒。")) return;
                   void act({ action: "status", status: s }, `已改为「${STATUS_LABEL[s]}」`);
                 }}
-                className={s === "void" ? `${btn} border-red-300 text-red-700` : s === "completed" || s === "closed" ? primary : btn}
+                className={s === "void" ? `${btn} border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]` : s === "completed" || s === "closed" ? primary : btn}
               >
                 {order.status === "closed" && s === "completed" ? "重新打开" : order.status === "completed" && s === "in_progress" ? "退回施工" : ACTION_LABEL[s]}
               </button>
@@ -506,7 +506,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
       </header>
 
       {(error || info) && (
-        <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-900"}`}>
+        <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-[color:var(--cm-bad-bg)] text-[color:var(--cm-bad)]" : "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]"}`}>
           {error || info}
           {error.includes("刷新") && (
             <button type="button" onClick={() => void reload()} className="ml-2 underline">
@@ -550,8 +550,8 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
       {tab === "lines" && (
         <div className="space-y-3 px-4 py-3">
           {!locked && (
-            <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
-              <label htmlFor="order-ask" className="text-xs font-semibold text-indigo-900">
+            <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
+              <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
                 🤖 用一句话改：例如“打九折”“工时减半”“总共 500 含税”“去掉第 2 行”“机油加一瓶 $15”
               </label>
               <div className="mt-2 flex gap-2">
@@ -560,16 +560,16 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                   {busy ? "想一下…" : "让 AI 改"}
                 </button>
               </div>
-              {aiText && <p className="mt-2 text-indigo-950">{aiText}</p>}
+              {aiText && <p className="mt-2 text-[color:var(--cm-ink)]">{aiText}</p>}
               {proposal && (
-                <div data-testid="order-proposal" className="mt-2 rounded-lg border border-indigo-200 bg-white p-3">
+                <div data-testid="order-proposal" className="mt-2 rounded-lg border border-[color:var(--cm-line)] bg-white p-3">
                   <p className="font-semibold">{proposal.summary || "改动如下"}</p>
                   <p className="mt-1 tabular-nums">
                     合计 {dollars(proposal.before.total)} → <b>{dollars(proposal.after.total)}</b>
                     <span className="ml-2 text-xs text-ink-500">（税前 {dollars(proposal.before.subtotal)} → {dollars(proposal.after.subtotal)}）</span>
                   </p>
                   <ProposalDiff before={doc} after={proposal.doc} />
-                  {proposal.needsOwner && <p className="mt-1 text-xs font-semibold text-amber-800">降价达到 $50 或 10%，要老板账号才能保存。</p>}
+                  {proposal.needsOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
@@ -685,7 +685,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                 {pdfBusy === kind ? "生成中…" : label}
               </button>
             ))}
-            {!shop.gstNumber && <span className="self-center text-xs text-amber-800">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
+            {!shop.gstNumber && <span className="self-center text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
           </div>
         </div>
       )}
@@ -786,7 +786,7 @@ function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: bool
         {order.payments.map((p) => (
           <li key={p.id} data-testid="order-payment" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span>
-              <b className={`tabular-nums ${p.amountCents < 0 ? "text-red-700" : ""}`}>{dollars(p.amountCents)}</b> · {METHOD_LABEL[p.method]}
+              <b className={`tabular-nums ${p.amountCents < 0 ? "text-[color:var(--cm-bad)]" : ""}`}>{dollars(p.amountCents)}</b> · {METHOD_LABEL[p.method]}
               {p.reference && <span className="text-ink-600"> · {p.reference}</span>}
               {p.note && <span className="text-ink-600"> · {p.note}</span>}
               <span className="ml-2 text-xs text-ink-500">

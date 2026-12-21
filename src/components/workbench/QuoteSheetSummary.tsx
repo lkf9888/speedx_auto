@@ -102,7 +102,7 @@ export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder }: { quotes
   return (
     <div className="ml-auto flex w-full max-w-xl flex-wrap items-center justify-end gap-2">
       {job.options.length > 1 && (
-        <select aria-label="转成工单用哪个选项" value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-emerald-300 bg-white px-2 py-1 text-xs">
+        <select aria-label="转成工单用哪个选项" value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-[color:var(--cm-accent)] bg-white px-2 py-1 text-xs">
           {job.options.map((o) => (
             <option key={o.key} value={o.key}>
               {[o.option.brand, o.option.label].filter(Boolean).join(" ") || "选项"} · {money(o.option.customerTotal)}
@@ -122,7 +122,7 @@ export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder }: { quotes
             setMaking(false);
           }
         }}
-        className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+        className="rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 disabled:opacity-50"
       >
         {making ? "正在建工单…" : "🧾 转成工单"}
       </button>
@@ -366,7 +366,7 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
                     setMaking(false);
                   }
                 }}
-                className={`${asideBtn} border-emerald-400`}
+                className={`${asideBtn} border-[color:var(--cm-accent)]`}
               >
                 {making ? "正在建工单…" : "🧾 转成工单"}
               </button>

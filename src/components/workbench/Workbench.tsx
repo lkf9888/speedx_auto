@@ -1026,7 +1026,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 setShowOrders(true);
               }}
               aria-label="工单"
-              className="shrink-0 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 sm:px-3"
+              className="shrink-0 rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-2 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 sm:px-3"
             >
               🧾 工单
             </button>
