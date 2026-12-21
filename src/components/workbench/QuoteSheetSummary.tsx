@@ -209,7 +209,7 @@ export function QuoteSheetSummary({ quotes, tier, custom }: { quotes: StaffQuote
                         aria-label={`${name} 选哪个零件`}
                         value={chosen?.key}
                         onChange={(e) => setPicked((p) => ({ ...p, [key]: e.target.value }))}
-                        className="mt-1 block w-full min-w-0 rounded-md border border-ink-200 bg-[#fff] px-2 py-1 text-xs text-[#111b21]"
+                        className="mt-1 block w-full min-w-0 rounded-md border border-ink-200 bg-[#fff] px-2 py-1 text-xs text-[color:var(--cm-ink)]"
                       >
                         {options.map((o) => (
                           <option key={o.key} value={o.key}>
@@ -365,7 +365,7 @@ export function PriceChoiceCard({
   };
   const friend = draft.preset === "friend";
   return (
-    <div data-testid="price-choice" className="ml-auto w-full max-w-xl rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[#111b21]">
+    <div data-testid="price-choice" className="ml-auto w-full max-w-xl rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[color:var(--cm-ink)]">
       <p className="text-xs font-semibold text-sky-900">按哪个价报？{current ? `（现在按${priceLabel(current, currentPricing)}，可以重新选）` : ""}</p>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {QUICK_TIERS.map((tier) => {

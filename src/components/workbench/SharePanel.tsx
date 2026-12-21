@@ -79,7 +79,7 @@ export function SharePanel({
               {link.createdBy.split("@")[0]} {when(link.createdAt)} 创建 · {when(link.expiresAt)} 到期
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void copy(link.token)} className="rounded-full bg-[#00a884] px-3 py-1 text-xs font-semibold text-white">
+              <button type="button" onClick={() => void copy(link.token)} className="rounded-full bg-[color:var(--cm-accent)] px-3 py-1 text-xs font-semibold text-white">
                 复制链接
               </button>
               <button type="button" disabled={busy} onClick={() => void call("DELETE", link.token)} className="rounded-full border border-[color:var(--wb-line)] px-3 py-1 text-xs text-[color:var(--wb-icon)] disabled:opacity-50">
@@ -93,7 +93,7 @@ export function SharePanel({
           type="button"
           disabled={busy}
           onClick={() => void call("POST")}
-          className="w-full rounded-full bg-[#00a884] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="w-full rounded-full bg-[color:var(--cm-accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
           {busy ? "正在生成…" : links.length ? "再生成一个新链接（含最新消息）" : "生成分享链接（3 天有效）"}
         </button>

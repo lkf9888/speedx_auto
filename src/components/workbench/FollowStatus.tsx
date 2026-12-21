@@ -112,7 +112,7 @@ export function FollowStatusControl({ conversation, onSaved }: { conversation: C
             ))}
           </select>
         )}
-        <button type="button" onClick={() => void save()} disabled={busy || unchanged} className="rounded-full bg-[#00a884] px-3 py-1.5 font-semibold text-white hover:bg-[#008069] disabled:opacity-50 sm:py-1">
+        <button type="button" onClick={() => void save()} disabled={busy || unchanged} className="rounded-full bg-[color:var(--cm-accent)] px-3 py-1.5 font-semibold text-white hover:bg-[color:var(--cm-accent-d)] disabled:opacity-50 sm:py-1">
           {busy ? "保存中…" : "保存"}
         </button>
         {error && (
@@ -162,7 +162,7 @@ export function FollowFilterBar({ list, filter, onChange, now, onSummary }: { li
       type="button"
       aria-pressed={filter === id}
       onClick={() => onChange(filter === id ? "all" : id)}
-      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${filter === id ? "bg-[#00a884] text-white" : hot ? "bg-red-600 text-white" : "bg-[color:var(--wb-avatar)] text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"}`}
+      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${filter === id ? "bg-[color:var(--cm-accent)] text-white" : hot ? "bg-red-600 text-white" : "bg-[color:var(--wb-avatar)] text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"}`}
     >
       {label}
       {n !== undefined ? ` ${n}` : ""}
@@ -214,7 +214,7 @@ export function FollowSummaryPanel({ list, now, onClose }: { list: ConversationS
       </header>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {PERIODS.map((p) => (
-          <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${period === p.id ? "bg-[#00a884] text-white" : "border border-ink-300 hover:bg-ink-100"}`}>
+          <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${period === p.id ? "bg-[color:var(--cm-accent)] text-white" : "border border-ink-300 hover:bg-ink-100"}`}>
             {p.label}
           </button>
         ))}

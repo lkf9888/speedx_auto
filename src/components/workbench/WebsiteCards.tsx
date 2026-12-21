@@ -22,17 +22,17 @@ export function WebsiteVisitorBar({ visitor, onFollowUp }: { visitor: WebsiteVis
       {visitor.name ? (
         <>
           <span>{visitor.name}</span>
-          <a href={`tel:${visitor.phone}`} className="text-[#008069] underline">
+          <a href={`tel:${visitor.phone}`} className="text-[color:var(--wb-link)] underline">
             {visitor.phone}
           </a>
           {whatsapp && (
-            <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="text-[#008069] underline">
+            <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="text-[color:var(--wb-link)] underline">
               WhatsApp
             </a>
           )}
           {visitor.wechat && <span>微信 {visitor.wechat}</span>}
           {visitor.email && (
-            <a href={`mailto:${visitor.email}`} className="text-[#008069] underline">
+            <a href={`mailto:${visitor.email}`} className="text-[color:var(--wb-link)] underline">
               {visitor.email}
             </a>
           )}
@@ -42,12 +42,12 @@ export function WebsiteVisitorBar({ visitor, onFollowUp }: { visitor: WebsiteVis
       )}
       <span>客人用{LANGUAGE[visitor.locale] ?? visitor.locale}</span>
       {onFollowUp && (visitor.phone || visitor.email) && (
-        <button type="button" onClick={onFollowUp} className="rounded-full bg-[#00a884] px-3 py-0.5 font-semibold text-white">
+        <button type="button" onClick={onFollowUp} className="rounded-full bg-[color:var(--cm-accent)] px-3 py-0.5 font-semibold text-white">
           📣 回访优惠
         </button>
       )}
       {visitor.booking && (
-        <span className="font-semibold text-[#008069]">
+        <span className="font-semibold text-[color:var(--wb-link)]">
           想预约 {visitor.booking.date} {visitor.booking.time}
         </span>
       )}
@@ -92,7 +92,7 @@ export function WebsiteEstimateCard({ card: stored, held = false }: { card: Esti
       {card.kind === "team_quote" ? (
         <p data-testid="website-team-quote" className="mt-1 text-base font-semibold text-amber-800">没有线上价，要店里人工报价</p>
       ) : (
-        <p className="mt-1 text-base font-semibold text-[#008069]">{range(totalLow, totalHigh)}</p>
+        <p className="mt-1 text-base font-semibold text-[color:var(--wb-link)]">{range(totalLow, totalHigh)}</p>
       )}
       {card.discount && (
         <p data-testid="website-estimate-discount" className="text-xs font-semibold text-amber-800">

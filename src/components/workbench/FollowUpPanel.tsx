@@ -119,7 +119,7 @@ export function FollowUpPanel({ conversation, onClose, onChanged }: { conversati
     }
   }
 
-  const field = "w-full rounded-lg border border-[color:var(--wb-line)] bg-[#fff] px-3 py-1.5 text-sm text-[#111b21] focus:border-[#00a884] focus:outline-none";
+  const field = "w-full rounded-lg border border-[color:var(--wb-line)] bg-[#fff] px-3 py-1.5 text-sm text-[color:var(--cm-ink)] focus:border-[color:var(--cm-accent)] focus:outline-none";
   const history = conversation.followUps ?? [];
 
   return (
@@ -195,7 +195,7 @@ export function FollowUpPanel({ conversation, onClose, onChanged }: { conversati
                   type="button"
                   disabled={Boolean(busy) || !mailerReady || consentEnded}
                   onClick={() => void sendEmail()}
-                  className="rounded-full bg-[#00a884] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  className="rounded-full bg-[color:var(--cm-accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {busy === "send" ? "正在发送…" : `✉️ 发邮件给 ${visitor.email}`}
                 </button>
@@ -209,7 +209,7 @@ export function FollowUpPanel({ conversation, onClose, onChanged }: { conversati
               {visitor.phone && (
                 <>
                   <div className="flex flex-wrap gap-2">
-                    <a href={smsLink(visitor.phone, offer.sms)} className="rounded-full border border-[#00a884] bg-white px-4 py-1.5 text-xs font-semibold text-[#008069]">
+                    <a href={smsLink(visitor.phone, offer.sms)} className="rounded-full border border-[color:var(--cm-accent)] bg-white px-4 py-1.5 text-xs font-semibold text-[color:var(--wb-link)]">
                       💬 在手机上用 Google Messages 发
                     </a>
                     <button type="button" onClick={() => void copySms()} className="rounded-full border border-[color:var(--wb-line)] bg-white px-4 py-1.5 text-xs text-[color:var(--wb-icon)]">
@@ -253,7 +253,7 @@ export function FollowUpPanel({ conversation, onClose, onChanged }: { conversati
           <div className="grid content-start gap-2">
             <p className="text-xs text-[color:var(--wb-muted)]">邮件预览（客人收到的样子）{preview ? ` · 主题：${preview.subject}` : ""}</p>
             {preview ? (
-              <iframe title="邮件预览" sandbox="" srcDoc={preview.html} className="h-[34rem] w-full rounded-lg border border-[color:var(--wb-line)] bg-[#eceef2]" />
+              <iframe title="邮件预览" sandbox="" srcDoc={preview.html} className="h-[34rem] w-full rounded-lg border border-[color:var(--wb-line)] bg-[color:var(--cm-page)]" />
             ) : (
               <p className="text-[color:var(--wb-muted)]">正在生成预览…</p>
             )}
