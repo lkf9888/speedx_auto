@@ -132,6 +132,11 @@ export class ConversationStore {
     return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(summarize);
   }
 
+  /** Every conversation, for read-only counting (the dashboard summary). Do not change what it returns. */
+  async snapshot(): Promise<readonly Conversation[]> {
+    return [...(await this.all()).values()];
+  }
+
   async get(id: string): Promise<Conversation | null> {
     return (await this.all()).get(id) ?? null;
   }
