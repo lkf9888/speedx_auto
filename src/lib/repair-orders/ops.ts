@@ -11,7 +11,7 @@ import {
   lineForTotal,
   makeLine,
   newLineId,
-  percentDiscountLine,
+  percentDiscountLines,
   toCents,
   type DiscountScope,
   type LineKind,
@@ -110,9 +110,9 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
       }
       case "discount_percent": {
         const scope: DiscountScope = op.scope === "labor" || op.scope === "parts" ? op.scope : "all";
-        const line = percentDiscountLine({ lines }, op.percent, scope, op.description.trim() || undefined);
-        if (!line) return { error: "折扣比例要在 0 到 100 之间，而且要有可以打折的项目" };
-        lines.push(line);
+        const added = percentDiscountLines({ lines }, op.percent, scope, op.description.trim() || undefined);
+        if (!added.length) return { error: "折扣比例要在 0 到 100 之间，而且要有可以打折的项目" };
+        lines.push(...added);
         break;
       }
       case "discount_amount":

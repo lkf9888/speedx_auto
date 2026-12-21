@@ -399,11 +399,18 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 
   async function save() {
     setBusy(true);
+    // Lines first: if they're refused (a cut that needs the owner, someone else's edit), nothing on screen is lost.
+    const edited = header!;
+    const base = headerOf(order!);
     let ok = true;
-    if (headerDirty) ok = take(await call(`/api/workbench/orders/${id}`, { action: "header", header }), "已保存");
-    if (ok && docDirty) {
+    if (docDirty) {
       ok = take(await call(`/api/workbench/orders/${id}`, { action: "save", baseVersion: order!.version, doc, note: note.trim() || "改明细" }), "已保存为新版本");
       if (ok) setNote("");
+    }
+    if (ok && headerDirty) {
+      // Only the fields changed here, so a colleague's edit to another field isn't overwritten.
+      const changed = Object.fromEntries((Object.keys(edited) as Array<keyof OrderHeader>).filter((k) => edited[k] !== base[k]).map((k) => [k, edited[k]]));
+      if (!take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存")) setHeader(edited);
     }
     setBusy(false);
   }
@@ -670,7 +677,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                 ["receipt", "收据 PDF"],
               ] as const
             ).map(([kind, label]) => (
-              <button key={kind} type="button" disabled={pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
+              <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
                 {pdfBusy === kind ? "生成中…" : label}
               </button>
             ))}

@@ -29,7 +29,7 @@ import { SharePanel } from "./SharePanel";
 import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
-import { distinctJobs, orderDraftFromQuotes, PriceChoiceCard, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
+import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
 import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
@@ -1290,16 +1290,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     ))
                   )}
                   {distinctJobs(turn.quotes) === 1 && (
-                    <div className="ml-auto flex w-full max-w-xl justify-end">
-                      <button
-                        type="button"
-                        data-testid="make-order"
-                        onClick={() => void makeOrder(orderDraftFromQuotes(turn.quotes, active.priceTier ?? "retail", active.pricing), currentId)}
-                        className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-                      >
-                        🧾 转成工单（最便宜的有货选项，进去还能改）
-                      </button>
-                    </div>
+                    <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
                   )}
                   {turn.drafts?.map((draft) => (
                     <AlldataDraftCard key={draft.id} draft={draft} onCreated={(created) => markCreated(active.id, draft.id, created)} />

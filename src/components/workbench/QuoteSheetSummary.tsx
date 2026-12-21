@@ -62,11 +62,6 @@ function jobsOf(quotes: StaffQuote[], tier: PriceTier, custom: CustomPricing | n
   }));
 }
 
-/**
- * Every job quoted in one reply on one sheet (Kevin, 2026-11-14: front and
- * rear rotors as one quote): one option per job, cheapest in stock first, and
- * the grand total at the conversation's price, with a customer copy.
- */
 /** Each job with the option staff picked, or the cheapest new part in stock. */
 function chosenLines(jobs: ReturnType<typeof jobsOf>, picked: Record<string, string>) {
   return jobs.map((job) => {
@@ -92,11 +87,58 @@ export function orderDraftFromQuotes(quotes: StaffQuote[], tier: PriceTier, cust
   };
 }
 
+/**
+ * "转成工单" under a reply with one job: the options in stock to pick from
+ * (cheapest new part first, as the sheet picks), so the order gets the one
+ * the customer chose.
+ */
+export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder: (draft: OrderDraft) => Promise<void> | void }) {
+  const lines = chosenLines(jobsOf(quotes, tier, custom), {});
+  const job = lines[0];
+  const [pick, setPick] = useState(job?.chosen?.key ?? "");
+  const [making, setMaking] = useState(false);
+  if (!job) return null;
+  return (
+    <div className="ml-auto flex w-full max-w-xl flex-wrap items-center justify-end gap-2">
+      {job.options.length > 1 && (
+        <select aria-label="转成工单用哪个选项" value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-emerald-300 bg-white px-2 py-1 text-xs">
+          {job.options.map((o) => (
+            <option key={o.key} value={o.key}>
+              {[o.option.brand, o.option.label].filter(Boolean).join(" ") || "选项"} · {money(o.option.customerTotal)}
+            </option>
+          ))}
+        </select>
+      )}
+      <button
+        type="button"
+        data-testid="make-order"
+        disabled={making}
+        onClick={async () => {
+          setMaking(true);
+          try {
+            await onMakeOrder(orderDraftFromQuotes(quotes, tier, custom, pick ? { [job.key]: pick } : {}));
+          } finally {
+            setMaking(false);
+          }
+        }}
+        className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+      >
+        {making ? "正在建工单…" : "🧾 转成工单"}
+      </button>
+    </div>
+  );
+}
+
 export interface OrderDraft {
   vehicle: string;
   jobs: QuoteJob[];
 }
 
+/**
+ * Every job quoted in one reply on one sheet (Kevin, 2026-11-14: front and
+ * rear rotors as one quote): one option per job, cheapest in stock first, and
+ * the grand total at the conversation's price, with a customer copy.
+ */
 export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder?: (draft: OrderDraft) => Promise<void> | void }) {
   const jobs = jobsOf(quotes, tier, custom);
   const [picked, setPicked] = useState<Record<string, string>>({});

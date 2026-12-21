@@ -14,7 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { MessagesClient } from "@/lib/repair-chat/agent";
 import type { StaffUser } from "@/lib/workbench/access";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
-import { proposeOrderEdit, type OrderEditProposal } from "./ai";
+import { proposeOrderEdit, scrubDocForAi, scrubForAi, type OrderEditProposal } from "./ai";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
 import { applyOps } from "./ops";
 import {
@@ -116,6 +116,9 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
       if ("error" in parsed) return json({ error: "invalid", message: parsed.error }, 400);
       const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
       const source = typeof body.source === "string" ? body.source.trim().slice(0, 200) : "";
+      // A new order's own discounts follow the same $50 / 10% rule as later edits.
+      if (needsOwner({ lines: [] }, parsed.doc) && !isOwner(user))
+        return json({ error: "forbidden", message: `折扣 ${dollars(priceCut({ lines: [] }, parsed.doc))}，达到 ${dollars(ownerThreshold({ lines: [] }, parsed.doc))}（$50 或 10% 取小），需要老板账号来建这张单` }, 403);
       const order = await s.create({ header: readHeader(body.header), doc: parsed.doc, note: note || "新建", source }, user.email);
       deps.log({ action: "create", by: user.email, number: order.number, total: current(order).totals.total });
       return json({ order, shop: deps.shop() }, 201);
@@ -172,6 +175,8 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         const method = body.method as PaymentMethod;
         if (!PAYMENT_METHODS.includes(method) || method === "stripe") refuse("invalid", "请选收款方式");
         const receivedAt = typeof body.receivedAt === "string" && !Number.isNaN(Date.parse(body.receivedAt)) ? new Date(body.receivedAt).toISOString() : null;
+        if (order.status === "closed") refuse("invalid", "这张单已经结清了");
+        if (cents > balanceCents(order)) refuse("invalid", `收款超过待收的 ${dollars(Math.max(0, balanceCents(order)))}`);
         const balanceAfter = balanceCents(order) - cents;
         return {
           payment: { amountCents: cents, method, reference: String(body.reference ?? "").trim().slice(0, 200), note: String(body.note ?? "").trim().slice(0, 500), reverses: null, receivedAt },
@@ -232,7 +237,9 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
       // The editor may have unsaved lines: the proposal starts from what staff see.
       const parsed = body.doc === undefined ? { doc: current(order).doc } : readDoc(body.doc);
       if ("error" in parsed) return json({ error: "invalid", message: parsed.error }, 400);
-      const reply = await deps.propose(parsed.doc, message);
+      // The assistant sees lines and totals only, never who the customer is.
+      const known = [order.customerName, order.customerPhone, order.customerEmail, order.plate, order.vin];
+      const reply = await deps.propose(scrubDocForAi(parsed.doc, known), scrubForAi(message, known));
       if (!reply.ops.length) return json({ text: reply.text, proposal: null });
       const applied = applyOps(parsed.doc, reply.ops);
       if ("error" in applied) return json({ text: `${reply.summary || reply.text}（没法照做：${applied.error}）`, proposal: null });

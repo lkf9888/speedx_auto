@@ -86,7 +86,7 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
     if (!LINE_KINDS.includes(kind)) return { error: `第 ${n} 行类型不对` };
     const qty = Number(row.qty);
     const unitCents = Number(row.unitCents);
-    if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_QTY || Math.round(qty * 100) !== qty * 100) return { error: `第 ${n} 行数量要大于 0，最多两位小数` };
+    if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_QTY || Math.abs(Math.round(qty * 100) - qty * 100) > 1e-6) return { error: `第 ${n} 行数量要大于 0，最多两位小数` };
     if (!Number.isInteger(unitCents) || Math.abs(unitCents) > MAX_UNIT_CENTS) return { error: `第 ${n} 行单价不对` };
     if (kind === "discount" ? unitCents > 0 : unitCents < 0) return { error: kind === "discount" ? `第 ${n} 行折扣要填负数或 0` : `第 ${n} 行单价不能是负数（降价请加折扣行）` };
     let id = text(row.id, 40) || newLineId();
@@ -97,7 +97,7 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
       kind,
       description: text(row.description, 200),
       partNumber: text(row.partNumber, 60),
-      qty,
+      qty: Math.round(qty * 100) / 100,
       unitCents,
       gst: row.gst !== false,
       pst: row.pst !== false,
@@ -113,19 +113,23 @@ export function makeLine(kind: LineKind, description = "", qty = 1, unitCents = 
 
 /**
  * The line that brings the order to an agreed total after tax ("总共 500 含税"):
- * a discount (or, above the current total, an adjustment fee) with both taxes,
- * so its tax comes off too. Rounding can make an exact cent impossible; then
- * the closest total at or under the target is used.
+ * a discount (or, above the current total, an adjustment fee) taxed like the
+ * order is (GST if any line has GST, PST if any has PST), so its tax comes off
+ * too. Rounding can make an exact cent impossible; then the closest total at or
+ * under the target is used.
  */
 export function lineForTotal(doc: OrderDoc, targetCents: number, description = "价格调整"): OrderLine | null {
   const now = totalsOf(doc);
   if (targetCents === now.total) return null;
-  const rate = 1 + (GST_PERCENT + PST_PERCENT) / 100;
+  const priced = doc.lines.filter((l) => l.kind !== "discount");
+  const gst = priced.some((l) => l.gst);
+  const pst = priced.some((l) => l.pst);
+  const rate = 1 + ((gst ? GST_PERCENT : 0) + (pst ? PST_PERCENT : 0)) / 100;
   const guess = Math.round((targetCents - now.total) / rate);
   const tries: Array<{ line: OrderLine; total: number }> = [];
-  for (let delta = guess - 6; delta <= guess + 6; delta++) {
+  for (let delta = guess - 20; delta <= guess + 20; delta++) {
     if (delta === 0) continue;
-    const line = makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta));
+    const line = { ...makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), gst, pst };
     const total = totalsOf({ lines: [...doc.lines, line] }).total;
     if (total === targetCents) return line;
     tries.push({ line, total });
@@ -138,35 +142,64 @@ export function lineForTotal(doc: OrderDoc, targetCents: number, description = "
 export function lineForSubtotal(doc: OrderDoc, targetCents: number, description = "价格调整"): OrderLine | null {
   const delta = targetCents - totalsOf(doc).subtotal;
   if (delta === 0) return null;
-  return makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta));
+  const priced = doc.lines.filter((l) => l.kind !== "discount");
+  return { ...makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), gst: priced.some((l) => l.gst), pst: priced.some((l) => l.pst) };
 }
 
 export type DiscountScope = "all" | "labor" | "parts";
 
-/** A percentage off part of the order, as one discount line. */
-export function percentDiscountLine(doc: OrderDoc, percent: number, scope: DiscountScope, description?: string): OrderLine | null {
-  if (!(percent > 0 && percent <= 100)) return null;
-  const base = doc.lines
-    .filter((l) => l.kind !== "discount" && (scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part")))
-    .reduce((sum, l) => sum + lineAmount(l), 0);
-  const off = Math.round((base * percent) / 100);
-  if (off <= 0) return null;
+/**
+ * A percentage off part of the order, as discount lines: one per tax treatment
+ * of the lines it's on, so the discount only lowers the taxes those lines pay.
+ */
+export function percentDiscountLines(doc: OrderDoc, percent: number, scope: DiscountScope, description?: string): OrderLine[] {
+  if (!(percent > 0 && percent <= 100)) return [];
   const what = scope === "labor" ? "工时" : scope === "parts" ? "零件" : "整单";
-  return makeLine("discount", description || `${what} ${percent}% 折扣`, 1, off);
+  const groups = new Map<string, { gst: boolean; pst: boolean; base: number }>();
+  for (const l of doc.lines) {
+    if (l.kind === "discount" || !(scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part"))) continue;
+    const key = `${l.gst}|${l.pst}`;
+    const g = groups.get(key) ?? { gst: l.gst, pst: l.pst, base: 0 };
+    g.base += lineAmount(l);
+    groups.set(key, g);
+  }
+  const several = groups.size > 1;
+  return [...groups.values()].flatMap((g) => {
+    const off = Math.round((g.base * percent) / 100);
+    if (off <= 0) return [];
+    const taxNote = several ? (g.gst && g.pst ? "（含税项目）" : !g.gst && !g.pst ? "（免税项目）" : g.gst ? "（免 PST 项目）" : "（免 GST 项目）") : "";
+    return [{ ...makeLine("discount", (description || `${what} ${percent}% 折扣`) + taxNote, 1, off), gst: g.gst, pst: g.pst }];
+  });
 }
 
 /**
  * How much a new version cuts prices against the last one, before tax: price
- * drops on lines that stay, plus any growth in discounts. Lines removed or
- * added are a change of work, not a discount, and don't count.
+ * drops on lines that stay, plus any growth in discounts. A line removed and
+ * added back cheaper (same kind, same part number or description) is a price
+ * drop too. Other lines removed or added are a change of work and don't count.
  */
 export function priceCut(before: OrderDoc, after: OrderDoc): number {
   const old = new Map(before.lines.map((l) => [l.id, l]));
+  const kept = new Set(after.lines.map((l) => l.id));
+  const same = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const removed = before.lines.filter((l) => l.kind !== "discount" && !kept.has(l.id));
   let cut = 0;
   for (const line of after.lines) {
     if (line.kind === "discount") continue;
     const was = old.get(line.id);
-    if (was && was.kind !== "discount" && line.unitCents < was.unitCents) cut += Math.round((was.unitCents - line.unitCents) * line.qty);
+    if (was && was.kind !== "discount") {
+      if (line.unitCents < was.unitCents) cut += Math.round((was.unitCents - line.unitCents) * line.qty);
+      continue;
+    }
+    if (was) continue;
+    // A new line: is it one of the removed lines put back at a lower price?
+    const match = removed.findIndex(
+      (r) => r.kind === line.kind && ((r.partNumber && same(r.partNumber) === same(line.partNumber)) || (r.description && same(r.description) === same(line.description))),
+    );
+    if (match >= 0) {
+      cut += Math.max(0, lineAmount(removed[match]) - lineAmount(line));
+      removed.splice(match, 1);
+    }
   }
   const discounts = (doc: OrderDoc) => doc.lines.filter((l) => l.kind === "discount").reduce((sum, l) => sum - lineAmount(l), 0);
   cut += Math.max(0, discounts(after) - discounts(before));
@@ -175,12 +208,13 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
 
 /**
  * Kevin, 2026-11-17: a cut of $50 or 10% of the order, whichever is smaller, needs the owner.
- * The order is the saved subtotal, or the new lines before any discount when that is more
- * (a brand-new order starts empty, and its first discount is measured against what it's on).
+ * The order is the saved subtotal; a brand-new order (nothing saved yet) is measured
+ * against its own lines before any discount.
  */
 export function ownerThreshold(before: OrderDoc, after: OrderDoc = before): number {
   const gross = after.lines.filter((l) => l.kind !== "discount").reduce((sum, l) => sum + lineAmount(l), 0);
-  return Math.min(5000, Math.round(Math.max(0, totalsOf(before).subtotal, gross) * 0.1));
+  const base = before.lines.length ? totalsOf(before).subtotal : gross;
+  return Math.min(5000, Math.round(Math.max(0, base) * 0.1));
 }
 
 export function needsOwner(before: OrderDoc, after: OrderDoc): boolean {

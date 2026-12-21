@@ -77,6 +77,26 @@ export function docForPrompt(doc: OrderDoc): string {
   ].join("\n");
 }
 
+/**
+ * What the assistant may not see: the customer's name, phone, email, plate and VIN,
+ * wherever staff typed them (the request, a line's description or part number),
+ * plus anything shaped like a phone number, email or VIN.
+ */
+export function scrubForAi(text: string, known: string[]): string {
+  let out = text;
+  for (const value of known.map((v) => v.trim()).filter((v) => v.length >= 3).sort((a, b) => b.length - a.length)) {
+    out = out.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "[客人信息]");
+  }
+  return out
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[邮箱]")
+    .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, "[VIN]")
+    .replace(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, "[电话]");
+}
+
+export function scrubDocForAi(doc: OrderDoc, known: string[]): OrderDoc {
+  return { lines: doc.lines.map((l) => ({ ...l, description: scrubForAi(l.description, known), partNumber: scrubForAi(l.partNumber, known) })) };
+}
+
 export interface OrderEditProposal {
   text: string;
   summary: string;
