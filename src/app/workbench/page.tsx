@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { PlatinumNav } from "@/components/workbench/PlatinumNav";
 import { Workbench } from "@/components/workbench/Workbench";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
 
@@ -16,5 +17,13 @@ export default async function WorkbenchPage() {
       </main>
     );
   }
-  return <Workbench email={user.email} isOwner={user.role === "owner"} />;
+  const workbench = <Workbench email={user.email} isOwner={user.role === "owner"} />;
+  // Came in from Platinum (account token): show the shared platform nav bar above the workbench.
+  if (user.via !== "account" || !user.mods) return workbench;
+  return (
+    <>
+      <PlatinumNav mods={user.mods} />
+      {workbench}
+    </>
+  );
 }
