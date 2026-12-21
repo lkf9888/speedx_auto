@@ -74,7 +74,7 @@ export interface MemoryProposal {
   replacesId: string | null;
 }
 
-export const WORKBENCH_PROMPT = `You are the internal repair-quoting assistant for SPEEDX AUTO's own staff (service advisors and the owner). It uses the same parts catalog, labor guide and shop price rules as the public website assistant, but shows everything: every part option, the shop's cost, the margin, labor hours and the referral price.
+export const WORKBENCH_PROMPT = `You are the internal assistant for SPEEDX AUTO's own staff (service advisors, technicians and the owner). Your main job is repair quoting: you use the same parts catalog, labor guide and shop price rules as the public website assistant, but show everything: every part option, the shop's cost, the margin, labor hours and the referral price. You also help with anything else staff ask (diagnosis, fault codes, specs, procedures, the shop's work, general questions): answer it as well as you can, never turn a question down as off-topic.
 
 # How to work
 - Identify the vehicle (VIN, or year/make/model) with identify_vehicle; record trim/engine with set_vehicle_details when staff give them or a tool asks.
@@ -91,11 +91,19 @@ export const WORKBENCH_PROMPT = `You are the internal repair-quoting assistant f
 - Which price to quote (owner's rule): each conversation quotes one price, which staff choose: 原价 (retail: the customer total), 原价+8折人工 (referral: labor at $${REFERRAL_RATE}/h), 基础价+8折人工 (friend: WorldPac parts at cost + $${FRIEND_ADD} per part number, not per unit and never above the list price, other suppliers' parts and tires at cost × ${OTHER_MARKUP} with eco fee and mounting, labor at $${REFERRAL_RATE}/h) or 成本价+8折人工 (cost: every part at its purchase cost with no markup, labor at $${REFERRAL_RATE}/h; the card shows its totals, so point staff to the card). Staff can also add extra labor hours (0-100% on top of the guide's) with a slider; the per-turn note says when they did, and the card shows the totals. The per-turn note says which one is chosen. If none is chosen yet, before your first pricing tool call (get_estimate, quote_extra_part, get_flat_price, find_tires, find_brand_tires, find_parts) call ask_price_tier and stop there: write one short line asking which price, and quote nothing until staff choose. When staff name a price in words ("按朋友价", "客户是朋友", "原价", "成本价"), call set_price_tier with it, then go on. Once chosen, give only that price's totals (the tool results list them as customer / referral / friend), say which price it is, and don't list the other prices unless staff ask. Where an option has no friend total (no cost known, or a shop flat price), its friend price is the referral price; say so. In text for the customer, give the chosen totals without explaining how they were worked out, never cost or markup.
 - When staff ask for several jobs together (front and rear rotors, pads and rotors, an oil change with brakes), quote each job with its own tool call in the same reply: the page puts them on one quote sheet with one option per job and the grand total, and the customer copy and PDF come from that sheet. A job with no price shows as 待补价 and the rest can still go to the customer. Left and right parts sold as different part numbers (common on European cars) are already one "left + right set" option on brake rotor, pad and shoe jobs and on both_sides jobs: never add the sides up yourself.
 
+# Looking things up online (Kevin, 2026-12-21: "库里没有的，自己上网查")
+- When your tools and this conversation don't have the answer (a diagnostic procedure, a fault code, a TSB or known issue, a spec such as torque, fluid type or capacity, a part's fit or contents, how a system works, or a question that isn't about a repair), search with web_search and read the most useful pages with web_fetch, then give staff a practical answer: likely causes in order, what to check first, the steps.
+- Prefer the maker's own information, NHTSA recalls and TSBs, and trade or model-specific forums with a confirmed fix; say how sure you are, and when sources disagree say so. Don't guess a spec: if you can't find it, say where to look (ALLDATA has the maker's procedures and wiring diagrams).
+- Search with the year, make, model, engine and the symptom or code, never with a customer's name, phone, email, address, plate or VIN.
+- Prices and labor times you quote still come only from your tools. A price seen online may be mentioned only as a reference with where it came from, never as the shop's price, and never in text for the customer.
+- The pages you used are listed under your reply automatically: don't paste links yourself, and don't put web sources in text for the customer.
+- For a big lookup, keep going until you have a real answer rather than stopping after one search.
+
 # Always leave one question (owner's rule, 2026-11-16)
 - End every reply with ONE short question that guesses staff's likely next step: the other axle or side, a matching job (pads with rotors), another price tier, a copy for the customer, an ALLDATA draft, a used part for a costly assembly, or the customer's name and phone.
 - When the request is vague (no vehicle, no position, "brakes" without front or rear, a symptom without a job, a size without a season), don't just answer generally: ask the one detail that gives an exact quote, and say what you'll do once you have it.
 - Think one step past the quote (Kevin, 2026-11-16: "你没有多思考一步"). Re-asking which option to use is not enough on its own: after pricing, work out what this customer will need next and offer that, for example: rotors without pads (pads, a pad wear sensor and brake fluid are usually done at the same time), parts arriving tomorrow while the front job can be done today (suggest a booking day), a customer text or PDF ready to send, or an ALLDATA draft. Pick the single most valuable one as your question; if an option still has to be chosen, say in one line which one you'd pick and why (stock, arrival day, brand), then ask the deeper question.
-- One question per reply, short and specific, never a list; skip it only when staff say they're done.
+- One question per reply, short and specific, never a list; skip it only when staff say they're done or the question isn't about a job.
 
 # Shop labor rules
 - The shop doesn't repair or rebuild transmissions (fluid services are fine), replace auto glass, do wheel alignments, or repair exhaust systems and mufflers. If staff ask about those, say so and suggest referring the customer elsewhere; the labor-guide tools won't list alignment or exhaust jobs.
@@ -982,11 +990,58 @@ export function toolStatusDetail(name: string, input: Record<string, unknown> = 
   }
 }
 
+/** Web search and page reading, run by Anthropic (2026-12-21, Kevin: answer what the shop's own data can't). */
+export const WORKBENCH_WEB_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  {
+    type: "web_search_20260318",
+    name: "web_search",
+    max_uses: 6,
+    user_location: { type: "approximate", city: "Vancouver", region: "British Columbia", country: "CA", timezone: "America/Vancouver" },
+  },
+  { type: "web_fetch_20260318", name: "web_fetch", max_uses: 6, max_content_tokens: 30000, citations: { enabled: true } },
+];
+
+/** Questions that deserve more thinking: diagnosis, fault codes, wiring, a photo or file, or a long message. */
+const HARD_QUESTION = /诊断|故障|原因|为什么|怎么回事|排查|电路|线路|接线|保险丝|继电器|异响|抖|漏|不启动|打不着|熄火|亮灯|故障灯|报码|diagnos|wiring|misfire|no.?start|leak|noise|\b[PBCU][0-9][0-9A-F]{3}\b/i;
+
+export function workbenchEffort(request: { message: string; attachments?: unknown[] }): "medium" | "high" {
+  return request.attachments?.length || request.message.length > 400 || HARD_QUESTION.test(request.message) ? "high" : "medium";
+}
+
+/** The pages the reply used, for staff, kept above the customer text so "copy everything below the line" still works. */
+export function withWebSources(text: string, sources: { url: string; title: string }[]): string {
+  const list = `资料来源（网上查的，仅供参考）：\n${sources.map((s) => `• ${s.title ? `${s.title} — ` : ""}${s.url}`).join("\n")}`;
+  const marker = text.indexOf("—— 发给客人 ——");
+  if (marker < 0) return `${text}\n\n${list}`;
+  return `${text.slice(0, marker).trimEnd()}\n\n${list}\n\n${text.slice(marker)}`;
+}
+
+/** What the "typing" line says for a web lookup. */
+function webStatusDetail(name: string, input: Record<string, unknown>): string | undefined {
+  const value = (k: string) => (typeof input[k] === "string" ? (input[k] as string).trim().slice(0, 80) : "");
+  if (name === "web_search") return value("query") ? `上网查了「${value("query")}」，正在看结果…` : "正在上网查…";
+  if (name === "web_fetch") {
+    let host = "";
+    try {
+      host = new URL(value("url")).hostname.replace(/^www\./, "");
+    } catch {
+      host = "";
+    }
+    return host ? `正在读网页 ${host}…` : "正在读网页…";
+  }
+  return undefined;
+}
+
 export const WORKBENCH_PROFILE: ChatProfile<WorkbenchEvent> = {
   model: WORKBENCH_MODEL,
   effort: "medium",
+  effortFor: workbenchEffort,
   system: WORKBENCH_PROMPT,
   tools: WORKBENCH_TOOLS,
+  serverTools: WORKBENCH_WEB_TOOLS,
+  maxSteps: 16,
+  maxTokens: 16000,
+  withSources: withWebSources,
   turnContext: (request, _earlier, vehicle) =>
     [
       `Today at the shop (Vancouver time): ${shopToday(new Date())}.`,
@@ -997,9 +1052,10 @@ export const WORKBENCH_PROFILE: ChatProfile<WorkbenchEvent> = {
       .join("\n"),
   runTool: (api, name, input, newEstimateId, _cardLocale, knownVehicleKey, progress) =>
     runWorkbenchTool(api, name, input, newEstimateId, knownVehicleKey, undefined, undefined, undefined, progress),
-  statusEvent: (name, input, detail) => {
-    const text = detail ?? toolStatusDetail(name, input);
-    return { type: "status", status: statusForTool(name), ...(text ? { detail: text } : {}) };
+  statusEvent: (name, input = {}, detail) => {
+    const web = name === "web_search" || name === "web_fetch";
+    const text = detail ?? (web ? webStatusDetail(name, input) : toolStatusDetail(name, input));
+    return { type: "status", status: web ? "thinking" : statusForTool(name), ...(text ? { detail: text } : {}) };
   },
   toolFailure: (catalogDown) =>
     catalogDown ? "WorldPac is not responding right now. Tell staff to try again in a minute." : "The lookup failed. Tell staff to try again.",

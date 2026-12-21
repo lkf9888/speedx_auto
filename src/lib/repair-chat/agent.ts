@@ -25,6 +25,48 @@ export function fallbackOptions(model: string) {
     : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
 }
 const MAX_STEPS = 8;
+const MAX_SOURCES = 6;
+
+/** Text of the final response: what comes after the last web lookup (the answer, not "let me search"), with cited fragments joined back into sentences. */
+export function replyText(content: Anthropic.Beta.BetaContentBlock[]): string {
+  const lastLookup = content.reduce((last, block, i) => (block.type === "server_tool_use" || block.type.endsWith("_tool_result") ? i : last), -1);
+  const after = content.slice(lastLookup + 1).filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text");
+  const blocks = after.some((b) => b.text.trim()) ? after : content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text");
+  // Citations split one paragraph into several blocks: join those without a line break.
+  return blocks.reduce((out, b, i) => {
+    if (i === 0) return b.text;
+    const cited = (b.citations?.length ?? 0) > 0 || (blocks[i - 1].citations?.length ?? 0) > 0;
+    return out + (cited ? "" : "\n") + b.text;
+  }, "");
+}
+
+/** Pages the reply cites or the model fetched, in order, without repeats. */
+export function webSources(responses: Anthropic.Beta.BetaContentBlock[][]): WebSource[] {
+  const found = new Map<string, string>();
+  const add = (url: string | undefined, title: string | null | undefined) => {
+    if (!url || !/^https?:\/\//.test(url) || found.has(url)) return;
+    found.set(url, (title ?? "").replace(/\s+/g, " ").trim().slice(0, 120));
+  };
+  for (const content of responses) {
+    for (const block of content) {
+      if (block.type === "text") for (const c of block.citations ?? []) if (c.type === "web_search_result_location") add(c.url, c.title);
+      if (block.type === "web_fetch_tool_result" && block.content.type === "web_fetch_result") add(block.content.url, block.content.content.title);
+    }
+  }
+  return [...found].slice(0, MAX_SOURCES).map(([url, title]) => ({ url, title }));
+}
+
+/** Logged for each web lookup: the tool and, for a fetch, the site only (never the query, which can carry what staff typed). */
+function logServerTool(block: Anthropic.Beta.BetaServerToolUseBlock): void {
+  const url = typeof (block.input as { url?: unknown }).url === "string" ? (block.input as { url: string }).url : "";
+  let host = "";
+  try {
+    host = url ? new URL(url).hostname : "";
+  } catch {
+    host = "";
+  }
+  console.info("chat server tool", block.name, host);
+}
 
 const LANGUAGE_LOCALE: Record<string, "en" | "zh-CN" | "zh-TW"> = {
   English: "en",
@@ -72,11 +114,29 @@ export interface ChatResult<E = ChatEvent> {
  * How a chat behaves: the public estimate assistant and the staff workbench
  * share the loop below and differ only here (model, instructions, tools).
  */
+export type Effort = "low" | "medium" | "high" | "xhigh";
+
+/** A page the model read or cited while answering, listed under the reply. */
+export interface WebSource {
+  url: string;
+  title: string;
+}
+
 export interface ChatProfile<E extends { type: string }> {
   model: string;
-  effort: "low" | "medium" | "high";
+  effort: Effort;
+  /** A harder question can get more thinking than the profile's default (workbench: diagnosis, fault codes, photos). */
+  effortFor?(request: ChatRequest): Effort;
   system: string;
   tools: Anthropic.Beta.BetaTool[];
+  /** Tools Anthropic runs itself (web search and web fetch); only the staff workbench has them. */
+  serverTools?: Anthropic.Beta.BetaToolUnion[];
+  /** Model calls per reply (default 8). */
+  maxSteps?: number;
+  /** Output tokens per model call (default 8000). */
+  maxTokens?: number;
+  /** Adds the web pages the reply used to its text (workbench). Only called when there are some. */
+  withSources?(text: string, sources: WebSource[]): string;
   /** Per-turn system note (language, known vehicle, date…). */
   turnContext(request: ChatRequest, earlierCustomerMessages: string[], vehicle: { key: string; label: string } | null): string;
   runTool(
@@ -314,23 +374,41 @@ export async function runChat<E extends { type: string } = ChatEvent>(
     return { text: warning ? `${warning}\n\n${scripted}` : scripted, events };
   }
 
-  for (let step = 0; step < MAX_STEPS; step += 1) {
+  const effort = profile.effortFor?.(request) ?? profile.effort;
+  const tools: Anthropic.Beta.BetaToolUnion[] = [...profile.tools, ...(profile.serverTools ?? [])];
+  // Web lookups run code in a container; a resumed or later call in this reply reuses it.
+  let container: string | undefined;
+  const turnContent: Anthropic.Beta.BetaContentBlock[][] = [];
+
+  for (let step = 0; step < (profile.maxSteps ?? MAX_STEPS); step += 1) {
     const response = await client.beta.messages.create({
       model: profile.model,
-      max_tokens: 8000,
+      max_tokens: profile.maxTokens ?? 8000,
       system: [{ type: "text", text: profile.system, cache_control: { type: "ephemeral" } }],
-      tools: profile.tools,
+      tools,
       messages,
-      output_config: { effort: profile.effort },
+      output_config: { effort },
+      ...(container ? { container } : {}),
       ...fallbackOptions(profile.model),
     });
 
     if (response.stop_reason === "refusal") {
       return { text: "", events };
     }
+    if (response.container?.id) container = response.container.id;
+    turnContent.push(response.content);
 
     // Append the full content unchanged so thinking blocks stay valid in this turn.
     messages.push({ role: "assistant", content: response.content });
+
+    // What the model looked up on the web in this call (it already ran on Anthropic's side).
+    for (const block of response.content) {
+      if (block.type !== "server_tool_use" || (block.name !== "web_search" && block.name !== "web_fetch")) continue;
+      logServerTool(block);
+      emit(profile.statusEvent(block.name, (block.input ?? {}) as Record<string, unknown>));
+    }
+    // A long web lookup paused the turn: send the same conversation back and the server carries on.
+    if (response.stop_reason === "pause_turn") continue;
 
     const toolUses = response.content.filter(
       (block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use",
@@ -340,14 +418,11 @@ export async function runChat<E extends { type: string } = ChatEvent>(
       // their amount from orderNote on the pricing tools' results.
       profile.finishTurn?.([...events], newEstimateId, cardLocale).forEach(emit);
       const warning = profile.preface?.(request.message, language) ?? null;
-      const plain = toPlainText(
-        response.content
-          .filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === "text")
-          .map((block) => block.text)
-          .join("\n"),
-      );
+      const plain = toPlainText(replyText(response.content));
       const answer = matchScript(profile.checkReply ? profile.checkReply(plain, language) : plain, language);
-      const complete = profile.completeReply ? profile.completeReply(answer, events, language) : answer;
+      const completed = profile.completeReply ? profile.completeReply(answer, events, language) : answer;
+      const sources = profile.withSources ? webSources(turnContent) : [];
+      const complete = sources.length && profile.withSources ? profile.withSources(completed, sources) : completed;
       const text = warning ? `${warning}\n\n${complete}` : complete;
       return { text, events };
     }
