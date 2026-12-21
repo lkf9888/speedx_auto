@@ -326,25 +326,164 @@
 }
 
 /* ---- Repair workbench colour modes ----
-   Light is the WhatsApp Web look. Dark re-points the grey and white tokens the
-   workbench's cards already use (white, ink-*, brand-*, emerald/amber/red), so
-   every card follows without its own dark styles. */
+   Light is the shared "Car Manager" theme (tokens copied from
+   auto-manager/design/cm-theme.css, the source of truth). The block re-points
+   the Tailwind colours the workbench cards already use (ink-*, brand-*,
+   emerald/amber/red, sky, slate/neutral) to the Car Manager palette, so every
+   card follows without per-card colour classes. Dark re-points the same tokens
+   again. `.cm-theme` is on the workbench <body>; `.wb-root` also carries the
+   tokens for the shared-conversation page, which has its own layout. */
+.cm-theme,
 .wb-root {
-  --wb-outer: #d1d7db;
-  --wb-panel: #ffffff;
-  --wb-header: #f0f2f5;
-  --wb-border: #e9edef;
-  --wb-line: #d1d7db;
-  --wb-notice: #fff5c4;
-  --wb-icon: #54656f;
-  --wb-muted: #667781;
-  --wb-text: #111b21;
-  --wb-text2: #3b4a54;
-  --wb-avatar: #dfe5e7;
-  --wb-hover: #f5f6f6;
-  --wb-input: #ffffff;
-  --wb-menu: #ffffff;
+  --cm-ink: #1c2430;
+  --cm-text: #2a3440;
+  --cm-mute: #5d6875;
+  --cm-faint: #8a949e;
+  --cm-page: #eef1f4;
+  --cm-paper: #ffffff;
+  --cm-sunk: #f5f7f9;
+  --cm-line: #d5dbe1;
+  --cm-accent: #2f5d7c;
+  --cm-accent-d: #234a64;
+  --cm-accent-soft: #e7eff5;
+  --cm-on-accent: #ffffff;
+  --cm-ok: #1f7a55;   --cm-ok-bg: #e4f3eb;
+  --cm-warn: #8a5a00; --cm-warn-bg: #fff2d6;
+  --cm-bad: #a3312f;  --cm-bad-bg: #fbe8e7;
+  --cm-off: #8a949e;  --cm-off-bg: #eef1f4;
+  --cm-r-sm: 6px; --cm-r: 10px; --cm-r-lg: 14px;
+  --cm-shadow: 0 1px 2px rgba(28, 36, 48, 0.06), 0 2px 8px rgba(28, 36, 48, 0.05);
+  --cm-font: -apple-system, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+
+  font-family: var(--cm-font);
+  --radius-md: var(--cm-r-sm);
+  --radius-lg: var(--cm-r);
+  --radius-xl: var(--cm-r-lg);
+
+  /* Neutrals */
+  --color-ink-50: var(--cm-sunk);
+  --color-ink-100: var(--cm-page);
+  --color-ink-200: var(--cm-line);
+  --color-ink-300: #b6bec7;
+  --color-ink-400: var(--cm-faint);
+  --color-ink-500: var(--cm-mute);
+  --color-ink-600: var(--cm-mute);
+  --color-ink-700: var(--cm-text);
+  --color-ink-800: var(--cm-text);
+  --color-ink-900: var(--cm-ink);
+  --color-slate-50: var(--cm-sunk);
+  --color-slate-100: var(--cm-page);
+  --color-slate-200: var(--cm-line);
+  --color-slate-300: #b6bec7;
+  --color-slate-400: var(--cm-faint);
+  --color-slate-500: var(--cm-mute);
+  --color-slate-600: #4a5562;
+  --color-slate-700: var(--cm-text);
+  --color-neutral-200: var(--cm-off-bg);
+  --color-neutral-300: var(--cm-line);
+  --color-neutral-500: var(--cm-off);
+  --color-neutral-700: var(--cm-text);
+
+  /* Primary accent (brand purple and the sky "info" blue both become steel blue) */
+  --color-brand-50: var(--cm-accent-soft);
+  --color-brand-100: #d6e3ed;
+  --color-brand-200: #b4cbdb;
+  --color-brand-300: #8aadc4;
+  --color-brand-400: #5b88a6;
+  --color-brand-500: var(--cm-accent);
+  --color-brand-600: var(--cm-accent);
+  --color-brand-700: var(--cm-accent-d);
+  --color-brand-800: #1b394d;
+  --color-brand-900: #142a39;
+  --color-sky-50: var(--cm-accent-soft);
+  --color-sky-100: #d6e3ed;
+  --color-sky-200: #b4cbdb;
+  --color-sky-300: #8aadc4;
+  --color-sky-600: var(--cm-accent);
+  --color-sky-700: var(--cm-accent);
+  --color-sky-800: var(--cm-accent-d);
+  --color-sky-900: #1b394d;
+
+  /* Status: ok */
+  --color-emerald-50: var(--cm-ok-bg);
+  --color-emerald-100: #d2eadd;
+  --color-emerald-200: #b3d9c4;
+  --color-emerald-300: #8fd3b0; /* text on the dark quote-sheet panel */
+  --color-emerald-500: #2a9468;
+  --color-emerald-600: var(--cm-ok);
+  --color-emerald-700: var(--cm-ok);
+  --color-emerald-800: #186244;
+  --color-emerald-900: #134d36;
+  /* Status: warn */
+  --color-amber-50: var(--cm-warn-bg);
+  --color-amber-100: #ffe8b8;
+  --color-amber-300: #e8c27a; /* also text on the dark quote-sheet panel */
+  --color-amber-400: #d9a441;
+  --color-amber-500: #b87a0a;
+  --color-amber-600: #9c6600;
+  --color-amber-700: var(--cm-warn);
+  --color-amber-800: #744b00;
+  --color-amber-900: #5e3d00;
+  /* Status: bad */
+  --color-red-50: var(--cm-bad-bg);
+  --color-red-100: #f6d3d1;
+  --color-red-300: #e3a5a3;
+  --color-red-500: #c2413e;
+  --color-red-600: var(--cm-bad);
+  --color-red-700: var(--cm-bad);
+  --color-red-800: #8a2826;
+  --color-red-900: #6e201f;
+  --color-rose-50: var(--cm-bad-bg);
+  --color-rose-100: #f6d3d1;
+  --color-rose-300: #e3a5a3;
+  --color-rose-600: var(--cm-bad);
+  --color-rose-700: var(--cm-bad);
+  --color-rose-900: #6e201f;
+}
+
+.wb-root {
+  --wb-outer: var(--cm-page);
+  --wb-panel: var(--cm-paper);
+  --wb-header: var(--cm-sunk);
+  --wb-border: #e3e8ec;
+  --wb-line: var(--cm-line);
+  --wb-notice: var(--cm-warn-bg);
+  --wb-icon: var(--cm-mute);
+  --wb-muted: var(--cm-mute);
+  --wb-text: var(--cm-ink);
+  --wb-text2: var(--cm-text);
+  --wb-avatar: #e1e6eb;
+  --wb-hover: #f0f3f6;
+  --wb-input: var(--cm-paper);
+  --wb-menu: var(--cm-paper);
+  --wb-link: var(--cm-accent);
   color-scheme: light;
+
+  --wa-bg: var(--cm-page);
+  --wa-dot: rgba(28, 36, 48, 0.05);
+  --wa-dot2: rgba(28, 36, 48, 0.035);
+  --wa-in: var(--cm-paper);
+  --wa-out: var(--cm-accent-soft);
+  --wa-ai: var(--cm-paper);
+  --wa-ai-name: var(--cm-accent);
+  --wa-text: var(--cm-ink);
+  --wa-meta: var(--cm-mute);
+}
+
+/* Assistant replies: a white card with a border, no speech tail. */
+.wb-root .wa-bubble-ai {
+  border: 1px solid var(--wb-line);
+  border-top-right-radius: 0.5rem;
+}
+.wb-root .wa-bubble-out.wa-bubble-ai::before {
+  display: none;
+}
+
+/* The signed-in staff member's own messages: steel-blue bubble, white text. */
+.wb-root .wa-bubble-own {
+  --wa-out: var(--cm-accent);
+  --wa-text: var(--cm-on-accent);
+  --wa-meta: rgba(255, 255, 255, 0.78);
 }
 
 .wb-root[data-theme="dark"] {
@@ -362,13 +501,14 @@
   --wb-hover: #2a3942;
   --wb-input: #2a3942;
   --wb-menu: #233138;
+  --wb-link: #8fb6d1;
   color-scheme: dark;
 
   --wa-bg: #0b141a;
   --wa-dot: rgba(255, 255, 255, 0.045);
   --wa-dot2: rgba(255, 255, 255, 0.03);
   --wa-in: #202c33;
-  --wa-out: #005c4b;
+  --wa-out: #1e3a4f;
   --wa-ai: #1d3a52;
   --wa-ai-name: #8fd0ff;
   --wa-text: #e9edef;
@@ -385,15 +525,15 @@
   --color-ink-700: #d1d9dd;
   --color-ink-800: #e1e7ea;
   --color-ink-900: #e9edef;
-  --color-brand-50: #26204f;
-  --color-brand-100: #322a6b;
-  --color-brand-200: #4a3fa0;
-  --color-brand-300: #7d6df0;
-  --color-brand-400: #9b8cff;
-  --color-brand-500: #aa9dff;
-  --color-brand-600: #b8adff;
-  --color-brand-700: #c9c0ff;
-  --color-brand-800: #d9d3ff;
+  --color-brand-50: #16283a;
+  --color-brand-100: #1e3448;
+  --color-brand-200: #2b4a63;
+  --color-brand-300: #4f7d9e;
+  --color-brand-400: #7aa7c7;
+  --color-brand-500: #8fb6d1;
+  --color-brand-600: #a3c3da;
+  --color-brand-700: #b9d2e4;
+  --color-brand-800: #cfe0ec;
   --color-emerald-50: #0f3a2e;
   --color-emerald-100: #14503e;
   --color-emerald-200: #1f6b54;

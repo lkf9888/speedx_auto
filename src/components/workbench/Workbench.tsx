@@ -836,7 +836,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 startConversation();
                 setShowList(false);
               }}
-              className="shrink-0 rounded-full bg-[#00a884] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#008069]"
+              className="shrink-0 rounded-full bg-[color:var(--cm-accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[color:var(--cm-accent-d)]"
             >
               + 新会话
             </button>
@@ -889,7 +889,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                         {c.website !== undefined && ((c.follow ?? "new") !== "new" || c.contactAt !== undefined) && <FollowChip state={c.follow ?? "new"} className="mr-1" />}
                         {c.website !== undefined &&
                           (c.website ? (
-                            <span className="mr-1 rounded bg-[#00a884]/15 px-1 text-xs font-semibold text-[#008069]">网站 · {c.website}</span>
+                            <span className="mr-1 rounded bg-[color:var(--cm-accent-soft)] px-1 text-xs font-semibold text-[color:var(--wb-link)]">网站 · {c.website}</span>
                           ) : (
                             <span data-testid="no-contact-tag" className="mr-1 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">网站 · 未留电话</span>
                           ))}
@@ -897,7 +897,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       </span>
                       <span className="shrink-0 text-xs text-[color:var(--wb-muted)]">{timeLabel(c.updatedAt)}</span>
                     </span>
-                    <span className={`block truncate text-sm ${pending[c.id] || serverPending[c.id] ? "text-[#00a884]" : "text-[color:var(--wb-muted)]"}`}>
+                    <span className={`block truncate text-sm ${pending[c.id] || serverPending[c.id] ? "text-[color:var(--wb-link)]" : "text-[color:var(--wb-muted)]"}`}>
                       {pending[c.id]
                         ? "查询中…"
                         : serverPending[c.id]
@@ -963,7 +963,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) renameConversation(active.id, renaming.title);
                     else if (e.key === "Escape") setRenaming(null);
                   }}
-                  className="w-full rounded-md border border-[#00a884] bg-[color:var(--wb-input)] px-2 py-1 text-[0.95rem] text-[color:var(--wb-text)] focus:outline-none"
+                  className="w-full rounded-md border border-[color:var(--cm-accent)] bg-[color:var(--wb-input)] px-2 py-1 text-[0.95rem] text-[color:var(--wb-text)] focus:outline-none"
                 />
               ) : (
                 <p
@@ -1056,7 +1056,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                         setShowMore(false);
                         item.run();
                       }}
-                      className="block w-full px-4 py-3 text-left text-[#111b21] hover:bg-slate-100"
+                      className="block w-full px-4 py-3 text-left text-[color:var(--wb-text)] hover:bg-slate-100"
                     >
                       {item.label}
                     </button>
@@ -1078,7 +1078,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
                   </svg>
                   {active.shares?.some((link) => link.expiresAt > Date.now()) && (
-                    <span aria-hidden data-testid="shared-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#00a884]" />
+                    <span aria-hidden data-testid="shared-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[color:var(--cm-accent)]" />
                   )}
                 </button>
                 <button
@@ -1117,7 +1117,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
 
           <main className="wa-chat-bg flex-1 space-y-2 overflow-y-auto px-3 py-4 sm:px-6">
             {dragging && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#00a884]/15 text-lg font-semibold text-[#008069]">
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[color:var(--cm-accent-soft)] text-lg font-semibold text-[color:var(--wb-link)]">
                 松开鼠标，把文件发给助手
               </div>
             )}
@@ -1139,7 +1139,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       key={s}
                       type="button"
                       onClick={() => void send(s)}
-                      className="rounded-full bg-white px-3.5 py-1.5 text-[#008069] shadow-[0_1px_0.5px_rgba(11,20,26,0.2)] hover:bg-[color:var(--wb-hover)]"
+                      className="rounded-full bg-white px-3.5 py-1.5 text-[color:var(--wb-link)] shadow-[0_1px_0.5px_rgba(11,20,26,0.2)] hover:bg-[color:var(--wb-hover)]"
                     >
                       {s}
                     </button>
@@ -1175,7 +1175,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </div>
               ) : turn.role === "user" && turn.author === email ? (
                 <div key={turn.id ?? index} className="flex justify-end" data-side="right">
-                  <div className="wa-bubble wa-bubble-out max-w-[85%] sm:max-w-[70%]" data-testid="own-message">
+                  <div className="wa-bubble wa-bubble-out wa-bubble-own max-w-[85%] sm:max-w-[70%]" data-testid="own-message">
                     {turn.attachments?.length ? <SentFiles files={turn.attachments} /> : null}
                     {turn.text && <p className="whitespace-pre-wrap">{turn.text}</p>}
                     <Meta at={turn.at} sent />
@@ -1196,7 +1196,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 <div key={turn.id ?? index} className="space-y-2" data-side="right">
                   {turn.text && (
                     <div className={`wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%] ${turn.held ? HELD_GREY : ""}`} data-testid="ai-message" data-held={turn.held ? "true" : undefined}>
-                      <p className="text-xs font-semibold text-[color:var(--wa-ai-name,#027eb5)]">🤖 {turn.source === "website" ? "网站 AI 客服" : "AI 助手"}</p>
+                      <p className="text-xs font-semibold text-[color:var(--wa-ai-name,var(--cm-accent))]">🤖 {turn.source === "website" ? "网站 AI 客服" : "AI 助手"}</p>
                       {turn.held && <HeldNotice />}
                       <p className="whitespace-pre-wrap">{turn.text}</p>
                       <Meta at={turn.at} />
@@ -1376,13 +1376,13 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 rows={1}
                 maxLength={2000}
                 placeholder="车型+项目 / VIN / 尺寸 / 照片"
-                className="max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-[1.4rem] border-0 bg-[color:var(--wb-input)] px-4 py-[0.7rem] text-base leading-5 text-[color:var(--wb-text)] sm:text-sm placeholder:text-[color:var(--wb-muted)] focus:outline-none focus:ring-2 focus:ring-[#00a884]/40"
+                className="max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-[1.4rem] border-0 bg-[color:var(--wb-input)] px-4 py-[0.7rem] text-base leading-5 text-[color:var(--wb-text)] sm:text-sm placeholder:text-[color:var(--wb-muted)] focus:outline-none focus:ring-2 focus:ring-[color:var(--cm-accent)]/40"
               />
               <button
                 type="submit"
                 aria-label="查询"
                 disabled={!canSend}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white transition-colors hover:bg-[#008069] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[color:var(--cm-accent)] text-white transition-colors hover:bg-[color:var(--cm-accent-d)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                   <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15 12 3.4 13.9z" />
@@ -1508,7 +1508,7 @@ function Meta({ at, sent = false }: { at?: number; sent?: boolean }) {
     <span className="wa-meta">
       {time}
       {sent && (
-        <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="#53bdeb" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M1 6l3 3 6-7M6.5 8.5l.5.5 6-7" />
         </svg>
       )}

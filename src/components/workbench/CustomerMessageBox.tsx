@@ -90,7 +90,7 @@ export function CustomerMessageBox({
           type="button"
           onClick={() => void send()}
           disabled={blocked || busy || !text.trim()}
-          className="shrink-0 rounded-lg bg-[#00a884] px-3 py-2 text-sm font-semibold text-white hover:bg-[#008069] disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-[color:var(--cm-accent)] px-3 py-2 text-sm font-semibold text-white hover:bg-[color:var(--cm-accent-d)] disabled:opacity-50"
         >
           {busy ? "发送中…" : "确认发送"}
         </button>

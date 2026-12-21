@@ -97,7 +97,7 @@ function ChangeLine({ change, rules, today }: { change: HouseRuleChange; rules: 
   const phone = toEveryone ? "" : typed.replace(/\D/g, "") || (change.action === "update" ? (old?.customerPhone ?? "") : "");
   return (
     <li>
-      <span className="font-semibold text-[#027eb5]">{change.action === "add" ? "新增" : "修改"}</span>{" "}
+      <span className="font-semibold text-[color:var(--wb-link)]">{change.action === "add" ? "新增" : "修改"}</span>{" "}
       <span className="font-semibold">{rule.title}</span>
       <span className="text-[color:var(--wb-muted)]">（{KIND[rule.kind ?? "note"]?.label ?? "规则"} · {when(rule, today)}{phone ? ` · ${tail(phone)}` : ""}）</span>
       {toEveryone && old?.customerPhone && <span className="ml-1 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">范围从指定客人改成所有客人</span>}
@@ -224,7 +224,7 @@ export function HouseRulesPanel({ onClose }: { onClose: () => void }) {
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-[color:var(--wb-text)]">{rule.title}</p>
                     <p className="whitespace-pre-wrap text-[color:var(--wb-text)]">{describe(rule)}</p>
-                    <p className="text-xs text-[#8696a0]">
+                    <p className="text-xs text-[color:var(--cm-faint)]">
                       {when(rule, today)}
                       {rule.customerPhone ? ` · ${tail(rule.customerPhone)}` : ""} · {rule.updatedBy.split("@")[0]}
                     </p>
@@ -253,14 +253,14 @@ export function HouseRulesPanel({ onClose }: { onClose: () => void }) {
             {turns.map((turn, index) => (
               <div key={index} className={turn.role === "user" ? "flex justify-end" : "space-y-2"}>
                 <p
-                  className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 ${turn.role === "user" ? "bg-[#d9fdd3] text-[#111b21]" : "bg-[#e1f0ff] text-[#111b21]"}`}
+                  className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 ${turn.role === "user" ? "bg-[color:var(--cm-accent)] text-[color:var(--cm-on-accent)]" : "border border-[color:var(--wb-line)] bg-white text-[color:var(--wb-text)]"}`}
                   data-testid={turn.role === "user" ? "rules-owner-message" : "rules-ai-message"}
                 >
                   {turn.text}
                 </p>
                 {turn.proposal && (
-                  <div data-testid="rules-proposal" className="max-w-xl rounded-lg border border-[color:var(--wb-line)] bg-[#fffdf5] px-3 py-2 text-[#111b21]">
-                    <p className="text-xs font-semibold text-[#8a6d00]">待确认的修改</p>
+                  <div data-testid="rules-proposal" className="max-w-xl rounded-lg border border-[color:var(--wb-line)] bg-[color:var(--cm-warn-bg)] px-3 py-2 text-[color:var(--cm-ink)]">
+                    <p className="text-xs font-semibold text-[color:var(--cm-warn)]">待确认的修改</p>
                     <ul className="mt-1 list-disc space-y-1 pl-4">
                       {turn.proposal.changes.map((change, i) => (
                         <ChangeLine key={i} change={change} rules={rules} today={today} />
@@ -270,7 +270,7 @@ export function HouseRulesPanel({ onClose }: { onClose: () => void }) {
                       <p className="mt-2 text-xs font-semibold text-[color:var(--wb-muted)]">{turn.outcome === "applied" ? "✓ 已生效" : "没有采用"}</p>
                     ) : (
                       <div className="mt-2 flex gap-2">
-                        <button type="button" disabled={busy} onClick={() => void settle(index, true)} className="rounded-full bg-[#00a884] px-4 py-1 text-xs font-semibold text-white disabled:opacity-40">
+                        <button type="button" disabled={busy} onClick={() => void settle(index, true)} className="rounded-full bg-[color:var(--cm-accent)] px-4 py-1 text-xs font-semibold text-white disabled:opacity-40">
                           确认生效
                         </button>
                         <button type="button" disabled={busy} onClick={() => void settle(index, false)} className="rounded-full border border-[color:var(--wb-line)] px-4 py-1 text-xs text-[color:var(--wb-icon)]">
@@ -302,9 +302,9 @@ export function HouseRulesPanel({ onClose }: { onClose: () => void }) {
                 }
               }}
               placeholder="用中文告诉 AI 要怎么调整对外助手"
-              className="flex-1 resize-none rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[#00a884] focus:outline-none"
+              className="flex-1 resize-none rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[color:var(--cm-accent)] focus:outline-none"
             />
-            <button type="submit" disabled={busy || !draft.trim()} className="h-fit self-end rounded-full bg-[#00a884] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
+            <button type="submit" disabled={busy || !draft.trim()} className="h-fit self-end rounded-full bg-[color:var(--cm-accent)] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
               发送
             </button>
           </form>

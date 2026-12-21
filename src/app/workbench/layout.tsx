@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function WorkbenchLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN">
-      <body className="min-h-screen bg-ink-50 text-ink-900 antialiased">{children}</body>
+      <body className="cm-theme min-h-screen bg-[color:var(--cm-page)] text-[color:var(--cm-ink)] antialiased">{children}</body>
     </html>
   );
 }

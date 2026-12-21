@@ -57,7 +57,7 @@ export function SharedConversationView({ shared }: { shared: SharedConversation 
               ) : turn.role === "user" ? (
                 <div key={turn.id} className={turn.author === WEBSITE_CUSTOMER ? "flex justify-start" : "flex justify-end"}>
                   <div className={`wa-bubble ${turn.author === WEBSITE_CUSTOMER ? "wa-bubble-in" : "wa-bubble-out"} max-w-[85%] sm:max-w-[70%]`}>
-                    <p className="text-xs font-semibold text-[#027eb5]">{turn.author === WEBSITE_CUSTOMER ? `🌐 ${c.website?.name || "网站客人"}` : staffName(turn.author)}</p>
+                    <p className="text-xs font-semibold text-[color:var(--wb-link)]">{turn.author === WEBSITE_CUSTOMER ? `🌐 ${c.website?.name || "网站客人"}` : staffName(turn.author)}</p>
                     <Files turn={turn} />
                     {turn.text && <p className="whitespace-pre-wrap">{turn.text}</p>}
                     <Meta at={turn.at} />
@@ -67,7 +67,7 @@ export function SharedConversationView({ shared }: { shared: SharedConversation 
                 <div key={turn.id} className="space-y-2">
                   {turn.text && (
                     <div className={`wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%] ${turn.held ? HELD_GREY : ""}`} data-testid="ai-message" data-held={turn.held ? "true" : undefined}>
-                      <p className="text-xs font-semibold text-[#027eb5]">🤖 {turn.source === "website" ? "网站 AI 客服" : turn.author === ASSISTANT ? "AI 助手" : "AI"}</p>
+                      <p className="text-xs font-semibold text-[color:var(--wb-link)]">🤖 {turn.source === "website" ? "网站 AI 客服" : turn.author === ASSISTANT ? "AI 助手" : "AI"}</p>
                       {turn.held && <HeldNotice />}
                       <p className="whitespace-pre-wrap">{turn.text}</p>
                       <Meta at={turn.at} />

@@ -101,10 +101,10 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
                     maxLength={MAX}
                     rows={2}
                     onChange={(e) => setEditing({ id: note.id, text: e.target.value })}
-                    className="w-full rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[#00a884] focus:outline-none"
+                    className="w-full rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[color:var(--cm-accent)] focus:outline-none"
                   />
                   <div className="flex gap-2">
-                    <button type="button" disabled={busy || !editing.text.trim()} onClick={() => void save()} className="rounded-full bg-[#00a884] px-4 py-1 text-xs font-semibold text-white disabled:opacity-40">
+                    <button type="button" disabled={busy || !editing.text.trim()} onClick={() => void save()} className="rounded-full bg-[color:var(--cm-accent)] px-4 py-1 text-xs font-semibold text-white disabled:opacity-40">
                       保存
                     </button>
                     <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-[color:var(--wb-line)] px-4 py-1 text-xs text-[color:var(--wb-icon)]">
@@ -116,7 +116,7 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
                 <>
                   <div className="min-w-0 flex-1">
                     <p className="whitespace-pre-wrap text-[color:var(--wb-text)]">{note.text}</p>
-                    <p className="text-xs text-[#8696a0]">
+                    <p className="text-xs text-[color:var(--cm-faint)]">
                       {who(note.updatedBy)} · {day(note.updatedAt)}
                       {note.updatedAt !== note.createdAt && "（已修改）"}
                     </p>
@@ -153,9 +153,9 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
             maxLength={MAX}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="例如：米其林冬季胎先问客人能不能接受带钉胎"
-            className="flex-1 rounded-full border border-[color:var(--wb-line)] px-4 py-1.5 focus:border-[#00a884] focus:outline-none"
+            className="flex-1 rounded-full border border-[color:var(--wb-line)] px-4 py-1.5 focus:border-[color:var(--cm-accent)] focus:outline-none"
           />
-          <button type="submit" disabled={busy || !draft.trim()} className="rounded-full bg-[#00a884] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
+          <button type="submit" disabled={busy || !draft.trim()} className="rounded-full bg-[color:var(--cm-accent)] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
             添加
           </button>
         </form>
@@ -203,12 +203,12 @@ export function MemoryProposalCard({
   }
 
   return (
-    <article data-testid="memory-proposal" className="max-w-xl rounded-lg border border-[#00a884]/40 bg-white px-4 py-3 text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
-      <p className="text-xs font-semibold text-[#008069]">{proposal.replacesId ? "建议修改一条记忆" : "建议记住"}</p>
+    <article data-testid="memory-proposal" className="max-w-xl rounded-lg border border-[color:var(--cm-accent)]/40 bg-white px-4 py-3 text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+      <p className="text-xs font-semibold text-[color:var(--wb-link)]">{proposal.replacesId ? "建议修改一条记忆" : "建议记住"}</p>
       {saved ? (
         <p className="mt-1 text-[color:var(--wb-text)]">
           {text}
-          <span className="ml-2 text-xs text-[#008069]">✓ 已保存，之后每个会话都会遵守</span>
+          <span className="ml-2 text-xs text-[color:var(--wb-link)]">✓ 已保存，之后每个会话都会遵守</span>
         </p>
       ) : (
         <>
@@ -221,13 +221,13 @@ export function MemoryProposalCard({
             maxLength={MAX}
             rows={2}
             onChange={(e) => setText(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[#00a884] focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-[color:var(--wb-line)] px-3 py-2 focus:border-[color:var(--cm-accent)] focus:outline-none"
           />
           <button
             type="button"
             disabled={busy || !text.trim()}
             onClick={() => void save()}
-            className="mt-2 rounded-full bg-[#00a884] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+            className="mt-2 rounded-full bg-[color:var(--cm-accent)] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
           >
             {busy ? "保存中…" : proposal.replacesId ? "保存修改" : "保存到记忆"}
           </button>

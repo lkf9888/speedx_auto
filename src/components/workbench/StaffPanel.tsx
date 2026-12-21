@@ -96,7 +96,7 @@ export function StaffPanel({ onClose }: { onClose: () => void }) {
           aria-label="员工名字"
           className="min-w-0 rounded-lg border border-ink-300 px-3 py-2 text-base focus:border-sky-600 focus:outline-none sm:text-sm"
         />
-        <button type="submit" disabled={busy || !email.trim()} className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white hover:bg-[#008069] disabled:opacity-50">
+        <button type="submit" disabled={busy || !email.trim()} className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white hover:bg-[color:var(--cm-accent-d)] disabled:opacity-50">
           添加
         </button>
       </form>
