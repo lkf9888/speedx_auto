@@ -9,6 +9,7 @@
  * transaction, so two staff saving at once can't both win.
  */
 import { totalsOf, type OrderDoc } from "./doc";
+import { LINK_EVENT } from "./approval";
 import { metricsRowOf, type MetricsRow } from "./metrics";
 import { fleetLedgerOf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
 
@@ -68,6 +69,8 @@ export interface OrderStore {
   fleetLedger(): Promise<FleetLedgerRow[]>;
   /** Every order made since this instant (void ones left out), for the weekly metrics. */
   metricsRows(since: string): Promise<MetricsRow[]>;
+  /** The order a customer approval link was made for (by the token's hash), live or not; null if none. */
+  orderForApprovalHash(hash: string): Promise<string | null>;
 }
 
 const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"];
@@ -163,6 +166,11 @@ export class MemoryOrderStore implements OrderStore {
 
   async fleetLedger(): Promise<FleetLedgerRow[]> {
     return fleetLedgerOf(await this.list({ search: "", status: "", limit: Number.MAX_SAFE_INTEGER, fleet: "all" }));
+  }
+
+  async orderForApprovalHash(hash: string): Promise<string | null> {
+    for (const o of this.orders.values()) if (o.events.some((e) => e.kind === LINK_EVENT && e.detail.hash === hash)) return o.id;
+    return null;
   }
 
   async metricsRows(since: string): Promise<MetricsRow[]> {

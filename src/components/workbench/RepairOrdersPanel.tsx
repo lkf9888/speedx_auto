@@ -36,6 +36,8 @@ import { agentName, isAgent, pendingAgentProposal } from "@/lib/repair-orders/ag
 import { LABOR, referralLaborRate, TAX } from "@/lib/pricing/rules";
 import type { FleetCarChoice } from "@/lib/repair-orders/fleet-http";
 import { ORIGIN_LABEL, type WeekMetrics } from "@/lib/repair-orders/metrics";
+import { BASE_URL } from "@/lib/site-routes";
+import { APPROVAL_DAYS, approvalEventText, currentLink, customerAnswer } from "@/lib/repair-orders/approval";
 
 /** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
 const laborRateOf = (doc: OrderDoc, fleet: boolean): number =>
@@ -60,6 +62,7 @@ interface OrderAnswer {
   ledger?: FleetLedgerRow[];
   cars?: FleetCarChoice[];
   weeks?: WeekMetrics[];
+  link?: { token: string; expires: string } | null;
   error?: string;
   message?: string;
 }
@@ -586,6 +589,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
       )}
 
       <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
+      <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("customerName", "客人")}
@@ -829,6 +833,8 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 }
 
 function eventText(kind: string, d: Record<string, unknown>): string {
+  const approval = approvalEventText(kind, d);
+  if (approval) return approval;
   if (kind === "fleet") return d.car ? `设为车队车 ${String(d.car)}（内部单）` : `不再算车队车 ${String(d.unlinked ?? "")}`;
   const cents = (v: unknown) => dollars(Number(v) || 0);
   switch (kind) {
@@ -1106,6 +1112,94 @@ function FleetLedger({ onPick }: { onPick: (row: FleetLedgerRow) => void }) {
 }
 
 /** Whether this order is internal work on one of our fleet cars, and linking it to one from TATO. */
+/** The approval page is on the main site: the workbench subdomain needs a staff sign-in. */
+function approvalUrl(token: string): string {
+  const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+  return `${local ? window.location.origin : BASE_URL}/approve/${token}`;
+}
+
+/**
+ * Customer approval link (phase 2): make a no-login link to this estimate for the
+ * customer, copy it, send it yourself; the customer's answer shows here and in history.
+ */
+function ApprovalBox({
+  order,
+  busy,
+  dirty,
+  onAnswer,
+}: {
+  order: Order;
+  busy: boolean;
+  dirty: boolean;
+  onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [working, setWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const link = currentLink(order);
+  const [openedAt] = useState(() => Date.now());
+  const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const answer = customerAnswer(order);
+  if (order.fleet || (order.status !== "estimate" && !answer)) return null;
+
+  async function make(cancel = false) {
+    if (dirty && !window.confirm(cancel ? "还有没保存的修改，先不保存就继续吗？" : "还有没保存的修改。客人只会看到已保存的版本，先不保存就发链接吗？")) return;
+    if (cancel && !window.confirm("取消后客人手上的链接就打不开了，确定吗？")) return;
+    setWorking(true);
+    const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "approval_link", cancel: true } : { action: "approval_link" });
+    setWorking(false);
+    if (!onAnswer(reply, cancel ? "已取消批准链接" : `已生成客人批准链接（${APPROVAL_DAYS} 天有效），复制后发给客人`)) return;
+    setCopied(false);
+    setUrl(reply.link ? approvalUrl(reply.link.token) : "");
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div data-testid="approval-box" className="mx-4 mt-3 rounded-lg border border-ink-100 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">📨 客人批准</span>
+        {answer && (
+          <span className={answer.approved ? "text-[color:var(--cm-ok)]" : "text-[color:var(--cm-warn)]"}>
+            {answer.approved ? `✅ ${answer.name} 已在网上批准第 ${answer.version} 版` : `${answer.name} 没同意第 ${answer.version} 版${answer.reason ? `：${answer.reason}` : ""}`}
+            {answer.approved && answer.version !== order.version ? `（之后又改到第 ${order.version} 版）` : ""}
+          </span>
+        )}
+        {!answer && live && <span className="text-ink-600">链接有效到 {when(live.expires)}，等客人回复</span>}
+        {!answer && !live && order.status === "estimate" && <span className="text-ink-600">发个链接给客人，客人不用登录，看过报价写上名字就能同意</span>}
+        {order.status === "estimate" && (
+          <span className="ml-auto flex gap-1.5">
+            <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
+              {live ? "重新生成链接" : "生成批准链接"}
+            </button>
+            {live && (
+              <button type="button" disabled={busy || working} onClick={() => void make(true)} className={btn}>
+                取消链接
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {url && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input readOnly value={url} aria-label="客人批准链接" onFocus={(e) => e.target.select()} className={`${input} min-w-0 flex-1 text-xs`} />
+          <button type="button" onClick={() => void copy()} className={primary}>
+            {copied ? "已复制" : "复制"}
+          </button>
+          <span className="w-full text-ink-500">链接只显示这一次；客人看到的是报价明细和合计（工时只显示金额），看不到电话、VIN 和成本。重新生成后旧链接就失效。</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FleetBox({
   order,
   locked,

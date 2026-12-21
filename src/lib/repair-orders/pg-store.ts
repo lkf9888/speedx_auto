@@ -12,6 +12,7 @@
 import pg from "pg";
 import { totalsOf, type OrderDoc } from "./doc";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
+import { LINK_EVENT } from "./approval";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
 import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
@@ -318,6 +319,16 @@ export class PgOrderStore implements OrderStore {
           LIMIT 500`,
       );
       return rows.map((r) => ({ carId: r.car, label: r.label || r.car, orders: Number(r.orders), doneCents: Number(r.done), openCents: Number(r.open), lastAt: iso(r.last_at)! }));
+    });
+  }
+
+  async orderForApprovalHash(hash: string): Promise<string | null> {
+    return this.tx(async (c) => {
+      const { rows } = await c.query<{ order_id: string }>(
+        `SELECT order_id FROM repair_order_event WHERE kind = $1 AND detail->>'hash' = $2 ORDER BY id DESC LIMIT 1`,
+        [LINK_EVENT, hash],
+      );
+      return rows[0]?.order_id ?? null;
     });
   }
 

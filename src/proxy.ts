@@ -41,12 +41,12 @@ function workbenchRoute(request: NextRequest): NextResponse | null {
 }
 
 /**
- * Shared workbench conversations (no sign-in, three days) and the follow-up
- * email's unsubscribe page: main site only, no locale, never indexed or cached.
+ * Shared workbench conversations (no sign-in, three days), customer estimate
+ * approval links (seven days) and the follow-up email's unsubscribe page: main site only, no locale, never indexed or cached.
  */
 function shareRoute(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
-  if (!pathname.startsWith("/share/") && !pathname.startsWith("/unsubscribe/")) return null;
+  if (!pathname.startsWith("/share/") && !pathname.startsWith("/unsubscribe/") && !pathname.startsWith("/approve/")) return null;
   const response = NextResponse.next();
   response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   response.headers.set("Cache-Control", "no-store");

@@ -36,6 +36,8 @@ import {
 } from "./order";
 import { OrderError, type Change, type OrderListQuery, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
+import { currentLink } from "./approval";
+import { cancelApprovalLink, newApprovalLink } from "./approval-http";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -43,6 +45,8 @@ export interface OrdersDeps {
   propose: (doc: OrderDoc, message: string) => Promise<OrderEditProposal>;
   shop: () => { gstNumber: string };
   log: (entry: Record<string, unknown>) => void;
+  /** The clock for link expiry; the real one when left out. */
+  now?: () => Date;
 }
 
 let anthropic: MessagesClient | undefined;
@@ -284,6 +288,23 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
           needsOwner: needsOwner(current(order).doc, applied.doc) && !isOwner(user),
         },
       });
+    }
+    if (body.action === "approval_link") {
+      let link: { token: string; expires: string } | null = null;
+      const order = await s.change(id, user.email, (o): Change => {
+        if (body.cancel === true) {
+          if (!currentLink(o)) refuse("invalid", "这张单没有在用的批准链接");
+          return cancelApprovalLink();
+        }
+        if (o.fleet) refuse("invalid", "车队内部单不用客人批准");
+        if (o.status !== "estimate") refuse("invalid", "只有「报价」状态的单可以发客人批准链接");
+        if (!current(o).doc.lines.length) refuse("invalid", "报价还是空的，先加明细");
+        const made = newApprovalLink(o, deps.now?.() ?? new Date());
+        link = { token: made.token, expires: made.expires };
+        return made.change;
+      });
+      deps.log({ action: body.cancel === true ? "approval_link_cancel" : "approval_link", by: user.email, number: order.number, version: order.version });
+      return json({ order, shop: deps.shop(), link });
     }
     const order = await s.change(id, user.email, decide(body.action, body, user));
     deps.log({ action: body.action, by: user.email, number: order.number, version: order.version, total: current(order).totals.total, paid: paidCents(order.payments) });
