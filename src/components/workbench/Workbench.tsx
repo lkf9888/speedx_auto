@@ -181,7 +181,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       const response = await fetch("/api/workbench/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ header: { vehicle: draft.vehicle }, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source: conversationId ? `conversation:${conversationId}` : "" }),
+        body: JSON.stringify({ header: { vehicle: draft.vehicle }, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source: conversationId ? `conversation:${conversationId}` : "quote" }),
       });
       const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
       if (!json.order) throw new Error(json.message || "没建成工单");

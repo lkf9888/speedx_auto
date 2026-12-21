@@ -9,6 +9,7 @@
  * transaction, so two staff saving at once can't both win.
  */
 import { totalsOf, type OrderDoc } from "./doc";
+import { metricsRowOf, type MetricsRow } from "./metrics";
 import { fleetLedgerOf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
 
 export interface NewOrder {
@@ -65,6 +66,8 @@ export interface OrderStore {
   change(id: string, by: string, decide: (order: Order) => Change): Promise<Order>;
   /** Every fleet car with internal orders, most recent first. */
   fleetLedger(): Promise<FleetLedgerRow[]>;
+  /** Every order made since this instant (void ones left out), for the weekly metrics. */
+  metricsRows(since: string): Promise<MetricsRow[]>;
 }
 
 const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"];
@@ -160,5 +163,9 @@ export class MemoryOrderStore implements OrderStore {
 
   async fleetLedger(): Promise<FleetLedgerRow[]> {
     return fleetLedgerOf(await this.list({ search: "", status: "", limit: Number.MAX_SAFE_INTEGER, fleet: "all" }));
+  }
+
+  async metricsRows(since: string): Promise<MetricsRow[]> {
+    return [...this.orders.values()].filter((o) => o.status !== "void" && o.createdAt >= since).map(metricsRowOf);
   }
 }

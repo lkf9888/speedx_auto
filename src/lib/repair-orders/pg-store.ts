@@ -12,6 +12,8 @@
 import pg from "pg";
 import { totalsOf, type OrderDoc } from "./doc";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
+import { AGENT_PREFIX } from "./agent-proposal";
+import { SAVE_EVENTS, type MetricsRow } from "./metrics";
 import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -316,6 +318,27 @@ export class PgOrderStore implements OrderStore {
           LIMIT 500`,
       );
       return rows.map((r) => ({ carId: r.car, label: r.label || r.car, orders: Number(r.orders), doneCents: Number(r.done), openCents: Number(r.open), lastAt: iso(r.last_at)! }));
+    });
+  }
+
+  async metricsRows(since: string): Promise<MetricsRow[]> {
+    return this.tx(async (c) => {
+      // Staff saves only: an agent's suggested change is an event of its own kind, and is left out anyway.
+      const { rows } = await c.query<{ source: string; created_at: Date; first_save: Date | null; edits: string }>(
+        `SELECT o.source, o.created_at,
+                min(e.created_at) FILTER (WHERE e.id IS NOT NULL) AS first_save,
+                count(e.id) AS edits
+           FROM repair_order o
+           LEFT JOIN repair_order_event e
+             ON e.tenant_id = o.tenant_id AND e.order_id = o.id
+            AND e.kind = ANY($2) AND left(e.created_by, length($3)) <> $3
+          WHERE o.created_at >= $1 AND o.status <> 'void'
+          GROUP BY o.id
+          ORDER BY o.created_at
+          LIMIT 20000`,
+        [since, SAVE_EVENTS, AGENT_PREFIX],
+      );
+      return rows.map((r) => ({ source: r.source, createdAt: iso(r.created_at)!, firstSaveAt: iso(r.first_save), edits: Number(r.edits) }));
     });
   }
 }

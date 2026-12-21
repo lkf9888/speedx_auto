@@ -35,6 +35,7 @@ import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
 import { agentName, isAgent, pendingAgentProposal } from "@/lib/repair-orders/agent-proposal";
 import { LABOR, referralLaborRate, TAX } from "@/lib/pricing/rules";
 import type { FleetCarChoice } from "@/lib/repair-orders/fleet-http";
+import { ORIGIN_LABEL, type WeekMetrics } from "@/lib/repair-orders/metrics";
 
 /** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
 const laborRateOf = (doc: OrderDoc, fleet: boolean): number =>
@@ -58,6 +59,7 @@ interface OrderAnswer {
   orders?: OrderSummary[];
   ledger?: FleetLedgerRow[];
   cars?: FleetCarChoice[];
+  weeks?: WeekMetrics[];
   error?: string;
   message?: string;
 }
@@ -149,6 +151,8 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [ledger, setLedger] = useState(false);
+  const [stats, setStats] = useState(false);
+  const aside = ledger || stats;
   /** Only this fleet car's orders (picked in the ledger). */
   const [car, setCar] = useState<FleetLink | null>(null);
 
@@ -185,12 +189,30 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   return (
     <div>
       <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-        <h2 className="text-base font-semibold">{ledger ? "🚗 车队账本" : "🧾 工单"}</h2>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setLedger(!ledger)} className={btn}>
-            {ledger ? "← 工单" : "🚗 车队账本"}
-          </button>
-          {!ledger && (
+        <h2 className="text-base font-semibold">{ledger ? "🚗 车队账本" : stats ? "📊 开单用时" : "🧾 工单"}</h2>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {aside ? (
+            <button
+              type="button"
+              onClick={() => {
+                setLedger(false);
+                setStats(false);
+              }}
+              className={btn}
+            >
+              ← 工单
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={() => setStats(true)} className={btn}>
+                📊 用时
+              </button>
+              <button type="button" onClick={() => setLedger(true)} className={btn}>
+                🚗 车队账本
+              </button>
+            </>
+          )}
+          {!aside && (
             <button type="button" onClick={() => void create()} disabled={busy} className={primary}>
               {car ? "给这辆车开单" : "新建工单"}
             </button>
@@ -211,7 +233,8 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
           }}
         />
       )}
-      {!ledger && car && (
+      {stats && <OrderMetrics />}
+      {!aside && car && (
         <p className="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs">
           <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-[color:var(--cm-accent-d)]">🚗 只看 {car.label} 的内部单</span>
           <button
@@ -227,7 +250,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
         </p>
       )}
       <form
-        hidden={ledger}
+        hidden={aside}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           void load(search, status, car);
@@ -262,7 +285,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
           {error}
         </p>
       )}
-      {orders && !ledger && (
+      {orders && !aside && (
         <ul className="max-h-[70vh] divide-y divide-ink-100 overflow-y-auto border-t border-ink-100">
           {orders.length === 0 && <li className="px-4 py-4 text-ink-500">没有工单。报价单上点“转成工单”，或者右上角“新建工单”。</li>}
           {orders.map((o) => (
@@ -933,6 +956,78 @@ function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: bool
 }
 
 /** The fleet's repair ledger: one row per car with internal orders (Kevin, 2026-12-21). */
+function OrderMetrics() {
+  const [rows, setRows] = useState<WeekMetrics[] | null>(null);
+  const [error, setError] = useState("");
+  const [weeks, setWeeks] = useState(8);
+  useEffect(() => {
+    let live = true;
+    void call(`/api/workbench/orders/metrics?weeks=${weeks}`).then((answer) => {
+      if (!live) return;
+      if (answer.weeks) {
+        setRows(answer.weeks);
+        setError("");
+      } else setError(answer.message ?? "没读到统计");
+    });
+    return () => {
+      live = false;
+    };
+  }, [weeks]);
+  const minutes = (m: number | null) => (m === null ? "—" : m < 60 ? `${m} 分钟` : `${Math.round((m / 60) * 10) / 10} 小时`);
+  return (
+    <div data-testid="order-metrics" className="px-4 py-3">
+      <p className="text-xs text-ink-600">每张新单从建好到员工第一次保存用了多久（中位数），以及员工一共改了几次。报价单转的单改得越少、越快保存，说明报价单越准、比问 agent 更快。</p>
+      <label className="mt-3 flex items-center gap-2 text-xs text-ink-600">
+        看最近
+        <select aria-label="看几周" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className={input}>
+          {[4, 8, 13, 26].map((n) => (
+            <option key={n} value={n}>
+              {n} 周
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {rows && rows.length === 0 && <p className="mt-3 text-ink-500">这段时间还没有新工单。</p>}
+      {rows && rows.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-ink-500">
+              <tr>
+                <th className="py-1 pr-2 font-medium">周（周一起）</th>
+                <th className="py-1 pr-2 font-medium">来源</th>
+                <th className="py-1 pr-2 text-right font-medium">单数</th>
+                <th className="py-1 pr-2 text-right font-medium">到第一次保存</th>
+                <th className="py-1 pr-2 text-right font-medium">平均改几次</th>
+                <th className="py-1 text-right font-medium">没改过</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink-100">
+              {rows.map((r) => (
+                <tr key={`${r.week}-${r.origin}`}>
+                  <td className="py-1.5 pr-2 tabular-nums">{r.week.slice(5)}</td>
+                  <td className="py-1.5 pr-2">{ORIGIN_LABEL[r.origin]}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{r.orders}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">
+                    {minutes(r.medianMinutes)}
+                    {r.saved < r.orders && r.saved > 0 && <span className="block text-xs text-ink-500">{r.saved} 张保存过</span>}
+                  </td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{r.avgEdits}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.untouched}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FleetLedger({ onPick }: { onPick: (row: FleetLedgerRow) => void }) {
   const [rows, setRows] = useState<FleetLedgerRow[] | null>(null);
   const [error, setError] = useState("");
