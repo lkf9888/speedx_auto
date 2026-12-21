@@ -25,6 +25,7 @@ import {
 import { orderLine } from "@/lib/workbench/links";
 import { supplierLabel, type StaffQuote } from "@/lib/workbench/quote";
 import { taxOn } from "@/lib/workbench/tax";
+import type { QuoteJob } from "@/lib/repair-orders/from-quote";
 
 const usd = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
 const money = (value: number) => usd.format(value);
@@ -66,18 +67,43 @@ function jobsOf(quotes: StaffQuote[], tier: PriceTier, custom: CustomPricing | n
  * rear rotors as one quote): one option per job, cheapest in stock first, and
  * the grand total at the conversation's price, with a customer copy.
  */
-export function QuoteSheetSummary({ quotes, tier, custom }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null }) {
-  const jobs = jobsOf(quotes, tier, custom);
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
-
-  const lines = jobs.map((job) => {
+/** Each job with the option staff picked, or the cheapest new part in stock. */
+function chosenLines(jobs: ReturnType<typeof jobsOf>, picked: Record<string, string>) {
+  return jobs.map((job) => {
     // A used part is only quoted when staff pick it (or when nothing new can be had).
     const choices = job.options.some((o) => o.option.source !== "used") ? job.options.filter((o) => o.option.source !== "used") : job.options;
     const cheapest = choices.reduce<(typeof job.options)[number] | null>((best, o) => (!best || o.option.customerTotal < best.option.customerTotal ? o : best), null);
     const chosen = job.options.find((o) => o.key === picked[job.key]) ?? cheapest;
     return { ...job, chosen };
   });
+}
+
+/** The jobs of a reply as repair-order input (Kevin, 2026-12-21): the chosen option of each, with the labor this price charges. */
+export function orderDraftFromQuotes(quotes: StaffQuote[], tier: PriceTier, custom: CustomPricing | null | undefined, picked: Record<string, string> = {}): OrderDraft {
+  const lines = chosenLines(jobsOf(quotes, tier, custom), picked);
+  return {
+    vehicle: quotes.find((q) => q.vehicle && q.vehicle !== "—")?.vehicle ?? "",
+    jobs: lines.map((l): QuoteJob => {
+      const c = l.chosen;
+      if (!c) return { name: l.name, option: null, kind: "labor", labor: null };
+      const labor = c.quote.labor && c.option.originalTotal == null ? { hours: laborWithExtra(c.quote.labor, custom).hours, charged: tierLabor(c.quote, tier, custom) ?? c.quote.labor.walkIn } : null;
+      return { name: l.name, option: c.option, kind: c.quote.kind, labor };
+    }),
+  };
+}
+
+export interface OrderDraft {
+  vehicle: string;
+  jobs: QuoteJob[];
+}
+
+export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder?: (draft: OrderDraft) => Promise<void> | void }) {
+  const jobs = jobsOf(quotes, tier, custom);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+  const [making, setMaking] = useState(false);
+
+  const lines = chosenLines(jobs, picked);
   /** Labor at the shop's $120/h list price, what this price charges, and the discount (Kevin, 2026-11-15). */
   const laborOf = (l: (typeof lines)[number]) => {
     const labor = l.chosen?.quote.labor;
@@ -284,6 +310,24 @@ export function QuoteSheetSummary({ quotes, tier, custom }: { quotes: StaffQuote
             <button type="button" onClick={() => void makeImage()} disabled={priced.length === 0 || image === "making"} className={asideBtn}>
               {image === "making" ? "正在生成图片…" : "下载图片报价单"}
             </button>
+            {onMakeOrder && (
+              <button
+                type="button"
+                data-testid="make-order"
+                disabled={making}
+                onClick={async () => {
+                  setMaking(true);
+                  try {
+                    await onMakeOrder(orderDraftFromQuotes(quotes, tier, custom, picked));
+                  } finally {
+                    setMaking(false);
+                  }
+                }}
+                className={`${asideBtn} border-emerald-400`}
+              >
+                {making ? "正在建工单…" : "🧾 转成工单"}
+              </button>
+            )}
           </div>
           {orderCopied === "done" && <p className="text-xs text-emerald-300">订货单已复制（含进价，别发给客人）</p>}
           {orderCopied === "failed" && <p className="text-xs text-amber-300">浏览器不让复制订货单</p>}

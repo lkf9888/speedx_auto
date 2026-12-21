@@ -1,0 +1,257 @@
+/**
+ * /api/workbench/orders — the shop's repair orders (Kevin, 2026-12-21).
+ *   GET  ?search=&status=        list
+ *   POST {header, doc, note, source}   new order (estimate)
+ * /api/workbench/orders/[id]
+ *   GET                          the order with every version, payment and event
+ *   POST {action, ...}           save (new version) · header · status · payment · refund · reverse · propose
+ *
+ * Any signed-in staff member can create and edit. The owner (WORKBENCH_OWNER_EMAILS
+ * or a car-manager admin) is needed for a price cut of $50 or 10% (Kevin,
+ * 2026-11-17), voiding, refunds and reversing someone else's payment.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import type { MessagesClient } from "@/lib/repair-chat/agent";
+import type { StaffUser } from "@/lib/workbench/access";
+import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { proposeOrderEdit, type OrderEditProposal } from "./ai";
+import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
+import { applyOps } from "./ops";
+import {
+  balanceCents,
+  current,
+  METHOD_LABEL,
+  NEXT_STATUS,
+  PAYMENT_METHODS,
+  paidCents,
+  readHeader,
+  STATUS_LABEL,
+  STATUSES,
+  type Order,
+  type OrderStatus,
+  type PaymentMethod,
+} from "./order";
+import { MemoryOrderStore, OrderError, type Change, type OrderListQuery, type OrderStore } from "./store";
+import { PgOrderStore, pgConfig } from "./pg-store";
+
+export interface OrdersDeps {
+  user: (request: Request) => Promise<StaffUser | null>;
+  store: () => OrderStore | null;
+  propose: (doc: OrderDoc, message: string) => Promise<OrderEditProposal>;
+  shop: () => { gstNumber: string };
+  log: (entry: Record<string, unknown>) => void;
+}
+
+let store: OrderStore | null | undefined;
+let anthropic: MessagesClient | undefined;
+
+/** The production store, or the memory one for local development (REPAIR_ORDERS_DEV_MEMORY=1, never in production). */
+export function getOrderStore(env: NodeJS.ProcessEnv = process.env): OrderStore | null {
+  if (store !== undefined) return store;
+  const config = pgConfig(env);
+  if (config) store = new PgOrderStore(config);
+  else store = env.REPAIR_ORDERS_DEV_MEMORY === "1" && env.NODE_ENV !== "production" ? new MemoryOrderStore() : null;
+  return store;
+}
+
+const defaultDeps: OrdersDeps = {
+  user: (request) => signedInStaff(request.headers),
+  store: () => getOrderStore(),
+  propose: (doc, message) => proposeOrderEdit((anthropic ??= new Anthropic() as unknown as MessagesClient), doc, message),
+  shop: () => ({ gstNumber: process.env.SHOP_GST_NUMBER?.trim() ?? "" }),
+  log: (entry) => console.info("repair orders", JSON.stringify(entry)),
+};
+
+const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
+const STATUS_CODE: Record<OrderError["kind"], number> = { not_found: 404, invalid: 400, conflict: 409, forbidden: 403, config: 503, upstream: 502 };
+
+async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = (await request.json()) as unknown;
+    return body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isOwner = (user: StaffUser) => user.role === "owner";
+function refuse(kind: OrderError["kind"], message: string): never {
+  throw new OrderError(kind, message);
+}
+
+function fail(error: unknown): Response {
+  if (error instanceof OrderError) return json({ error: error.kind, message: error.message }, STATUS_CODE[error.kind]);
+  console.error("repair orders failed", error instanceof Error ? error.message.slice(0, 300) : "unknown");
+  return json({ error: "upstream", message: "出错了，请稍后再试" }, 502);
+}
+
+async function guard(request: Request, deps: OrdersDeps): Promise<{ user: StaffUser; store: OrderStore } | Response> {
+  const user = await deps.user(request);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const s = deps.store();
+  if (!s) return json({ error: "config", message: "工单数据库还没接好（需要设置 MODULE_DATABASE_URL、CAR_MANAGER_TENANT_ID 和 DB_CA_PEM）" }, 503);
+  return { user, store: s };
+}
+
+export async function handleOrders(request: Request, deps: OrdersDeps = defaultDeps): Promise<Response> {
+  const ok = await guard(request, deps);
+  if (ok instanceof Response) return ok;
+  const { user, store: s } = ok;
+  try {
+    if (request.method === "GET") {
+      const params = new URL(request.url).searchParams;
+      const status = params.get("status") ?? "";
+      const query: OrderListQuery = {
+        search: (params.get("search") ?? "").slice(0, 60),
+        status: status === "open" || (STATUSES as readonly string[]).includes(status) ? (status as OrderListQuery["status"]) : "",
+        limit: 100,
+      };
+      return json({ orders: await s.list(query) });
+    }
+    if (request.method === "POST") {
+      const body = await readBody(request);
+      if (!body) return json({ error: "invalid" }, 400);
+      const parsed = readDoc(body.doc ?? { lines: [] });
+      if ("error" in parsed) return json({ error: "invalid", message: parsed.error }, 400);
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+      const source = typeof body.source === "string" ? body.source.trim().slice(0, 200) : "";
+      const order = await s.create({ header: readHeader(body.header), doc: parsed.doc, note: note || "新建", source }, user.email);
+      deps.log({ action: "create", by: user.email, number: order.number, total: current(order).totals.total });
+      return json({ order, shop: deps.shop() }, 201);
+    }
+    return json({ error: "method" }, 405);
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+/** A refused version save tells the editor what was cut and the limit. */
+function checkCut(order: Order, doc: OrderDoc, user: StaffUser) {
+  const before = current(order).doc;
+  if (needsOwner(before, doc) && !isOwner(user))
+    refuse("forbidden", `这次降价 ${dollars(priceCut(before, doc))}，达到 ${dollars(ownerThreshold(before, doc))}（$50 或 10% 取小），需要老板账号来保存`);
+}
+
+function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
+  return (order: Order): Change => {
+    if (order.status === "void" && action !== "header") refuse("invalid", "这张工单已作废");
+    switch (action) {
+      case "save": {
+        if (Number(body.baseVersion) !== order.version) refuse("conflict", "别人刚改过这张工单，请刷新后再改");
+        const parsed = readDoc(body.doc);
+        if ("error" in parsed) return refuse("invalid", parsed.error);
+        const doc = parsed.doc;
+        checkCut(order, doc, user);
+        const before = current(order).totals;
+        const after = totalsOf(doc);
+        const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+        // A paid-off order that changes price is open again.
+        const reopen = order.status === "closed" && after.total !== before.total;
+        return {
+          version: { doc, note },
+          ...(reopen ? { status: "completed" as OrderStatus } : {}),
+          event: { kind: "edited", detail: { from: before.total, to: after.total, cut: priceCut(current(order).doc, doc), ...(reopen ? { reopened: true } : {}) } },
+        };
+      }
+      case "header":
+        return { header: readHeader(body.header, order), event: { kind: "header", detail: {} } };
+      case "status": {
+        const to = body.status as OrderStatus;
+        if (!NEXT_STATUS[order.status].includes(to)) refuse("invalid", `不能从「${STATUS_LABEL[order.status]}」改成「${STATUS_LABEL[to] ?? to}」`);
+        if (to === "closed" && balanceCents(order) !== 0) refuse("invalid", `还有 ${dollars(balanceCents(order))} 没结清，不能结单`);
+        if (to === "void") {
+          if (!isOwner(user)) refuse("forbidden", "只有老板账号能作废工单");
+          if (paidCents(order.payments) !== 0) refuse("invalid", "这张单还有收款，先退款再作废");
+        }
+        return { status: to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to } } };
+      }
+      case "payment": {
+        const cents = toCents(Number(body.amount));
+        if (!Number.isFinite(cents) || cents <= 0 || cents > 10_000_000) refuse("invalid", "收款金额不对");
+        const method = body.method as PaymentMethod;
+        if (!PAYMENT_METHODS.includes(method) || method === "stripe") refuse("invalid", "请选收款方式");
+        const receivedAt = typeof body.receivedAt === "string" && !Number.isNaN(Date.parse(body.receivedAt)) ? new Date(body.receivedAt).toISOString() : null;
+        const balanceAfter = balanceCents(order) - cents;
+        return {
+          payment: { amountCents: cents, method, reference: String(body.reference ?? "").trim().slice(0, 200), note: String(body.note ?? "").trim().slice(0, 500), reverses: null, receivedAt },
+          // Fully paid after the work is done: the order closes by itself.
+          ...(order.status === "completed" && balanceAfter === 0 ? { status: "closed" as OrderStatus } : {}),
+          event: { kind: "payment", detail: { amount: cents, method: METHOD_LABEL[method] } },
+        };
+      }
+      case "refund": {
+        if (!isOwner(user)) refuse("forbidden", "只有老板账号能退款");
+        const cents = toCents(Number(body.amount));
+        if (!Number.isFinite(cents) || cents <= 0) refuse("invalid", "退款金额不对");
+        if (cents > paidCents(order.payments)) refuse("invalid", "退款不能超过已收的钱");
+        const method = body.method as PaymentMethod;
+        if (!PAYMENT_METHODS.includes(method) || method === "stripe") refuse("invalid", "请选退款方式");
+        return {
+          payment: { amountCents: -cents, method, reference: String(body.reference ?? "").trim().slice(0, 200), note: String(body.note ?? "").trim().slice(0, 500), reverses: null, receivedAt: null },
+          ...(order.status === "closed" ? { status: "completed" as OrderStatus } : {}),
+          event: { kind: "refund", detail: { amount: cents, method: METHOD_LABEL[method] } },
+        };
+      }
+      case "reverse": {
+        const target = order.payments.find((p) => p.id === body.paymentId);
+        if (!target) return refuse("not_found", "没有这笔收款");
+        const t = target;
+        if (t.reverses || t.amountCents < 0) refuse("invalid", "这一笔不能撤销");
+        if (order.payments.some((p) => p.reverses === t.id)) refuse("invalid", "这一笔已经撤销过了");
+        if (!isOwner(user) && t.by !== user.email) refuse("forbidden", "只能撤销自己记的收款，别人的请找老板");
+        return {
+          payment: { amountCents: -t.amountCents, method: t.method, reference: t.reference, note: "撤销记错的收款", reverses: t.id, receivedAt: null },
+          ...(order.status === "closed" ? { status: "completed" as OrderStatus } : {}),
+          event: { kind: "reverse", detail: { amount: t.amountCents } },
+        };
+      }
+      default:
+        return refuse("invalid", "不认识的操作");
+    }
+  };
+}
+
+export async function handleOrder(request: Request, id: string, deps: OrdersDeps = defaultDeps): Promise<Response> {
+  const ok = await guard(request, deps);
+  if (ok instanceof Response) return ok;
+  const { user, store: s } = ok;
+  try {
+    if (request.method === "GET") {
+      const order = await s.get(id);
+      return order ? json({ order, shop: deps.shop() }) : json({ error: "not_found", message: "没有这张工单" }, 404);
+    }
+    if (request.method !== "POST") return json({ error: "method" }, 405);
+    const body = await readBody(request);
+    if (!body || typeof body.action !== "string") return json({ error: "invalid" }, 400);
+    if (body.action === "propose") {
+      const message = typeof body.message === "string" ? body.message.trim().slice(0, 500) : "";
+      if (!message) return json({ error: "invalid", message: "请说要怎么改" }, 400);
+      const order = await s.get(id);
+      if (!order) return json({ error: "not_found", message: "没有这张工单" }, 404);
+      // The editor may have unsaved lines: the proposal starts from what staff see.
+      const parsed = body.doc === undefined ? { doc: current(order).doc } : readDoc(body.doc);
+      if ("error" in parsed) return json({ error: "invalid", message: parsed.error }, 400);
+      const reply = await deps.propose(parsed.doc, message);
+      if (!reply.ops.length) return json({ text: reply.text, proposal: null });
+      const applied = applyOps(parsed.doc, reply.ops);
+      if ("error" in applied) return json({ text: `${reply.summary || reply.text}（没法照做：${applied.error}）`, proposal: null });
+      deps.log({ action: "propose", by: user.email, number: order.number, ops: reply.ops.map((o) => o.op) });
+      return json({
+        text: reply.text,
+        proposal: {
+          summary: reply.summary,
+          doc: applied.doc,
+          before: totalsOf(parsed.doc),
+          after: totalsOf(applied.doc),
+          needsOwner: needsOwner(current(order).doc, applied.doc) && !isOwner(user),
+        },
+      });
+    }
+    const order = await s.change(id, user.email, decide(body.action, body, user));
+    deps.log({ action: body.action, by: user.email, number: order.number, version: order.version, total: current(order).totals.total, paid: paidCents(order.payments) });
+    return json({ order, shop: deps.shop() });
+  } catch (error) {
+    return fail(error);
+  }
+}
