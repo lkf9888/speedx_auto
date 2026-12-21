@@ -23,6 +23,8 @@ import {
   paidCents,
   PAYMENT_METHODS,
   STATUS_LABEL,
+  type FleetLedgerRow,
+  type FleetLink,
   type Order,
   type OrderHeader,
   type OrderStatus,
@@ -31,10 +33,14 @@ import {
 } from "@/lib/repair-orders/order";
 import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
 import { agentName, isAgent, pendingAgentProposal } from "@/lib/repair-orders/agent-proposal";
-import { LABOR, TAX } from "@/lib/pricing/rules";
+import { LABOR, referralLaborRate, TAX } from "@/lib/pricing/rules";
+import type { FleetCarChoice } from "@/lib/repair-orders/fleet-http";
 
-/** A new labor line's rate: the rate this order already charges, else the walk-in rate. */
-const laborRateOf = (doc: OrderDoc): number => doc.lines.find((l) => l.kind === "labor" && l.qty > 0 && l.unitCents > 0)?.unitCents ?? LABOR.walkInRate * 100;
+/** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
+const laborRateOf = (doc: OrderDoc, fleet: boolean): number =>
+  doc.lines.find((l) => l.kind === "labor" && l.qty > 0 && l.unitCents > 0)?.unitCents ?? Math.round((fleet ? referralLaborRate() : LABOR.walkInRate) * 100);
+/** What staff are told on an internal fleet order (Kevin, 2026-12-21: fleet cars are repaired at cost). */
+const FLEET_RULE = `内部单按成本价：零件填进价，工时 $${referralLaborRate()}/h。完工后计入这辆车的账本，不用收款，可以直接结单。`;
 
 /**
  * 工单 (Kevin, 2026-12-21): the shop's own estimate → invoice → payment → receipt,
@@ -50,6 +56,8 @@ interface OrderAnswer {
   order?: Order;
   shop?: Shop;
   orders?: OrderSummary[];
+  ledger?: FleetLedgerRow[];
+  cars?: FleetCarChoice[];
   error?: string;
   message?: string;
 }
@@ -140,10 +148,13 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [ledger, setLedger] = useState(false);
+  /** Only this fleet car's orders (picked in the ledger). */
+  const [car, setCar] = useState<FleetLink | null>(null);
 
-  const load = useCallback(async (s: string, st: string) => {
+  const load = useCallback(async (s: string, st: string, only: FleetLink | null = null) => {
     setBusy(true);
-    const answer = await call(`/api/workbench/orders?search=${encodeURIComponent(s)}&status=${st}`);
+    const answer = await call(`/api/workbench/orders?search=${encodeURIComponent(s)}&status=${st}${only ? `&fleet=${encodeURIComponent(only.carId)}` : ""}`);
     setBusy(false);
     if (answer.orders) {
       setOrders(answer.orders);
@@ -165,7 +176,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
 
   async function create() {
     setBusy(true);
-    const answer = await call("/api/workbench/orders", { header: {}, doc: { lines: [] }, note: "新建" });
+    const answer = await call("/api/workbench/orders", { header: {}, doc: { lines: [] }, note: car ? "新建车队内部单" : "新建", ...(car ? { fleet: car } : {}) });
     setBusy(false);
     if (answer.order) onOpen(answer.order.id);
     else setError(answer.message ?? "没建成");
@@ -174,20 +185,52 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   return (
     <div>
       <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-        <h2 className="text-base font-semibold">🧾 工单</h2>
+        <h2 className="text-base font-semibold">{ledger ? "🚗 车队账本" : "🧾 工单"}</h2>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void create()} disabled={busy} className={primary}>
-            新建工单
+          <button type="button" onClick={() => setLedger(!ledger)} className={btn}>
+            {ledger ? "← 工单" : "🚗 车队账本"}
           </button>
+          {!ledger && (
+            <button type="button" onClick={() => void create()} disabled={busy} className={primary}>
+              {car ? "给这辆车开单" : "新建工单"}
+            </button>
+          )}
           <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
             ×
           </button>
         </div>
       </header>
+      {ledger && (
+        <FleetLedger
+          onPick={(row) => {
+            const pick = { carId: row.carId, label: row.label };
+            setCar(pick);
+            setLedger(false);
+            setStatus("");
+            void load("", "", pick);
+          }}
+        />
+      )}
+      {!ledger && car && (
+        <p className="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs">
+          <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-[color:var(--cm-accent-d)]">🚗 只看 {car.label} 的内部单</span>
+          <button
+            type="button"
+            onClick={() => {
+              setCar(null);
+              void load(search, status);
+            }}
+            className={btn}
+          >
+            看全部工单
+          </button>
+        </p>
+      )}
       <form
+        hidden={ledger}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          void load(search, status);
+          void load(search, status, car);
         }}
         className="flex flex-wrap gap-2 px-4 py-3"
       >
@@ -200,7 +243,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
-            void load(search, e.target.value);
+            void load(search, e.target.value, car);
           }}
           className={input}
         >
@@ -219,7 +262,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
           {error}
         </p>
       )}
-      {orders && (
+      {orders && !ledger && (
         <ul className="max-h-[70vh] divide-y divide-ink-100 overflow-y-auto border-t border-ink-100">
           {orders.length === 0 && <li className="px-4 py-4 text-ink-500">没有工单。报价单上点“转成工单”，或者右上角“新建工单”。</li>}
           {orders.map((o) => (
@@ -228,12 +271,13 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
                 <span className="min-w-0">
                   <span className="font-semibold">{orderNo(o.number)}</span>
                   <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+                  {o.fleet && <span className="ml-2 rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
                   <span className="ml-2 text-xs text-ink-500">{when(o.updatedAt)}</span>
                   <span className="block truncate text-xs text-ink-600">{[o.customerName || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="text-right tabular-nums">
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
-                  {o.status !== "void" && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
+                  {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
                 </span>
               </button>
             </li>
@@ -422,7 +466,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
   }
 
   async function act(body: Record<string, unknown>, okText: string) {
-    if (dirty && (body.action === "status" || body.action === "dismiss_proposal") && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (dirty && (body.action === "status" || body.action === "dismiss_proposal" || body.action === "fleet") && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
     setBusy(true);
     take(await call(`/api/workbench/orders/${id}`, body), okText);
     setBusy(false);
@@ -517,6 +561,8 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
           )}
         </p>
       )}
+
+      <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("customerName", "客人")}
@@ -657,7 +703,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
           {!locked && (
             <div className="flex flex-wrap items-center gap-1.5">
               {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
-                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? laborRateOf(doc) : 0)] })} className={btn}>
+                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? laborRateOf(doc, order.fleet !== null) : 0)] })} className={btn}>
                   + {KIND_LABEL[kind]}
                 </button>
               ))}
@@ -721,6 +767,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
         </div>
       )}
 
+      {tab === "money" && order.fleet && <p className="mx-4 mt-3 rounded-lg bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">车队内部单不用收款，完工后直接结单，成本记在这辆车的账本上。</p>}
       {tab === "money" && <Payments key={`${balanceCents(order)}:${order.payments.length}`} order={order} isOwner={isOwner} busy={busy} onAct={act} />}
 
       {tab === "history" && (
@@ -759,6 +806,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 }
 
 function eventText(kind: string, d: Record<string, unknown>): string {
+  if (kind === "fleet") return d.car ? `设为车队车 ${String(d.car)}（内部单）` : `不再算车队车 ${String(d.unlinked ?? "")}`;
   const cents = (v: unknown) => dollars(Number(v) || 0);
   switch (kind) {
     case "created":
@@ -880,6 +928,193 @@ function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: bool
         </form>
       )}
       <p className="text-xs text-ink-500">线上付款（Stripe 链接）下一步做；现在刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
+    </div>
+  );
+}
+
+/** The fleet's repair ledger: one row per car with internal orders (Kevin, 2026-12-21). */
+function FleetLedger({ onPick }: { onPick: (row: FleetLedgerRow) => void }) {
+  const [rows, setRows] = useState<FleetLedgerRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  useEffect(() => {
+    let live = true;
+    void call("/api/workbench/fleet").then((answer) => {
+      if (!live) return;
+      if (answer.ledger) setRows(answer.ledger);
+      else setError(answer.message ?? "没读到车队账本");
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const f = filter.trim().toLowerCase().replace(/[\s-]/g, "");
+  const shown = (rows ?? []).filter((r) => !f || r.label.toLowerCase().replace(/[\s-]/g, "").includes(f));
+  const sum = (key: "doneCents" | "openCents") => shown.reduce((s, r) => s + r[key], 0);
+  return (
+    <div data-testid="fleet-ledger" className="px-4 py-3">
+      <p className="text-xs text-ink-600">{FLEET_RULE}</p>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {rows && rows.length === 0 && <p className="mt-3 text-ink-500">还没有车队内部单。打开一张工单，点“设为车队车”，就会记进这辆车的账本。</p>}
+      {rows && rows.length > 0 && (
+        <>
+          <label htmlFor="fleet-filter" className="sr-only">
+            按车牌或车型筛选
+          </label>
+          <input id="fleet-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="车牌或车型" className={`${input} mt-3 w-full sm:w-64`} />
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-ink-500">
+                <tr>
+                  <th className="py-1 pr-2 font-medium">车</th>
+                  <th className="py-1 pr-2 text-right font-medium">单数</th>
+                  <th className="py-1 pr-2 text-right font-medium">已完工</th>
+                  <th className="py-1 pr-2 text-right font-medium">进行中</th>
+                  <th className="py-1 text-right font-medium">最近</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {shown.map((r) => (
+                  <tr key={r.carId} data-testid="fleet-row" onClick={() => onPick(r)} className="cursor-pointer hover:bg-slate-50">
+                    <td className="py-2 pr-2">
+                      <button type="button" onClick={() => onPick(r)} className="text-left font-semibold hover:underline">
+                        {r.label}
+                      </button>
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{r.orders}</td>
+                    <td className="py-2 pr-2 text-right font-semibold tabular-nums">{r.doneCents ? dollars(r.doneCents) : "—"}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums text-ink-600">{r.openCents ? dollars(r.openCents) : "—"}</td>
+                    <td className="py-2 text-right text-xs text-ink-500">{when(r.lastAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-ink-200 text-xs">
+                <tr>
+                  <td className="py-2 pr-2 font-semibold">合计（{shown.length} 辆，含税）</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{shown.reduce((s, r) => s + r.orders, 0)}</td>
+                  <td className="py-2 pr-2 text-right font-semibold tabular-nums">{dollars(sum("doneCents"))}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{dollars(sum("openCents"))}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      )}
+      {!rows && !error && <p className="mt-3 text-ink-500">读取中…</p>}
+    </div>
+  );
+}
+
+/** Whether this order is internal work on one of our fleet cars, and linking it to one from TATO. */
+function FleetBox({
+  order,
+  locked,
+  busy,
+  dirty,
+  onAct,
+}: {
+  order: Order;
+  locked: boolean;
+  busy: boolean;
+  dirty: boolean;
+  onAct: (body: Record<string, unknown>, ok: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState(order.plate);
+  const [cars, setCars] = useState<FleetCarChoice[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState("");
+
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    if (!q.trim()) return;
+    setSearching(true);
+    setError("");
+    const answer = await call(`/api/workbench/fleet?q=${encodeURIComponent(q.trim())}`);
+    setSearching(false);
+    if (answer.cars) {
+      setCars(answer.cars);
+      if (!answer.cars.length) setError("TATO 里没找到这辆车");
+    } else setError(answer.message ?? "没找到");
+  }
+
+  if (order.fleet) {
+    return (
+      <div data-testid="fleet-box" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">
+        <span>
+          <b>🚗 车队车：{order.fleet.label}</b> · {FLEET_RULE}
+        </span>
+        {!locked && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("这张单不再算车队内部单、从这辆车的账本里拿掉？")) void onAct({ action: "fleet", fleet: null }, "已改回客人工单");
+            }}
+            className={btn}
+          >
+            不是车队车
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (locked) return null;
+  if (!open) {
+    return (
+      <div className="mx-4 mt-3">
+        <button type="button" onClick={() => setOpen(true)} className={btn}>
+          🚗 设为车队车（内部单）
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="fleet-box" className="mx-4 mt-3 rounded-xl border border-[color:var(--cm-line)] p-3 text-xs">
+      <form onSubmit={(e) => void search(e)} className="flex flex-wrap items-center gap-2">
+        <label htmlFor="fleet-car-search">TATO 里找车</label>
+        <input id="fleet-car-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="车牌、昵称或车型" className={`${input} min-w-0 flex-1`} />
+        <button type="submit" disabled={searching || !q.trim()} className={primary}>
+          {searching ? "找…" : "找"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className={btn}>
+          取消
+        </button>
+      </form>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {cars && cars.length > 0 && (
+        <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100">
+          {cars.map((c) => (
+            <li key={c.carId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <span>
+                <b>{c.label}</b>
+                {c.nickname && <span className="ml-1 text-ink-500">（{c.nickname}）</span>}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (dirty && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+                  void onAct({ action: "fleet", fleet: { carId: c.carId, label: c.label }, car: { vehicle: c.vehicle, plate: c.plate, vin: c.vin } }, `已设为车队车 ${c.label}`);
+                }}
+                className={primary}
+              >
+                选这辆
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-ink-500">{FLEET_RULE}</p>
     </div>
   );
 }

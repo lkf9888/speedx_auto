@@ -9,13 +9,14 @@
  * transaction, so two staff saving at once can't both win.
  */
 import { totalsOf, type OrderDoc } from "./doc";
-import type { Order, OrderHeader, OrderStatus, OrderSummary, Payment, PaymentMethod } from "./order";
+import { fleetLedgerOf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
 
 export interface NewOrder {
   header: OrderHeader;
   doc: OrderDoc;
   note: string;
   source: string;
+  fleet?: FleetLink | null;
 }
 
 export interface PaymentInput {
@@ -34,6 +35,8 @@ export interface Change {
   completed?: boolean;
   version?: { doc: OrderDoc; note: string };
   payment?: PaymentInput;
+  /** Link the order to a fleet car, or (null) unlink it. */
+  fleet?: FleetLink | null;
   event: { kind: string; detail: Record<string, unknown> };
 }
 
@@ -50,6 +53,8 @@ export interface OrderListQuery {
   search: string;
   status: OrderStatus | "open" | "";
   limit: number;
+  /** "all": only fleet orders; a car id: only that car's. */
+  fleet?: string;
 }
 
 export interface OrderStore {
@@ -58,6 +63,8 @@ export interface OrderStore {
   create(input: NewOrder, by: string): Promise<Order>;
   /** decide throws OrderError to refuse. */
   change(id: string, by: string, decide: (order: Order) => Change): Promise<Order>;
+  /** Every fleet car with internal orders, most recent first. */
+  fleetLedger(): Promise<FleetLedgerRow[]>;
 }
 
 const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"];
@@ -65,6 +72,7 @@ const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"]
 export const plateKey = (plate: string) => plate.toLowerCase().replace(/[\s-]/g, "");
 
 export const matchesStatus = (status: OrderStatus, wanted: OrderListQuery["status"]) => !wanted || (wanted === "open" ? OPEN.includes(status) : status === wanted);
+export const matchesFleet = (fleet: FleetLink | null, wanted: OrderListQuery["fleet"]) => !wanted || (wanted === "all" ? fleet !== null : fleet?.carId === wanted);
 
 /** Tests and local development only. */
 export class MemoryOrderStore implements OrderStore {
@@ -77,7 +85,7 @@ export class MemoryOrderStore implements OrderStore {
     const q = query.search.trim().toLowerCase();
     const bare = plateKey(q);
     return [...this.orders.values()]
-      .filter((o) => matchesStatus(o.status, query.status))
+      .filter((o) => matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet))
       .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle, o.vin].some((v) => v.toLowerCase().includes(q)) || (bare.length >= 3 && plateKey(o.plate).includes(bare)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, query.limit)
@@ -91,6 +99,7 @@ export class MemoryOrderStore implements OrderStore {
         totalCents: o.versions[o.versions.length - 1].totals.total,
         paidCents: o.payments.reduce((s, p) => s + p.amountCents, 0),
         updatedAt: o.updatedAt,
+        fleet: o.fleet,
       }));
   }
 
@@ -114,6 +123,7 @@ export class MemoryOrderStore implements OrderStore {
       updatedAt: at,
       completedAt: null,
       completedBy: null,
+      fleet: input.fleet ?? null,
       versions: [{ version: 1, doc: input.doc, totals: totalsOf(input.doc), note: input.note, by, at }],
       payments: [],
       events: [{ kind: "created", detail: { source: input.source }, by, at }],
@@ -129,6 +139,7 @@ export class MemoryOrderStore implements OrderStore {
     const at = this.now().toISOString();
     if (change.header) Object.assign(order, change.header);
     if (change.status) order.status = change.status;
+    if (change.fleet !== undefined) order.fleet = change.fleet;
     if (change.completed) {
       order.completedAt = at;
       order.completedBy = by;
@@ -145,5 +156,9 @@ export class MemoryOrderStore implements OrderStore {
     order.events.push({ ...change.event, by, at });
     order.updatedAt = at;
     return structuredClone(order);
+  }
+
+  async fleetLedger(): Promise<FleetLedgerRow[]> {
+    return fleetLedgerOf(await this.list({ search: "", status: "", limit: Number.MAX_SAFE_INTEGER, fleet: "all" }));
   }
 }

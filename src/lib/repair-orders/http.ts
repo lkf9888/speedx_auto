@@ -1,10 +1,10 @@
 /**
  * /api/workbench/orders — the shop's repair orders (Kevin, 2026-12-21).
- *   GET  ?search=&status=        list
- *   POST {header, doc, note, source}   new order (estimate)
+ *   GET  ?search=&status=&fleet= list (fleet=all: fleet orders only; fleet=<TATO car id>: that car's)
+ *   POST {header, doc, note, source, fleet?}   new order (estimate)
  * /api/workbench/orders/[id]
  *   GET                          the order with every version, payment and event
- *   POST {action, ...}           save (new version) · header · status · payment · refund · reverse · propose
+ *   POST {action, ...}           save (new version) · header · fleet · status · payment · refund · reverse · propose
  *
  * Any signed-in staff member can create and edit. The owner (WORKBENCH_OWNER_EMAILS
  * or a car-manager admin) is needed for a price cut of $50 or 10% (Kevin,
@@ -21,10 +21,12 @@ import { DISMISS_EVENT, pendingAgentProposal } from "./agent-proposal";
 import {
   balanceCents,
   current,
+  FLEET_CUSTOMER,
   METHOD_LABEL,
   NEXT_STATUS,
   PAYMENT_METHODS,
   paidCents,
+  readFleet,
   readHeader,
   STATUS_LABEL,
   STATUSES,
@@ -99,6 +101,7 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
         search: (params.get("search") ?? "").slice(0, 60),
         status: status === "open" || (STATUSES as readonly string[]).includes(status) ? (status as OrderListQuery["status"]) : "",
         limit: 100,
+        fleet: fleetFilter(params.get("fleet")),
       };
       return json({ orders: await s.list(query) });
     }
@@ -112,7 +115,11 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
       // A new order's own discounts follow the same $50 / 10% rule as later edits.
       if (needsOwner({ lines: [] }, parsed.doc) && !isOwner(user))
         return json({ error: "forbidden", message: `折扣 ${dollars(priceCut({ lines: [] }, parsed.doc))}，达到 ${dollars(ownerThreshold({ lines: [] }, parsed.doc))}（$50 或 10% 取小），需要老板账号来建这张单` }, 403);
-      const order = await s.create({ header: readHeader(body.header), doc: parsed.doc, note: note || "新建", source }, user.email);
+      const fleet = body.fleet === undefined ? null : readFleet(body.fleet);
+      if (fleet && "error" in fleet) return json({ error: "invalid", message: fleet.error }, 400);
+      const header = readHeader(body.header);
+      if (fleet && !header.customerName) header.customerName = FLEET_CUSTOMER;
+      const order = await s.create({ header, doc: parsed.doc, note: note || "新建", source, fleet }, user.email);
       deps.log({ action: "create", by: user.email, number: order.number, total: current(order).totals.total });
       return json({ order, shop: deps.shop() }, 201);
     }
@@ -120,6 +127,12 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
   } catch (error) {
     return fail(error);
   }
+}
+
+/** ?fleet=: "all", or one TATO car id; anything else is no filter. */
+function fleetFilter(value: string | null): string | undefined {
+  const v = (value ?? "").trim();
+  return v === "all" || /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : undefined;
 }
 
 /** A refused version save tells the editor what was cut and the limit. */
@@ -152,6 +165,24 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
       }
       case "header":
         return { header: readHeader(body.header, order), event: { kind: "header", detail: {} } };
+      case "fleet": {
+        // Link to one of our fleet cars (internal work at cost, counted in its ledger) or unlink.
+        const fleet = readFleet(body.fleet);
+        if (fleet && "error" in fleet) return refuse("invalid", fleet.error);
+        if (!fleet && !order.fleet) refuse("invalid", "这张单本来就不是车队车");
+        // Empty fields take the car's details; nothing staff typed is overwritten.
+        const car = readHeader(body.car);
+        const header = readHeader(
+          {
+            customerName: fleet && !order.customerName ? FLEET_CUSTOMER : !fleet && order.customerName === FLEET_CUSTOMER ? "" : order.customerName,
+            vehicle: order.vehicle || (fleet ? car.vehicle : ""),
+            plate: order.plate || (fleet ? car.plate : ""),
+            vin: order.vin || (fleet ? car.vin : ""),
+          },
+          order,
+        );
+        return { fleet, header, event: { kind: "fleet", detail: fleet ? { car: fleet.label } : { unlinked: order.fleet!.label } } };
+      }
       case "dismiss_proposal": {
         const pending = pendingAgentProposal(order);
         if (!pending) refuse("invalid", "没有待处理的 agent 建议");
@@ -160,7 +191,8 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
       case "status": {
         const to = body.status as OrderStatus;
         if (!NEXT_STATUS[order.status].includes(to)) refuse("invalid", `不能从「${STATUS_LABEL[order.status]}」改成「${STATUS_LABEL[to] ?? to}」`);
-        if (to === "closed" && balanceCents(order) !== 0) refuse("invalid", `还有 ${dollars(balanceCents(order))} 没结清，不能结单`);
+        // An internal fleet order collects nothing: it closes with its cost on the car's ledger.
+        if (to === "closed" && !order.fleet && balanceCents(order) !== 0) refuse("invalid", `还有 ${dollars(balanceCents(order))} 没结清，不能结单`);
         if (to === "void") {
           if (!isOwner(user)) refuse("forbidden", "只有老板账号能作废工单");
           if (paidCents(order.payments) !== 0) refuse("invalid", "这张单还有收款，先退款再作废");

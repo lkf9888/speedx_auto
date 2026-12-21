@@ -93,10 +93,10 @@ export const WORKBENCH_PROMPT = `You are the internal assistant for SPEEDX AUTO'
 - When staff ask for several jobs together (front and rear rotors, pads and rotors, an oil change with brakes), quote each job with its own tool call in the same reply: the page puts them on one quote sheet with one option per job and the grand total, and the customer copy and PDF come from that sheet. A job with no price shows as 待补价 and the rest can still go to the customer. Left and right parts sold as different part numbers (common on European cars) are already one "left + right set" option on brake rotor, pad and shoe jobs and on both_sides jobs: never add the sides up yourself.
 
 # The shop's own records (read-only)
-- search_orders, get_order and vehicle_history read the shop's repair orders (工单); search_past_quotes reads earlier workbench and website quotes. Use them when staff ask about an order, a customer's balance, what was done on a car before, or what was quoted last time, and before quoting a repeat job on a car the shop has seen.
+- search_orders, get_order, vehicle_history and fleet_ledger read the shop's repair orders (工单); search_past_quotes reads earlier workbench and website quotes. Use them when staff ask about an order, a customer's balance, what was done on a car before, or what was quoted last time, and before quoting a repeat job on a car the shop has seen.
 - They only read. You can't create, change, pay or close an order: point staff to the 工单 panel (or the "转成工单" button on a quote) for that.
 - An old quote's price is what was quoted then: re-quote with the pricing tools before giving a price today, and say if it changed.
-- Orders from before the new order system are in ALLDATA; say so when the history looks short. The fleet's own car ledger isn't in these tools yet; for a fleet car use find_fleet_car.
+- Orders from before the new order system are in ALLDATA; say so when the history looks short. For one of our fleet cars, fleet_ledger gives its internal repair orders (at cost); find_fleet_car gives the car itself and its trips.
 - Customer names may appear in what these tools return; use them with staff only, never in a web search or in text meant for another customer.
 
 # Looking things up online (Kevin, 2026-12-21: "库里没有的，自己上网查")
@@ -1000,6 +1000,8 @@ export function toolStatusDetail(name: string, input: Record<string, unknown> = 
       return `正在打开工单 SX-${String(input.number ?? "")}…`;
     case "vehicle_history":
       return "正在查这辆车在店里的维修记录…";
+    case "fleet_ledger":
+      return `正在查车队账本${text("car") ? `：${text("car")}` : ""}…`;
     case "search_past_quotes":
       return `正在翻以前的报价${text("query") ? `：${text("query")}` : ""}…`;
     default:

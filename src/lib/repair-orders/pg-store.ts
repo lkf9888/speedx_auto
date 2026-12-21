@@ -1,7 +1,7 @@
 /**
  * Repair orders in the car-manager PostgreSQL (AWS ca-central-1), as the
  * business-module role am_module. Tables and row-level security come from
- * auto-manager's migration 006: every statement runs in a transaction whose
+ * auto-manager's migrations 006 and 007 (the fleet link): every statement runs in a transaction whose
  * app.tenant_id is this shop's tenant, so rows of another shop are invisible.
  *
  * Environment: MODULE_DATABASE_URL (role am_module), CAR_MANAGER_TENANT_ID,
@@ -11,7 +11,7 @@
  */
 import pg from "pg";
 import { totalsOf, type OrderDoc } from "./doc";
-import type { Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
+import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
 import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,7 +74,11 @@ interface OrderRow {
   updated_at: Date;
   completed_at: Date | null;
   completed_by: string | null;
+  fleet_car_id: string;
+  fleet_label: string;
 }
+
+const fleetOf = (r: Pick<OrderRow, "fleet_car_id" | "fleet_label">): FleetLink | null => (r.fleet_car_id ? { carId: r.fleet_car_id, label: r.fleet_label || r.fleet_car_id } : null);
 
 type Client = pg.PoolClient;
 
@@ -118,6 +122,11 @@ export class PgOrderStore implements OrderStore {
         params.push(query.status);
         where.push(`o.status = $${params.length}`);
       }
+      if (query.fleet === "all") where.push(`o.fleet_car_id <> ''`);
+      else if (query.fleet) {
+        params.push(query.fleet);
+        where.push(`o.fleet_car_id = $${params.length}`);
+      }
       const q = query.search.trim();
       if (q) {
         params.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
@@ -146,6 +155,7 @@ export class PgOrderStore implements OrderStore {
         totalCents: Number(r.total_cents),
         paidCents: Number(r.paid_cents),
         updatedAt: iso(r.updated_at)!,
+        fleet: fleetOf(r),
       }));
     });
   }
@@ -177,6 +187,7 @@ export class PgOrderStore implements OrderStore {
       updatedAt: iso(r.updated_at)!,
       completedAt: iso(r.completed_at),
       completedBy: r.completed_by,
+      fleet: fleetOf(r),
       versions: versions.rows.map(
         (v): OrderVersion => ({ version: v.version, doc: v.doc as OrderDoc, totals: totalsOf(v.doc as OrderDoc), note: v.note, by: v.created_by, at: iso(v.created_at)! }),
       ),
@@ -219,9 +230,9 @@ export class PgOrderStore implements OrderStore {
       const h = input.header;
       const totals = totalsOf(input.doc);
       const inserted = await c.query<{ id: string }>(
-        `INSERT INTO repair_order (tenant_id, number, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, totals.total, by],
+        `INSERT INTO repair_order (tenant_id, number, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by, fleet_car_id, fleet_label)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, totals.total, by, input.fleet?.carId ?? "", input.fleet?.label ?? ""],
       );
       const id = inserted.rows[0].id;
       await this.addVersion(c, id, 1, input.doc, input.note, by);
@@ -254,6 +265,10 @@ export class PgOrderStore implements OrderStore {
         set("notes", h.notes);
       }
       if (change.status) set("status", change.status);
+      if (change.fleet !== undefined) {
+        set("fleet_car_id", change.fleet?.carId ?? "");
+        set("fleet_label", change.fleet?.label ?? "");
+      }
       if (change.completed) {
         sets.push("completed_at = now()");
         set("completed_by", by);
@@ -281,6 +296,26 @@ export class PgOrderStore implements OrderStore {
         by,
       ]);
       return (await this.load(c, id, false))!;
+    });
+  }
+
+  async fleetLedger(): Promise<FleetLedgerRow[]> {
+    return this.tx(async (c) => {
+      // The label is the most recently updated order's, as the memory store does.
+      const { rows } = await c.query<{ car: string; label: string; orders: string; done: string; open: string; last_at: Date }>(
+        `SELECT fleet_car_id AS car,
+                (array_agg(fleet_label ORDER BY updated_at DESC))[1] AS label,
+                count(*) AS orders,
+                COALESCE(sum(total_cents) FILTER (WHERE status IN ('completed','closed')), 0) AS done,
+                COALESCE(sum(total_cents) FILTER (WHERE status IN ('estimate','approved','in_progress')), 0) AS open,
+                max(updated_at) AS last_at
+           FROM repair_order
+          WHERE fleet_car_id <> '' AND status <> 'void'
+          GROUP BY fleet_car_id
+          ORDER BY max(updated_at) DESC
+          LIMIT 500`,
+      );
+      return rows.map((r) => ({ carId: r.car, label: r.label || r.car, orders: Number(r.orders), doneCents: Number(r.done), openCents: Number(r.open), lastAt: iso(r.last_at)! }));
     });
   }
 }

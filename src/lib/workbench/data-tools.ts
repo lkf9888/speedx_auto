@@ -1,7 +1,8 @@
 /**
  * Read-only lookups into the shop's own records for the workbench assistant
  * (Kevin, 2026-12-21: the in-site assistant should know the shop's data):
- * repair orders, a vehicle's repair history, and past quote conversations.
+ * repair orders, a vehicle's repair history, our fleet cars' repair ledger,
+ * and past quote conversations.
  *
  * Nothing here writes. The order store is this shop's tenant only (row-level
  * security on app.tenant_id). What the model sees leaves out the customer's
@@ -22,7 +23,7 @@ export interface DataDeps {
 
 const defaultDeps: DataDeps = { orders: () => getOrderStore(), conversations: () => getConversationStore() };
 
-export const DATA_TOOL_NAMES = ["search_orders", "get_order", "vehicle_history", "search_past_quotes"] as const;
+export const DATA_TOOL_NAMES = ["search_orders", "get_order", "vehicle_history", "fleet_ledger", "search_past_quotes"] as const;
 
 const STATUS_FILTER = ["", "open", "estimate", "approved", "in_progress", "completed", "closed", "void"];
 
@@ -63,6 +64,19 @@ export const DATA_TOOLS: Anthropic.Beta.BetaTool[] = [
         vin: { type: "string", description: "Full or last 6+ characters of the VIN, or empty" },
       },
       required: ["plate", "vin"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "fleet_ledger",
+    description:
+      "The repair ledger of SPEEDX's own Turo fleet cars, read-only: internal orders on each car (priced at cost), work done and work under way. With a plate, nickname or model, that car's internal orders one by one; empty, every fleet car with totals. Use it when staff ask what a fleet car has cost in repairs, or what was done on it.",
+    input_schema: {
+      type: "object",
+      properties: {
+        car: { type: "string", description: "Plate, nickname or model of one fleet car, or empty for all" },
+      },
+      required: ["car"],
       additionalProperties: false,
     },
   },
@@ -124,6 +138,7 @@ function orderDetail(order: Order) {
     vin: shortVin(order.vin) || "—",
     mileage: order.odometer || "—",
     notes: withoutContacts(order.notes) || "",
+    fleetCar: order.fleet ? `${order.fleet.label} (internal fleet order, at cost)` : undefined,
     created: day(order.createdAt),
     updated: day(order.updatedAt),
     versions: order.versions.length,
@@ -172,6 +187,30 @@ async function vehicleHistory(store: OrderStore, input: Record<string, unknown>)
       };
     }),
     note: "Orders made before the new order system are in ALLDATA, not here.",
+  });
+}
+
+async function fleetLedger(store: OrderStore, input: Record<string, unknown>): Promise<Outcome> {
+  const ledger = await store.fleetLedger();
+  const want = text(input.car, 40).toLowerCase();
+  const rows = want ? ledger.filter((r) => r.label.toLowerCase().includes(want) || (norm(want).length >= 3 && norm(r.label).includes(norm(want)))) : ledger;
+  const totals = (r: (typeof ledger)[number]) => ({ car: r.label, orders: r.orders, done: dollars(r.doneCents), underway: dollars(r.openCents), last: day(r.lastAt) });
+  if (!rows.length) return ok({ cars: [], note: want ? `No internal orders for a fleet car matching "${want}". Use find_fleet_car to check the car exists.` : "No internal fleet orders yet." });
+  if (rows.length > 1 || !want) return ok({ cars: rows.slice(0, 50).map(totals), note: "done = completed or closed internal orders; underway = estimates and work in progress. Amounts include tax." });
+  const car = rows[0];
+  const orders = await store.list({ search: "", status: "", limit: 100, fleet: car.carId });
+  const full = (await Promise.all(orders.map((o) => store.get(o.id)))).filter((o): o is Order => o !== null && o.status !== "void");
+  full.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return ok({
+    ...totals(car),
+    history: full.map((o) => ({
+      number: `SX-${o.number}`,
+      date: day(o.createdAt),
+      status: STATUS_LABEL[o.status],
+      mileage: o.odometer || "—",
+      work: current(o).doc.lines.filter((l) => l.kind !== "discount").map((l) => withoutContacts(l.description)).filter(Boolean),
+      total: dollars(current(o).totals.total),
+    })),
   });
 }
 
@@ -227,5 +266,6 @@ export async function runDataTool(name: string, input: Record<string, unknown>, 
     return order ? ok(orderDetail(order)) : fail(`No order SX-${number}.`);
   }
   if (name === "vehicle_history") return vehicleHistory(store, input);
+  if (name === "fleet_ledger") return fleetLedger(store, input);
   return fail(`Unknown tool ${name}.`);
 }

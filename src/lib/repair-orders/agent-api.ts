@@ -77,6 +77,7 @@ export function agentView(order: Order) {
     balanceCents: v.totals.total - paid,
     payments: order.payments.map((p) => ({ amountCents: p.amountCents, method: p.method, receivedAt: p.receivedAt })),
     pendingProposal: pendingAgentProposal(order) !== null,
+    fleet: order.fleet,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
   };
