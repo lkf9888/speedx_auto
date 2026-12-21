@@ -23,6 +23,8 @@ export interface StaffUser {
   name?: string;
   /** Set when the person signed in with a car-manager account token (car-manager-auth.ts). */
   via?: "account";
+  /** Account sign-ins only: the platform modules this member may switch to (drives the Platinum nav bar). */
+  mods?: string[];
 }
 
 interface AccessConfig {
