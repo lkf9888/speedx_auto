@@ -1,0 +1,354 @@
+/**
+ * Repair orders in the car-manager PostgreSQL (AWS ca-central-1), as the
+ * business-module role am_module. Tables and row-level security come from
+ * auto-manager's migrations 006 and 007 (the fleet link): every statement runs in a transaction whose
+ * app.tenant_id is this shop's tenant, so rows of another shop are invisible.
+ *
+ * Environment: MODULE_DATABASE_URL (role am_module), CAR_MANAGER_TENANT_ID,
+ * DB_CA_PEM (the AWS RDS CA bundle; the certificate and host name are both
+ * checked). DB_SSL_MODE=disable is accepted only outside production, for a
+ * local throwaway database.
+ */
+import pg from "pg";
+import { totalsOf, type OrderDoc } from "./doc";
+import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
+import { AGENT_PREFIX } from "./agent-proposal";
+import { SAVE_EVENTS, type MetricsRow } from "./metrics";
+import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PgConfig {
+  url: string;
+  tenantId: string;
+  ca: string | null;
+  ssl: boolean;
+}
+
+export function pgConfig(env: NodeJS.ProcessEnv = process.env): PgConfig | null {
+  const url = env.MODULE_DATABASE_URL?.trim();
+  const tenantId = env.CAR_MANAGER_TENANT_ID?.trim();
+  if (!url || !tenantId || !UUID.test(tenantId)) return null;
+  const ssl = !(env.DB_SSL_MODE === "disable" && env.NODE_ENV !== "production");
+  const ca = env.DB_CA_PEM?.replace(/\\n/g, "\n").trim() || null;
+  if (ssl && !ca) return null;
+  return { url, tenantId, ca, ssl };
+}
+
+function createPool(config: PgConfig): pg.Pool {
+  const u = new URL(config.url);
+  const pool = new pg.Pool({
+    host: u.hostname,
+    port: u.port ? Number(u.port) : 5432,
+    user: decodeURIComponent(u.username),
+    password: decodeURIComponent(u.password),
+    database: u.pathname.slice(1),
+    ssl: config.ssl ? { rejectUnauthorized: true, ca: config.ca ?? undefined } : undefined,
+    max: 4,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    keepAlive: true,
+    application_name: "speedx-repair-orders",
+  });
+  pool.on("error", (e) => console.error("repair orders pg idle client error:", e.message));
+  return pool;
+}
+
+const iso = (value: Date | string | null): string | null => (value === null ? null : new Date(value).toISOString());
+
+interface OrderRow {
+  id: string;
+  number: number;
+  status: OrderStatus;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string;
+  vehicle: string;
+  plate: string;
+  vin: string;
+  odometer: string;
+  notes: string;
+  source: string;
+  version: number;
+  total_cents: string;
+  created_by: string;
+  created_at: Date;
+  updated_at: Date;
+  completed_at: Date | null;
+  completed_by: string | null;
+  fleet_car_id: string;
+  fleet_label: string;
+}
+
+const fleetOf = (r: Pick<OrderRow, "fleet_car_id" | "fleet_label">): FleetLink | null => (r.fleet_car_id ? { carId: r.fleet_car_id, label: r.fleet_label || r.fleet_car_id } : null);
+
+type Client = pg.PoolClient;
+
+export class PgOrderStore implements OrderStore {
+  private pool: pg.Pool;
+
+  constructor(private config: PgConfig, pool?: pg.Pool) {
+    this.pool = pool ?? createPool(config);
+  }
+
+  /** One transaction with this shop as the RLS context. */
+  private async tx<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+    const c = await this.pool.connect();
+    let broken = false;
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT set_config('app.tenant_id', $1, true)", [this.config.tenantId]);
+      const result = await fn(c);
+      await c.query("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        await c.query("ROLLBACK");
+      } catch {
+        broken = true;
+      }
+      if (error instanceof OrderError) throw error;
+      console.error("repair orders pg failed", error instanceof Error ? error.message.slice(0, 300) : "unknown");
+      throw new OrderError("upstream", "工单数据库暂时连不上，请稍后再试");
+    } finally {
+      c.release(broken);
+    }
+  }
+
+  async list(query: OrderListQuery): Promise<OrderSummary[]> {
+    return this.tx(async (c) => {
+      const params: unknown[] = [];
+      const where: string[] = [];
+      if (query.status === "open") where.push(`o.status IN ('estimate','approved','in_progress','completed')`);
+      else if (query.status) {
+        params.push(query.status);
+        where.push(`o.status = $${params.length}`);
+      }
+      if (query.fleet === "all") where.push(`o.fleet_car_id <> ''`);
+      else if (query.fleet) {
+        params.push(query.fleet);
+        where.push(`o.fleet_car_id = $${params.length}`);
+      }
+      const q = query.search.trim();
+      if (q) {
+        params.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+        const p = `$${params.length}`;
+        const bare = plateKey(q);
+        params.push(bare.length >= 3 ? `%${bare.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : "");
+        const b = `$${params.length}`;
+        where.push(
+          `(o.number::text ILIKE ${p} OR o.customer_name ILIKE ${p} OR o.customer_phone ILIKE ${p} OR o.plate ILIKE ${p} OR o.vehicle ILIKE ${p} OR o.vin ILIKE ${p} OR (${b} <> '' AND regexp_replace(o.plate, '[\\s-]', '', 'g') ILIKE ${b}))`,
+        );
+      }
+      params.push(Math.min(200, Math.max(1, query.limit)));
+      const { rows } = await c.query<OrderRow & { paid_cents: string }>(
+        `SELECT o.*, COALESCE((SELECT sum(amount_cents) FROM repair_order_payment p WHERE p.order_id = o.id), 0) AS paid_cents
+           FROM repair_order o ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+          ORDER BY o.updated_at DESC LIMIT $${params.length}`,
+        params,
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        number: r.number,
+        status: r.status,
+        customerName: r.customer_name,
+        vehicle: r.vehicle,
+        plate: r.plate,
+        totalCents: Number(r.total_cents),
+        paidCents: Number(r.paid_cents),
+        updatedAt: iso(r.updated_at)!,
+        fleet: fleetOf(r),
+      }));
+    });
+  }
+
+  private async load(c: Client, id: string, lock: boolean): Promise<Order | null> {
+    if (!UUID.test(id)) return null;
+    const { rows } = await c.query<OrderRow>(`SELECT * FROM repair_order WHERE id = $1${lock ? " FOR UPDATE" : ""}`, [id]);
+    const r = rows[0];
+    if (!r) return null;
+    const versions = await c.query(`SELECT version, doc, note, created_by, created_at FROM repair_order_version WHERE order_id = $1 ORDER BY version`, [id]);
+    const payments = await c.query(`SELECT * FROM repair_order_payment WHERE order_id = $1 ORDER BY created_at, id`, [id]);
+    const events = await c.query(`SELECT kind, detail, created_by, created_at FROM repair_order_event WHERE order_id = $1 ORDER BY id DESC LIMIT 100`, [id]);
+    return {
+      id: r.id,
+      number: r.number,
+      status: r.status,
+      customerName: r.customer_name,
+      customerPhone: r.customer_phone,
+      customerEmail: r.customer_email,
+      vehicle: r.vehicle,
+      plate: r.plate,
+      vin: r.vin,
+      odometer: r.odometer,
+      notes: r.notes,
+      source: r.source,
+      version: r.version,
+      createdBy: r.created_by,
+      createdAt: iso(r.created_at)!,
+      updatedAt: iso(r.updated_at)!,
+      completedAt: iso(r.completed_at),
+      completedBy: r.completed_by,
+      fleet: fleetOf(r),
+      versions: versions.rows.map(
+        (v): OrderVersion => ({ version: v.version, doc: v.doc as OrderDoc, totals: totalsOf(v.doc as OrderDoc), note: v.note, by: v.created_by, at: iso(v.created_at)! }),
+      ),
+      payments: payments.rows.map(
+        (p): Payment => ({
+          id: p.id,
+          amountCents: Number(p.amount_cents),
+          method: p.method as PaymentMethod,
+          reference: p.reference,
+          note: p.note,
+          reverses: p.reverses,
+          receivedAt: iso(p.received_at)!,
+          by: p.created_by,
+          at: iso(p.created_at)!,
+        }),
+      ),
+      events: events.rows.reverse().map((e): OrderEvent => ({ kind: e.kind, detail: e.detail, by: e.created_by, at: iso(e.created_at)! })),
+    };
+  }
+
+  async get(id: string): Promise<Order | null> {
+    return this.tx((c) => this.load(c, id, false));
+  }
+
+  private async addVersion(c: Client, orderId: string, version: number, doc: OrderDoc, note: string, by: string) {
+    const t = totalsOf(doc);
+    await c.query(
+      `INSERT INTO repair_order_version (tenant_id, order_id, version, doc, subtotal_cents, gst_cents, pst_cents, total_cents, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [this.config.tenantId, orderId, version, JSON.stringify(doc), t.subtotal, t.gst, t.pst, t.total, note, by],
+    );
+    return t;
+  }
+
+  async create(input: NewOrder, by: string): Promise<Order> {
+    return this.tx(async (c) => {
+      const tid = this.config.tenantId;
+      await c.query(`INSERT INTO repair_order_counter (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING`, [tid]);
+      const { rows } = await c.query<{ n: number }>(`UPDATE repair_order_counter SET next_number = next_number + 1 WHERE tenant_id = $1 RETURNING next_number - 1 AS n`, [tid]);
+      const h = input.header;
+      const totals = totalsOf(input.doc);
+      const inserted = await c.query<{ id: string }>(
+        `INSERT INTO repair_order (tenant_id, number, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by, fleet_car_id, fleet_label)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, totals.total, by, input.fleet?.carId ?? "", input.fleet?.label ?? ""],
+      );
+      const id = inserted.rows[0].id;
+      await this.addVersion(c, id, 1, input.doc, input.note, by);
+      await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,'created',$3,$4)`, [tid, id, JSON.stringify({ source: input.source }), by]);
+      return (await this.load(c, id, false))!;
+    });
+  }
+
+  async change(id: string, by: string, decide: (order: Order) => Change): Promise<Order> {
+    return this.tx(async (c) => {
+      const order = await this.load(c, id, true);
+      if (!order) throw new OrderError("not_found", "没有这张工单");
+      const change = decide(order);
+      const tid = this.config.tenantId;
+      const sets: string[] = ["updated_at = now()"];
+      const params: unknown[] = [id];
+      const set = (column: string, value: unknown) => {
+        params.push(value);
+        sets.push(`${column} = $${params.length}`);
+      };
+      if (change.header) {
+        const h = change.header;
+        set("customer_name", h.customerName);
+        set("customer_phone", h.customerPhone);
+        set("customer_email", h.customerEmail);
+        set("vehicle", h.vehicle);
+        set("plate", h.plate);
+        set("vin", h.vin);
+        set("odometer", h.odometer);
+        set("notes", h.notes);
+      }
+      if (change.status) set("status", change.status);
+      if (change.fleet !== undefined) {
+        set("fleet_car_id", change.fleet?.carId ?? "");
+        set("fleet_label", change.fleet?.label ?? "");
+      }
+      if (change.completed) {
+        sets.push("completed_at = now()");
+        set("completed_by", by);
+      }
+      if (change.version) {
+        const next = order.version + 1;
+        const totals = await this.addVersion(c, id, next, change.version.doc, change.version.note, by);
+        set("version", next);
+        set("total_cents", totals.total);
+      }
+      await c.query(`UPDATE repair_order SET ${sets.join(", ")} WHERE id = $1`, params);
+      if (change.payment) {
+        const p = change.payment;
+        await c.query(
+          `INSERT INTO repair_order_payment (tenant_id, order_id, amount_cents, method, reference, note, reverses, received_at, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::timestamptz, now()),$9)`,
+          [tid, id, p.amountCents, p.method, p.reference, p.note, p.reverses, p.receivedAt, by],
+        );
+      }
+      await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,$3,$4,$5)`, [
+        tid,
+        id,
+        change.event.kind,
+        JSON.stringify(change.event.detail),
+        by,
+      ]);
+      return (await this.load(c, id, false))!;
+    });
+  }
+
+  async fleetLedger(): Promise<FleetLedgerRow[]> {
+    return this.tx(async (c) => {
+      // The label is the most recently updated order's, as the memory store does.
+      const { rows } = await c.query<{ car: string; label: string; orders: string; done: string; open: string; last_at: Date }>(
+        `SELECT fleet_car_id AS car,
+                (array_agg(fleet_label ORDER BY updated_at DESC))[1] AS label,
+                count(*) AS orders,
+                COALESCE(sum(total_cents) FILTER (WHERE status IN ('completed','closed')), 0) AS done,
+                COALESCE(sum(total_cents) FILTER (WHERE status IN ('estimate','approved','in_progress')), 0) AS open,
+                max(updated_at) AS last_at
+           FROM repair_order
+          WHERE fleet_car_id <> '' AND status <> 'void'
+          GROUP BY fleet_car_id
+          ORDER BY max(updated_at) DESC
+          LIMIT 500`,
+      );
+      return rows.map((r) => ({ carId: r.car, label: r.label || r.car, orders: Number(r.orders), doneCents: Number(r.done), openCents: Number(r.open), lastAt: iso(r.last_at)! }));
+    });
+  }
+
+  async orderForEvent(kind: string, field: string, value: string): Promise<string | null> {
+    return this.tx(async (c) => {
+      const { rows } = await c.query<{ order_id: string }>(
+        `SELECT order_id FROM repair_order_event WHERE kind = $1 AND detail->>$2 = $3 ORDER BY id DESC LIMIT 1`,
+        [kind, field, value],
+      );
+      return rows[0]?.order_id ?? null;
+    });
+  }
+
+  async metricsRows(since: string): Promise<MetricsRow[]> {
+    return this.tx(async (c) => {
+      // Staff saves only: an agent's suggested change is an event of its own kind, and is left out anyway.
+      const { rows } = await c.query<{ source: string; created_at: Date; first_save: Date | null; edits: string }>(
+        `SELECT o.source, o.created_at,
+                min(e.created_at) FILTER (WHERE e.id IS NOT NULL) AS first_save,
+                count(e.id) AS edits
+           FROM repair_order o
+           LEFT JOIN repair_order_event e
+             ON e.tenant_id = o.tenant_id AND e.order_id = o.id
+            AND e.kind = ANY($2) AND left(e.created_by, length($3)) <> $3
+          WHERE o.created_at >= $1 AND o.status <> 'void'
+          GROUP BY o.id
+          ORDER BY o.created_at
+          LIMIT 20000`,
+        [since, SAVE_EVENTS, AGENT_PREFIX],
+      );
+      return rows.map((r) => ({ source: r.source, createdAt: iso(r.created_at)!, firstSaveAt: iso(r.first_save), edits: Number(r.edits) }));
+    });
+  }
+}

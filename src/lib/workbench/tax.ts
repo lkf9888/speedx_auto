@@ -4,8 +4,9 @@
  * the ALLDATA drafts use). Quotes are built before tax; the estimate shows
  * the tax and the total after it.
  */
-export const GST_RATE = 0.05;
-export const PST_RATE = 0.07;
+import { TAX } from "@/lib/pricing/rules";
+export const GST_RATE = TAX.gstPercent / 100;
+export const PST_RATE = TAX.pstPercent / 100;
 
 
 export interface Taxed {

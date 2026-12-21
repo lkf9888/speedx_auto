@@ -29,7 +29,9 @@ import { SharePanel } from "./SharePanel";
 import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
-import { distinctJobs, PriceChoiceCard, QuoteSheetSummary, type PriceChoice } from "./QuoteSheetSummary";
+import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
+import { RepairOrdersPanel } from "./RepairOrdersPanel";
+import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
 import type { ChannelsReady } from "@/lib/messaging/plan";
@@ -169,6 +171,26 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const [pending, setPending] = useState<Record<string, string>>({});
   const [input, setInput] = useState("");
   const [showDocuments, setShowDocuments] = useState(false);
+  // Repair orders (Kevin, 2026-12-21): the panel, and the order to open in it.
+  const [showOrders, setShowOrders] = useState(false);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState("");
+  const makeOrder = useCallback(async (draft: OrderDraft, conversationId: string | null) => {
+    setOrderError("");
+    try {
+      const response = await fetch("/api/workbench/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ header: { vehicle: draft.vehicle }, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source: conversationId ? `conversation:${conversationId}` : "quote" }),
+      });
+      const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
+      if (!json.order) throw new Error(json.message || "没建成工单");
+      setOpenOrderId(json.order.id);
+      setShowOrders(true);
+    } catch (error) {
+      setOrderError(error instanceof Error ? error.message : "没建成工单");
+    }
+  }, []);
   const [showMemory, setShowMemory] = useState(false);
   const [showStatus, setShowStatus] = useState(false);
   const [showRules, setShowRules] = useState(false);
@@ -999,6 +1021,17 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             </button>
             <button
               type="button"
+              onClick={() => {
+                setOpenOrderId(null);
+                setShowOrders(true);
+              }}
+              aria-label="工单"
+              className="shrink-0 rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-2 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 sm:px-3"
+            >
+              🧾 工单
+            </button>
+            <button
+              type="button"
               onClick={() => setShowCoupons((v) => !v)}
               aria-expanded={showCoupons}
               aria-label="核销优惠券"
@@ -1044,6 +1077,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   {[
                     { label: "记忆", run: () => setShowMemory(true) },
                     { label: "调教对外助手", run: () => setShowRules(true) },
+                    { label: "🧾 工单", run: () => (setOpenOrderId(null), setShowOrders(true)) },
                     { label: "核销优惠券", run: () => setShowCoupons(true) },
                     ...(isOwner ? [{ label: "员工账号", run: () => setShowStaff(true) }] : []),
                     { label: "ALLDATA 单据", run: () => setShowDocuments(true) },
@@ -1218,7 +1252,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   )}
                   {distinctJobs(turn.quotes) > 1 ? (
                     <>
-                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} />
+                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
                       <details data-testid="quote-details" className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
                         <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细（{turn.quotes.length} 张，改价时展开）</summary>
                         <div className="mt-2 space-y-2">
@@ -1254,6 +1288,9 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                         onRetryRockAuto={currentId ? () => retryRockAuto(quote.id) : undefined}
                       />
                     ))
+                  )}
+                  {distinctJobs(turn.quotes) === 1 && (
+                    <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
                   )}
                   {turn.drafts?.map((draft) => (
                     <AlldataDraftCard key={draft.id} draft={draft} onCreated={(created) => markCreated(active.id, draft.id, created)} />
@@ -1441,6 +1478,15 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           <ConnectionStatus onClose={() => setShowStatus(false)} onChange={connection.update} />
         </Modal>
       )}
+      {orderError && (
+        <p role="alert" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-red-700 px-4 py-2 text-sm text-white shadow-lg">
+          工单：{orderError}
+          <button type="button" onClick={() => setOrderError("")} className="ml-3 underline">
+            知道了
+          </button>
+        </p>
+      )}
+      {showOrders && <RepairOrdersPanel key={openOrderId ?? "list"} isOwner={isOwner} openId={openOrderId} onClose={() => (setShowOrders(false), setOpenOrderId(null))} />}
       {showDocuments && (
         <Modal label="ALLDATA 单据" onClose={() => setShowDocuments(false)}>
           <AlldataDocuments onClose={() => setShowDocuments(false)} />

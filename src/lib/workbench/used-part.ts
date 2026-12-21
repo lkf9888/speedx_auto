@@ -11,9 +11,10 @@
  */
 import { customerText } from "./customer-text";
 import { buildLaborQuote, finish, type StaffQuote, type StaffQuoteOption } from "./quote";
+import { PARTS } from "@/lib/pricing/rules";
 
 /** Used parts sell at the yard's price times this, plus shipping. */
-export const USED_MARKUP = 1.3;
+export const USED_MARKUP = PARTS.otherSupplierMarkup;
 
 export interface UsedPartInput {
   /** "2019 Toyota Camry" */

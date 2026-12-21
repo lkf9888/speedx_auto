@@ -13,6 +13,7 @@
  * so chatbot lookups do not clutter the shop's own speedDIAL history.
  */
 import { TtlCache } from "./cache";
+import { LABOR } from "@/lib/pricing/rules";
 
 export interface CatalogApi {
   get<T>(path: string): Promise<T>;
@@ -947,14 +948,14 @@ const EXTRA_PARTS: Record<ExtraPart, { part: string; job: RegExp; service: strin
     part: "Disc Brake Rotor",
     job: /\brotor\b|\bbrake dis[ck]\b/i,
     service: "Brake Rotor R&R",
-    hours: () => 0.5,
+    hours: () => LABOR.rotorHoursPerAxle,
     note: "No labor-guide time for rotors on this vehicle: the shop charges 0.5 h per axle, on top of the brake pad job.",
   },
   brake_caliper: {
     part: "Disc Brake Caliper",
     job: /\bcaliper\b(?!.*\b(pin|bolt|bracket|bushing|boot|seal)\b)/i,
     service: "Disc Brake Caliper R&R",
-    hours: (count) => 0.5 * count,
+    hours: (count) => LABOR.caliperHoursEach * count,
     note: "No labor-guide time for calipers on this vehicle: the shop charges 0.5 h per caliper.",
   },
 };

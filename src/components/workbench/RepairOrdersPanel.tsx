@@ -1,0 +1,1398 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  dollars,
+  KIND_LABEL,
+  LINE_KINDS,
+  lineAmount,
+  lineForTotal,
+  makeLine,
+  totalsOf,
+  type LineKind,
+  type OrderDoc,
+  type OrderLine,
+  type Totals,
+} from "@/lib/repair-orders/doc";
+import {
+  balanceCents,
+  current,
+  METHOD_LABEL,
+  NEXT_STATUS,
+  orderNo,
+  paidCents,
+  PAYMENT_METHODS,
+  STATUS_LABEL,
+  type FleetLedgerRow,
+  type FleetLink,
+  type Order,
+  type OrderHeader,
+  type OrderStatus,
+  type OrderSummary,
+  type PaymentMethod,
+} from "@/lib/repair-orders/order";
+import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
+import { agentName, isAgent, pendingAgentProposal } from "@/lib/repair-orders/agent-proposal";
+import { LABOR, referralLaborRate, TAX } from "@/lib/pricing/rules";
+import type { FleetCarChoice } from "@/lib/repair-orders/fleet-http";
+import { ORIGIN_LABEL, type WeekMetrics } from "@/lib/repair-orders/metrics";
+import { BASE_URL } from "@/lib/site-routes";
+import { PAY_DAYS, PAY_LINK_EVENT, payEventText, reminderText } from "@/lib/repair-orders/payment-link";
+import { APPROVAL_DAYS, approvalEventText, currentLink, customerAnswer } from "@/lib/repair-orders/approval";
+
+/** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
+const laborRateOf = (doc: OrderDoc, fleet: boolean): number =>
+  doc.lines.find((l) => l.kind === "labor" && l.qty > 0 && l.unitCents > 0)?.unitCents ?? Math.round((fleet ? referralLaborRate() : LABOR.walkInRate) * 100);
+/** What staff are told on an internal fleet order (Kevin, 2026-12-21: fleet cars are repaired at cost). */
+const FLEET_RULE = `内部单按成本价：零件填进价，工时 $${referralLaborRate()}/h。完工后计入这辆车的账本，不用收款，可以直接结单。`;
+
+/**
+ * 工单 (Kevin, 2026-12-21): the shop's own estimate → invoice → payment → receipt,
+ * in place of ALLDATA's Shop Manager. A list to find an order, and an editor where
+ * staff change lines in a table or by saying it ("打九折", "总共 500 含税"), take
+ * payments and print the estimate, invoice or receipt. Every save is a new version.
+ */
+
+interface Shop {
+  gstNumber: string;
+}
+interface OrderAnswer {
+  order?: Order;
+  shop?: Shop;
+  orders?: OrderSummary[];
+  ledger?: FleetLedgerRow[];
+  cars?: FleetCarChoice[];
+  weeks?: WeekMetrics[];
+  link?: { token: string; expires: string } | null;
+  error?: string;
+  message?: string;
+}
+interface Proposal {
+  summary: string;
+  doc: OrderDoc;
+  before: Totals;
+  after: Totals;
+  needsOwner: boolean;
+}
+
+const STATUS_STYLE: Record<OrderStatus, string> = {
+  estimate: "bg-[color:var(--cm-off-bg)] text-[color:var(--cm-text)]",
+  approved: "bg-[color:var(--cm-accent-soft)] text-[color:var(--cm-accent-d)]",
+  in_progress: "bg-[color:var(--cm-warn-bg)] text-[color:var(--cm-warn)]",
+  completed: "bg-[color:var(--cm-accent)] text-[color:var(--cm-on-accent)]",
+  closed: "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]",
+  void: "bg-neutral-200 text-neutral-600 line-through",
+};
+const ACTION_LABEL: Record<OrderStatus, string> = {
+  estimate: "退回报价",
+  approved: "客人已同意",
+  in_progress: "开始施工",
+  completed: "确认完工",
+  closed: "结单",
+  void: "作废",
+};
+const FILTERS: Array<{ value: string; label: string }> = [
+  { value: "open", label: "未结" },
+  { value: "", label: "全部" },
+  ...(["estimate", "approved", "in_progress", "completed", "closed", "void"] as OrderStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+];
+
+const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const who = (email: string) => (isAgent(email) ? `🤖 ${agentName(email)}` : email.split("@")[0]);
+const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
+const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
+const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
+
+async function call(url: string, body?: unknown): Promise<OrderAnswer & { status: number }> {
+  try {
+    const response = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const json = (await response.json().catch(() => ({}))) as OrderAnswer;
+    return { ...json, status: response.status };
+  } catch {
+    return { status: 0, message: "网络不通，请稍后再试" };
+  }
+}
+
+const sameDoc = (a: OrderDoc, b: OrderDoc) => JSON.stringify(a.lines) === JSON.stringify(b.lines);
+const headerOf = (o: Order): OrderHeader => ({
+  customerName: o.customerName,
+  customerPhone: o.customerPhone,
+  customerEmail: o.customerEmail,
+  vehicle: o.vehicle,
+  plate: o.plate,
+  vin: o.vin,
+  odometer: o.odometer,
+  notes: o.notes,
+});
+
+export function RepairOrdersPanel({ onClose, isOwner, openId }: { onClose: () => void; isOwner: boolean; openId?: string | null }) {
+  // The workbench remounts the panel (key) when it asks for another order, so this starts from openId.
+  const [selected, setSelected] = useState<string | null>(openId ?? null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !selected) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, selected]);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="工单" className="fixed inset-0 z-50 overflow-y-auto bg-black/55 px-2 pb-6 pt-[4vh] sm:px-6">
+      <section className="mx-auto w-full max-w-5xl rounded-2xl bg-white text-sm text-ink-900 shadow-2xl">
+        {selected ? (
+          <OrderEditor id={selected} isOwner={isOwner} onBack={() => setSelected(null)} onClose={onClose} />
+        ) : (
+          <OrderList onOpen={setSelected} onClose={onClose} />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("open");
+  const [orders, setOrders] = useState<OrderSummary[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [ledger, setLedger] = useState(false);
+  const [stats, setStats] = useState(false);
+  const aside = ledger || stats;
+  /** Only this fleet car's orders (picked in the ledger). */
+  const [car, setCar] = useState<FleetLink | null>(null);
+
+  const load = useCallback(async (s: string, st: string, only: FleetLink | null = null) => {
+    setBusy(true);
+    const answer = await call(`/api/workbench/orders?search=${encodeURIComponent(s)}&status=${st}${only ? `&fleet=${encodeURIComponent(only.carId)}` : ""}`);
+    setBusy(false);
+    if (answer.orders) {
+      setOrders(answer.orders);
+      setError("");
+    } else setError(answer.message ?? "没读到工单");
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void call("/api/workbench/orders?search=&status=open").then((answer) => {
+      if (!live) return;
+      setBusy(false);
+      if (answer.orders) setOrders(answer.orders);
+      else setError(answer.message ?? "没读到工单");
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function create() {
+    setBusy(true);
+    const answer = await call("/api/workbench/orders", { header: {}, doc: { lines: [] }, note: car ? "新建车队内部单" : "新建", ...(car ? { fleet: car } : {}) });
+    setBusy(false);
+    if (answer.order) onOpen(answer.order.id);
+    else setError(answer.message ?? "没建成");
+  }
+
+  return (
+    <div>
+      <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
+        <h2 className="text-base font-semibold">{ledger ? "🚗 车队账本" : stats ? "📊 开单用时" : "🧾 工单"}</h2>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {aside ? (
+            <button
+              type="button"
+              onClick={() => {
+                setLedger(false);
+                setStats(false);
+              }}
+              className={btn}
+            >
+              ← 工单
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={() => setStats(true)} className={btn}>
+                📊 用时
+              </button>
+              <button type="button" onClick={() => setLedger(true)} className={btn}>
+                🚗 车队账本
+              </button>
+            </>
+          )}
+          {!aside && (
+            <button type="button" onClick={() => void create()} disabled={busy} className={primary}>
+              {car ? "给这辆车开单" : "新建工单"}
+            </button>
+          )}
+          <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+            ×
+          </button>
+        </div>
+      </header>
+      {ledger && (
+        <FleetLedger
+          onPick={(row) => {
+            const pick = { carId: row.carId, label: row.label };
+            setCar(pick);
+            setLedger(false);
+            setStatus("");
+            void load("", "", pick);
+          }}
+        />
+      )}
+      {stats && <OrderMetrics />}
+      {!aside && car && (
+        <p className="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs">
+          <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-[color:var(--cm-accent-d)]">🚗 只看 {car.label} 的内部单</span>
+          <button
+            type="button"
+            onClick={() => {
+              setCar(null);
+              void load(search, status);
+            }}
+            className={btn}
+          >
+            看全部工单
+          </button>
+        </p>
+      )}
+      <form
+        hidden={aside}
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void load(search, status, car);
+        }}
+        className="flex flex-wrap gap-2 px-4 py-3"
+      >
+        <label htmlFor="order-search" className="sr-only">
+          查找工单
+        </label>
+        <input id="order-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="单号、客人、电话、车牌或车型" className={`${input} min-w-0 flex-1`} />
+        <select
+          aria-label="状态"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            void load(search, e.target.value, car);
+          }}
+          className={input}
+        >
+          {FILTERS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={busy} className={primary}>
+          查找
+        </button>
+      </form>
+      {error && (
+        <p role="alert" className="px-4 pb-3 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {orders && !aside && (
+        <ul className="max-h-[70vh] divide-y divide-ink-100 overflow-y-auto border-t border-ink-100">
+          {orders.length === 0 && <li className="px-4 py-4 text-ink-500">没有工单。报价单上点“转成工单”，或者右上角“新建工单”。</li>}
+          {orders.map((o) => (
+            <li key={o.id}>
+              <button type="button" data-testid="order-row" onClick={() => onOpen(o.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50">
+                <span className="min-w-0">
+                  <span className="font-semibold">{orderNo(o.number)}</span>
+                  <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+                  {o.fleet && <span className="ml-2 rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
+                  <span className="ml-2 text-xs text-ink-500">{when(o.updatedAt)}</span>
+                  <span className="block truncate text-xs text-ink-600">{[o.customerName || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="text-right tabular-nums">
+                  <span className="block font-semibold">{dollars(o.totalCents)}</span>
+                  {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** One editable line; prices are typed in dollars and kept as text until the field is left. */
+function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine; index: number; onChange: (line: OrderLine) => void; onRemove: () => void; locked: boolean }) {
+  // The table remounts a row (key) when its price or quantity changes from outside, so these start from the line.
+  const [price, setPrice] = useState((Math.abs(line.unitCents) / 100).toFixed(2));
+  const [qty, setQty] = useState(String(line.qty));
+  const commitPrice = () => {
+    const value = Math.round(Math.abs(Number(price)) * 100);
+    if (!Number.isFinite(value)) return setPrice((Math.abs(line.unitCents) / 100).toFixed(2));
+    onChange({ ...line, unitCents: line.kind === "discount" ? -value : value });
+  };
+  const commitQty = () => {
+    const value = Math.round(Number(qty) * 100) / 100;
+    if (!(value > 0) || value > 9999) return setQty(String(line.qty));
+    onChange({ ...line, qty: value });
+  };
+  const discount = line.kind === "discount";
+  return (
+    <tr data-testid="order-line" className={discount ? "bg-[color:var(--cm-ok-bg)]" : undefined}>
+      <td className="px-2 py-1 text-xs text-ink-500">{index + 1}</td>
+      <td className="px-1 py-1">
+        <select
+          aria-label={`第 ${index + 1} 行类型`}
+          disabled={locked}
+          value={line.kind}
+          onChange={(e) => {
+            const kind = e.target.value as LineKind;
+            onChange({ ...line, kind, unitCents: kind === "discount" ? -Math.abs(line.unitCents) : Math.abs(line.unitCents) });
+          }}
+          className={`${input} w-[4.5rem]`}
+        >
+          {LINE_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-1 py-1">
+        <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
+        {line.kind === "part" && (
+          <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} mt-1 w-full text-xs`} />
+        )}
+      </td>
+      <td className="px-1 py-1">
+        <input aria-label={`第 ${index + 1} 行${line.kind === "labor" ? "工时" : "数量"}`} disabled={locked} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={commitQty} className={`${input} w-16 text-right`} />
+      </td>
+      <td className="px-1 py-1">
+        <span className="flex items-center gap-0.5">
+          {discount && <span className="text-[color:var(--cm-ok)]">−</span>}
+          <input aria-label={`第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} w-24 text-right`} />
+        </span>
+      </td>
+      <td className="px-1 py-1 text-center">
+        <label className="mr-1 inline-flex items-center gap-0.5 text-xs">
+          <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange({ ...line, gst: e.target.checked })} />
+          GST
+        </label>
+        <label className="inline-flex items-center gap-0.5 text-xs">
+          <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange({ ...line, pst: e.target.checked })} />
+          PST
+        </label>
+      </td>
+      <td className={`px-2 py-1 text-right tabular-nums ${discount ? "font-semibold text-[color:var(--cm-ok)]" : ""}`}>{dollars(lineAmount(line))}</td>
+      <td className="px-1 py-1 text-right">
+        {!locked && (
+          <button type="button" onClick={onRemove} aria-label={`删除第 ${index + 1} 行`} className="rounded px-2 text-ink-400 hover:text-[color:var(--cm-bad)]">
+            ✕
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
+  const row = (label: string, value: string, strong = false) => (
+    <p className={`flex justify-between gap-6 ${strong ? "border-t border-ink-300 pt-1 text-base font-bold" : ""}`}>
+      <span>{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </p>
+  );
+  return (
+    <div className="w-full max-w-xs space-y-0.5 text-sm">
+      {row("小计（税前）", dollars(totals.subtotal))}
+      {row(`GST ${TAX.gstPercent}%`, dollars(totals.gst))}
+      {row(`PST ${TAX.pstPercent}%`, dollars(totals.pst))}
+      {row("合计", dollars(totals.total), true)}
+      {paid !== undefined && paid !== 0 && row("已收", dollars(paid))}
+      {paid !== undefined && (
+        <p className={`flex justify-between gap-6 font-semibold ${totals.total - paid > 0 ? "text-[color:var(--cm-bad)]" : "text-[color:var(--cm-ok)]"}`}>
+          <span>{totals.total - paid >= 0 ? "待收" : "多收（要退给客人）"}</span>
+          <span className="tabular-nums">{dollars(Math.abs(totals.total - paid))}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: boolean; onBack: () => void; onClose: () => void }) {
+  const [order, setOrder] = useState<Order | null>(null);
+  const [shop, setShop] = useState<Shop>({ gstNumber: "" });
+  const [doc, setDoc] = useState<OrderDoc>({ lines: [] });
+  const [header, setHeader] = useState<OrderHeader | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState("");
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [aiText, setAiText] = useState("");
+  const [target, setTarget] = useState("");
+  const [tab, setTab] = useState<"lines" | "money" | "history">("lines");
+  const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
+  const loaded = useRef(false);
+
+  const take = useCallback((answer: OrderAnswer & { status: number }, okText = "") => {
+    if (answer.order) {
+      setOrder(answer.order);
+      setDoc(current(answer.order).doc);
+      setHeader(headerOf(answer.order));
+      if (answer.shop) setShop(answer.shop);
+      setError("");
+      setInfo(okText);
+      return true;
+    }
+    setInfo("");
+    setError(answer.message ?? (answer.status === 409 ? "别人刚改过这张工单，请刷新" : "没成功，请再试"));
+    return false;
+  }, []);
+
+  const reload = useCallback(async () => take(await call(`/api/workbench/orders/${id}`)), [id, take]);
+  useEffect(() => {
+    if (loaded.current) return;
+    loaded.current = true;
+    void reload();
+  }, [reload]);
+
+  const totals = useMemo(() => totalsOf(doc), [doc]);
+  if (!order || !header) {
+    return (
+      <div className="px-4 py-6">
+        <button type="button" onClick={onBack} className={btn}>
+          ← 工单列表
+        </button>
+        <p className="mt-4 text-ink-500" role={error ? "alert" : undefined}>
+          {error || "读取中…"}
+        </p>
+      </div>
+    );
+  }
+
+  const saved = current(order);
+  const docDirty = !sameDoc(doc, saved.doc);
+  const headerDirty = JSON.stringify(header) !== JSON.stringify(headerOf(order));
+  const dirty = docDirty || headerDirty;
+  const locked = order.status === "void";
+  const paid = paidCents(order.payments);
+  const agentProposal = pendingAgentProposal(order);
+
+  async function save() {
+    setBusy(true);
+    // Lines first: if they're refused (a cut that needs the owner, someone else's edit), nothing on screen is lost.
+    const edited = header!;
+    const base = headerOf(order!);
+    let ok = true;
+    if (docDirty) {
+      ok = take(await call(`/api/workbench/orders/${id}`, { action: "save", baseVersion: order!.version, doc, note: note.trim() || "改明细" }), "已保存为新版本");
+      if (ok) setNote("");
+    }
+    if (ok && headerDirty) {
+      // Only the fields changed here, so a colleague's edit to another field isn't overwritten.
+      const changed = Object.fromEntries((Object.keys(edited) as Array<keyof OrderHeader>).filter((k) => edited[k] !== base[k]).map((k) => [k, edited[k]]));
+      if (!take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存")) setHeader(edited);
+    }
+    setBusy(false);
+  }
+
+  async function act(body: Record<string, unknown>, okText: string) {
+    if (dirty && (body.action === "status" || body.action === "dismiss_proposal" || body.action === "fleet") && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    setBusy(true);
+    take(await call(`/api/workbench/orders/${id}`, body), okText);
+    setBusy(false);
+  }
+
+  async function propose(event: FormEvent) {
+    event.preventDefault();
+    if (!ask.trim()) return;
+    setBusy(true);
+    setProposal(null);
+    setAiText("");
+    const answer = (await fetch(`/api/workbench/orders/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "propose", message: ask, doc }) })
+      .then((r) => r.json())
+      .catch(() => ({ message: "网络不通，请稍后再试" }))) as { text?: string; proposal?: Proposal | null; message?: string };
+    setBusy(false);
+    if (answer.proposal) setProposal(answer.proposal);
+    setAiText(answer.proposal ? answer.text ?? "" : answer.text || answer.message || "没听懂，请换个说法");
+  }
+
+  function applyTarget() {
+    const cents = Math.round(Number(target) * 100);
+    if (!(cents > 0)) return setError("请填客人要付的总价（含税）");
+    const line = lineForTotal(doc, cents, "价格调整（按谈好的总价）");
+    if (!line) return setInfo("已经是这个总价了");
+    setDoc({ lines: [...doc.lines, line] });
+    setTarget("");
+    setInfo(`已加一行调整，合计 ${dollars(totalsOf({ lines: [...doc.lines, line] }).total)}，记得保存`);
+  }
+
+  async function pdf(kind: OrderPdfKind) {
+    if (dirty && !window.confirm("还有没保存的修改，PDF 只会印已保存的版本。继续吗？")) return;
+    setPdfBusy(kind);
+    try {
+      const [{ orderPdf }, { downloadFile }] = await Promise.all([import("@/lib/repair-orders/order-pdf"), import("@/lib/workbench/quote-pdf")]);
+      downloadFile(await orderPdf(order!, kind, shop.gstNumber));
+    } catch {
+      setError("PDF 没做成，请再试");
+    }
+    setPdfBusy(null);
+  }
+
+  const setLine = (index: number, line: OrderLine) => setDoc({ lines: doc.lines.map((l, i) => (i === index ? line : l)) });
+  const field = (key: keyof OrderHeader, label: string, wide = false) => (
+    <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
+      {label}
+      <input value={header[key]} disabled={locked} onChange={(e) => setHeader({ ...header, [key]: e.target.value })} className={input} />
+    </label>
+  );
+
+  return (
+    <div data-testid="order-editor">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onBack} className={btn}>
+            ← 列表
+          </button>
+          <h2 className="text-base font-semibold">{orderNo(order.number)}</h2>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[order.status]}`}>{STATUS_LABEL[order.status]}</span>
+          <span className="text-xs text-ink-500">第 {order.version} 版</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {NEXT_STATUS[order.status]
+            .filter((s) => s !== "void" || isOwner)
+            .map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (s === "void" && !window.confirm("作废后这张工单不能再改，确定吗？")) return;
+                  if (s === "completed" && !window.confirm("确认这台车已经修好了？完工后才能给客人发付款提醒。")) return;
+                  void act({ action: "status", status: s }, `已改为「${STATUS_LABEL[s]}」`);
+                }}
+                className={s === "void" ? `${btn} border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]` : s === "completed" || s === "closed" ? primary : btn}
+              >
+                {order.status === "closed" && s === "completed" ? "重新打开" : order.status === "completed" && s === "in_progress" ? "退回施工" : ACTION_LABEL[s]}
+              </button>
+            ))}
+          <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+            ×
+          </button>
+        </div>
+      </header>
+
+      {(error || info) && (
+        <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-[color:var(--cm-bad-bg)] text-[color:var(--cm-bad)]" : "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]"}`}>
+          {error || info}
+          {error.includes("刷新") && (
+            <button type="button" onClick={() => void reload()} className="ml-2 underline">
+              刷新
+            </button>
+          )}
+        </p>
+      )}
+
+      <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
+      <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+      <PayBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+
+      <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
+        {field("customerName", "客人")}
+        {field("customerPhone", "电话")}
+        {field("customerEmail", "邮箱", true)}
+        {field("vehicle", "车辆", true)}
+        {field("plate", "车牌")}
+        {field("odometer", "里程")}
+        {field("vin", "VIN", true)}
+        {field("notes", "备注（内部）", true)}
+      </div>
+
+      <nav className="flex gap-1 border-b border-ink-100 px-4" aria-label="工单内容">
+        {(
+          [
+            ["lines", "明细和价格"],
+            ["money", `收款${order.payments.length ? `（${order.payments.length}）` : ""}`],
+            ["history", `历史（${order.versions.length} 版）`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            aria-current={tab === key ? "page" : undefined}
+            className={`-mb-px border-b-2 px-3 py-2 text-xs font-semibold ${tab === key ? "border-brand-500 text-ink-900" : "border-transparent text-ink-500 hover:text-ink-800"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "lines" && (
+        <div className="space-y-3 px-4 py-3">
+          {agentProposal && !locked && (
+            <div data-testid="agent-proposal" className="rounded-xl border border-[color:var(--cm-warn)] bg-[color:var(--cm-warn-bg)] p-3">
+              <p className="font-semibold text-[color:var(--cm-ink)]">
+                🤖 {agentProposal.agent} 建议改这张单{agentProposal.note ? `：${agentProposal.note}` : ""}
+              </p>
+              <p className="mt-1 tabular-nums">
+                合计 {dollars(agentProposal.from)} → <b>{dollars(agentProposal.to)}</b>
+              </p>
+              <ProposalDiff before={saved.doc} after={agentProposal.doc} />
+              {agentProposal.needsOwner && !isOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (docDirty && !window.confirm("表格里还有没保存的修改，用 agent 的建议替换掉吗？")) return;
+                    setDoc(agentProposal.doc);
+                    setNote(`采用 ${agentProposal.agent} 的建议${agentProposal.note ? `：${agentProposal.note}` : ""}`.slice(0, 500));
+                    setInfo("已改到下面的表格里，核对后点“保存”");
+                  }}
+                  className={primary}
+                >
+                  采用到表格
+                </button>
+                <button type="button" disabled={busy} onClick={() => void act({ action: "dismiss_proposal" }, "已忽略这条建议")} className={btn}>
+                  不采用
+                </button>
+              </div>
+            </div>
+          )}
+          {!locked && (
+            <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
+              <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
+                🤖 用一句话改：例如“打九折”“工时减半”“总共 500 含税”“去掉第 2 行”“机油加一瓶 $15”
+              </label>
+              <div className="mt-2 flex gap-2">
+                <input id="order-ask" value={ask} onChange={(e) => setAsk(e.target.value)} className={`${input} min-w-0 flex-1`} placeholder="要怎么改？" />
+                <button type="submit" disabled={busy || !ask.trim()} className={primary}>
+                  {busy ? "想一下…" : "让 AI 改"}
+                </button>
+              </div>
+              {aiText && <p className="mt-2 text-[color:var(--cm-ink)]">{aiText}</p>}
+              {proposal && (
+                <div data-testid="order-proposal" className="mt-2 rounded-lg border border-[color:var(--cm-line)] bg-white p-3">
+                  <p className="font-semibold">{proposal.summary || "改动如下"}</p>
+                  <p className="mt-1 tabular-nums">
+                    合计 {dollars(proposal.before.total)} → <b>{dollars(proposal.after.total)}</b>
+                    <span className="ml-2 text-xs text-ink-500">（税前 {dollars(proposal.before.subtotal)} → {dollars(proposal.after.subtotal)}）</span>
+                  </p>
+                  <ProposalDiff before={doc} after={proposal.doc} />
+                  {proposal.needsOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDoc(proposal.doc);
+                        setNote(proposal.summary || ask);
+                        setProposal(null);
+                        setAiText("");
+                        setAsk("");
+                        setInfo("已改到下面的表格里，核对后点“保存”");
+                      }}
+                      className={primary}
+                    >
+                      应用到表格
+                    </button>
+                    <button type="button" onClick={() => setProposal(null)} className={btn}>
+                      不要
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[46rem] text-left">
+              <thead className="border-b border-ink-200 text-xs text-ink-500">
+                <tr>
+                  <th className="px-2 py-1">#</th>
+                  <th className="px-1 py-1">类型</th>
+                  <th className="px-1 py-1">描述</th>
+                  <th className="px-1 py-1">数量/工时</th>
+                  <th className="px-1 py-1">单价</th>
+                  <th className="px-1 py-1 text-center">税</th>
+                  <th className="px-2 py-1 text-right">金额</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {doc.lines.map((line, index) => (
+                  <LineRow key={`${line.id}:${line.unitCents}:${line.qty}:${line.kind}`} line={line} index={index} locked={locked} onChange={(l) => setLine(index, l)} onRemove={() => setDoc({ lines: doc.lines.filter((_, i) => i !== index) })} />
+                ))}
+                {doc.lines.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-2 py-4 text-center text-ink-500">
+                      还没有明细，用下面的按钮加一行。
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {!locked && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
+                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? laborRateOf(doc, order.fleet !== null) : 0)] })} className={btn}>
+                  + {KIND_LABEL[kind]}
+                </button>
+              ))}
+              <span className="ml-2 text-xs text-ink-500">整单税：</span>
+              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, gst: true, pst: true })) })} className={btn}>
+                全收
+              </button>
+              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, pst: false })) })} className={btn}>
+                免 PST
+              </button>
+              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, gst: false, pst: false })) })} className={btn}>
+                全免
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
+            {!locked ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="order-target" className="text-xs text-ink-600">
+                    客人谈好总共（含税）$
+                  </label>
+                  <input id="order-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-24 text-right`} />
+                  <button type="button" onClick={applyTarget} disabled={!target} className={btn}>
+                    倒推
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder="这次改了什么（选填）" className={`${input} w-56`} />
+                  <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
+                    {busy ? "保存中…" : dirty ? "保存" : "已保存"}
+                  </button>
+                  {dirty && (
+                    <button type="button" onClick={() => (setDoc(saved.doc), setHeader(headerOf(order)))} className={btn}>
+                      撤销修改
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <span />
+            )}
+            <TotalsBox totals={totals} paid={paid} />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
+            {(
+              [
+                ["estimate", "估价单 PDF"],
+                ["invoice", "发票 PDF"],
+                ["receipt", "收据 PDF"],
+              ] as const
+            ).map(([kind, label]) => (
+              <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
+                {pdfBusy === kind ? "生成中…" : label}
+              </button>
+            ))}
+            {!shop.gstNumber && <span className="self-center text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
+          </div>
+        </div>
+      )}
+
+      {tab === "money" && order.fleet && <p className="mx-4 mt-3 rounded-lg bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">车队内部单不用收款，完工后直接结单，成本记在这辆车的账本上。</p>}
+      {tab === "money" && <Payments key={`${balanceCents(order)}:${order.payments.length}`} order={order} isOwner={isOwner} busy={busy} onAct={act} />}
+
+      {tab === "history" && (
+        <div className="space-y-3 px-4 py-3">
+          <ol className="divide-y divide-ink-100 rounded-lg border border-ink-100">
+            {[...order.versions].reverse().map((v) => (
+              <li key={v.version} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span>
+                  <b>第 {v.version} 版</b> · {v.note || "—"}
+                  <span className="ml-2 text-xs text-ink-500">
+                    {who(v.by)} · {when(v.at)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="tabular-nums">{dollars(v.totals.total)}</span>
+                  {v.version !== order.version && !locked && (
+                    <button type="button" onClick={() => (setDoc(v.doc), setNote(`恢复到第 ${v.version} 版`), setTab("lines"))} className={btn}>
+                      用这版
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <ul className="space-y-0.5 text-xs text-ink-600">
+            {[...order.events].reverse().map((e, i) => (
+              <li key={i}>
+                {when(e.at)} · {who(e.by)} · {eventText(e.kind, e.detail)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function eventText(kind: string, d: Record<string, unknown>): string {
+  const approval = approvalEventText(kind, d) ?? payEventText(kind, d);
+  if (approval) return approval;
+  if (kind === "fleet") return d.car ? `设为车队车 ${String(d.car)}（内部单）` : `不再算车队车 ${String(d.unlinked ?? "")}`;
+  const cents = (v: unknown) => dollars(Number(v) || 0);
+  switch (kind) {
+    case "created":
+      return "新建";
+    case "edited":
+      return `改明细 ${cents(d.from)} → ${cents(d.to)}${d.reopened ? "（重新打开）" : ""}`;
+    case "header":
+      return "改客人/车辆信息";
+    case "status":
+      return `状态 ${STATUS_LABEL[d.from as OrderStatus] ?? d.from} → ${STATUS_LABEL[d.to as OrderStatus] ?? d.to}`;
+    case "payment":
+      return `收款 ${cents(d.amount)}（${d.method}）`;
+    case "refund":
+      return `退款 ${cents(d.amount)}（${d.method}）`;
+    case "reverse":
+      return `撤销记错的收款 ${cents(d.amount)}`;
+    case "agent_proposal":
+      return `建议改明细 ${cents(d.from)} → ${cents(d.to)}${d.note ? `：${d.note}` : ""}`;
+    case "agent_proposal_dismissed":
+      return `没采用 ${d.agent ?? "agent"} 的建议`;
+    default:
+      return kind;
+  }
+}
+
+function ProposalDiff({ before, after }: { before: OrderDoc; after: OrderDoc }) {
+  const old = new Map(before.lines.map((l) => [l.id, l]));
+  const ids = new Set(after.lines.map((l) => l.id));
+  const rows = [
+    ...after.lines.flatMap((l) => {
+      const was = old.get(l.id);
+      if (!was) return [`＋ ${KIND_LABEL[l.kind]} ${l.description} ${dollars(lineAmount(l))}`];
+      if (JSON.stringify(was) === JSON.stringify(l)) return [];
+      return [`改 ${l.description}：${dollars(lineAmount(was))} → ${dollars(lineAmount(l))}${was.gst !== l.gst || was.pst !== l.pst ? `（税 ${l.gst ? "GST" : ""}${l.pst ? " PST" : ""}${!l.gst && !l.pst ? "免" : ""}）` : ""}`];
+    }),
+    ...before.lines.filter((l) => !ids.has(l.id)).map((l) => `－ 去掉 ${l.description} ${dollars(lineAmount(l))}`),
+  ];
+  return rows.length ? (
+    <ul className="mt-1 space-y-0.5 text-xs text-ink-700">
+      {rows.map((r, i) => (
+        <li key={i}>{r}</li>
+      ))}
+    </ul>
+  ) : null;
+}
+
+function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: boolean; busy: boolean; onAct: (body: Record<string, unknown>, ok: string) => Promise<void> }) {
+  const balance = balanceCents(order);
+  const [amount, setAmount] = useState(balance > 0 ? (balance / 100).toFixed(2) : "");
+  const [method, setMethod] = useState<PaymentMethod>("card");
+  const [reference, setReference] = useState("");
+  const [refund, setRefund] = useState(false);
+  const reversed = new Set(order.payments.map((p) => p.reverses).filter(Boolean));
+  const locked = order.status === "void";
+  return (
+    <div className="space-y-3 px-4 py-3">
+      <TotalsBox totals={current(order).totals} paid={paidCents(order.payments)} />
+      <ul className="divide-y divide-ink-100 rounded-lg border border-ink-100">
+        {order.payments.length === 0 && <li className="px-3 py-3 text-ink-500">还没有收款。</li>}
+        {order.payments.map((p) => (
+          <li key={p.id} data-testid="order-payment" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <span>
+              <b className={`tabular-nums ${p.amountCents < 0 ? "text-[color:var(--cm-bad)]" : ""}`}>{dollars(p.amountCents)}</b> · {METHOD_LABEL[p.method]}
+              {p.reference && <span className="text-ink-600"> · {p.reference}</span>}
+              {p.note && <span className="text-ink-600"> · {p.note}</span>}
+              <span className="ml-2 text-xs text-ink-500">
+                {who(p.by)} · {when(p.receivedAt)}
+              </span>
+            </span>
+            {p.amountCents > 0 && !p.reverses && !reversed.has(p.id) && !locked && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => window.confirm(`撤销这笔 ${dollars(p.amountCents)}（记错了才撤销）？`) && void onAct({ action: "reverse", paymentId: p.id }, "已撤销")}
+                className={btn}
+              >
+                记错了，撤销
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!locked && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onAct({ action: refund ? "refund" : "payment", amount: Number(amount), method, reference }, refund ? "已记退款" : "已记收款");
+            setReference("");
+          }}
+          className="flex flex-wrap items-end gap-2 rounded-xl border border-ink-200 p-3"
+        >
+          <label className="flex flex-col text-xs text-ink-600">
+            {refund ? "退款金额 $" : "收款金额 $"}
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${input} w-28 text-right`} />
+          </label>
+          <label className="flex flex-col text-xs text-ink-600">
+            方式
+            <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className={input}>
+              {PAYMENT_METHODS.filter((m) => m !== "stripe").map((m) => (
+                <option key={m} value={m}>
+                  {METHOD_LABEL[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col text-xs text-ink-600">
+            参考号（选填）
+            <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="e-Transfer 号、刷卡单号" className={`${input} w-44`} />
+          </label>
+          <button type="submit" disabled={busy || !(Number(amount) > 0)} className={primary}>
+            {refund ? "记退款" : "记一笔收款"}
+          </button>
+          {isOwner && (
+            <label className="ml-auto inline-flex items-center gap-1 text-xs text-ink-600">
+              <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
+              退款给客人
+            </label>
+          )}
+        </form>
+      )}
+      <p className="text-xs text-ink-500">线上付款（Stripe 链接）下一步做；现在刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
+    </div>
+  );
+}
+
+/** The fleet's repair ledger: one row per car with internal orders (Kevin, 2026-12-21). */
+function OrderMetrics() {
+  const [rows, setRows] = useState<WeekMetrics[] | null>(null);
+  const [error, setError] = useState("");
+  const [weeks, setWeeks] = useState(8);
+  useEffect(() => {
+    let live = true;
+    void call(`/api/workbench/orders/metrics?weeks=${weeks}`).then((answer) => {
+      if (!live) return;
+      if (answer.weeks) {
+        setRows(answer.weeks);
+        setError("");
+      } else setError(answer.message ?? "没读到统计");
+    });
+    return () => {
+      live = false;
+    };
+  }, [weeks]);
+  const minutes = (m: number | null) => (m === null ? "—" : m < 60 ? `${m} 分钟` : `${Math.round((m / 60) * 10) / 10} 小时`);
+  return (
+    <div data-testid="order-metrics" className="px-4 py-3">
+      <p className="text-xs text-ink-600">每张新单从建好到员工第一次保存用了多久（中位数），以及员工一共改了几次。报价单转的单改得越少、越快保存，说明报价单越准、比问 agent 更快。</p>
+      <label className="mt-3 flex items-center gap-2 text-xs text-ink-600">
+        看最近
+        <select aria-label="看几周" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className={input}>
+          {[4, 8, 13, 26].map((n) => (
+            <option key={n} value={n}>
+              {n} 周
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {rows && rows.length === 0 && <p className="mt-3 text-ink-500">这段时间还没有新工单。</p>}
+      {rows && rows.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-ink-500">
+              <tr>
+                <th className="py-1 pr-2 font-medium">周（周一起）</th>
+                <th className="py-1 pr-2 font-medium">来源</th>
+                <th className="py-1 pr-2 text-right font-medium">单数</th>
+                <th className="py-1 pr-2 text-right font-medium">到第一次保存</th>
+                <th className="py-1 pr-2 text-right font-medium">平均改几次</th>
+                <th className="py-1 text-right font-medium">没改过</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink-100">
+              {rows.map((r) => (
+                <tr key={`${r.week}-${r.origin}`}>
+                  <td className="py-1.5 pr-2 tabular-nums">{r.week.slice(5)}</td>
+                  <td className="py-1.5 pr-2">{ORIGIN_LABEL[r.origin]}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{r.orders}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">
+                    {minutes(r.medianMinutes)}
+                    {r.saved < r.orders && r.saved > 0 && <span className="block text-xs text-ink-500">{r.saved} 张保存过</span>}
+                  </td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{r.avgEdits}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.untouched}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FleetLedger({ onPick }: { onPick: (row: FleetLedgerRow) => void }) {
+  const [rows, setRows] = useState<FleetLedgerRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  useEffect(() => {
+    let live = true;
+    void call("/api/workbench/fleet").then((answer) => {
+      if (!live) return;
+      if (answer.ledger) setRows(answer.ledger);
+      else setError(answer.message ?? "没读到车队账本");
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const f = filter.trim().toLowerCase().replace(/[\s-]/g, "");
+  const shown = (rows ?? []).filter((r) => !f || r.label.toLowerCase().replace(/[\s-]/g, "").includes(f));
+  const sum = (key: "doneCents" | "openCents") => shown.reduce((s, r) => s + r[key], 0);
+  return (
+    <div data-testid="fleet-ledger" className="px-4 py-3">
+      <p className="text-xs text-ink-600">{FLEET_RULE}</p>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {rows && rows.length === 0 && <p className="mt-3 text-ink-500">还没有车队内部单。打开一张工单，点“设为车队车”，就会记进这辆车的账本。</p>}
+      {rows && rows.length > 0 && (
+        <>
+          <label htmlFor="fleet-filter" className="sr-only">
+            按车牌或车型筛选
+          </label>
+          <input id="fleet-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="车牌或车型" className={`${input} mt-3 w-full sm:w-64`} />
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-ink-500">
+                <tr>
+                  <th className="py-1 pr-2 font-medium">车</th>
+                  <th className="py-1 pr-2 text-right font-medium">单数</th>
+                  <th className="py-1 pr-2 text-right font-medium">已完工</th>
+                  <th className="py-1 pr-2 text-right font-medium">进行中</th>
+                  <th className="py-1 text-right font-medium">最近</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {shown.map((r) => (
+                  <tr key={r.carId} data-testid="fleet-row" onClick={() => onPick(r)} className="cursor-pointer hover:bg-slate-50">
+                    <td className="py-2 pr-2">
+                      <button type="button" onClick={() => onPick(r)} className="text-left font-semibold hover:underline">
+                        {r.label}
+                      </button>
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{r.orders}</td>
+                    <td className="py-2 pr-2 text-right font-semibold tabular-nums">{r.doneCents ? dollars(r.doneCents) : "—"}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums text-ink-600">{r.openCents ? dollars(r.openCents) : "—"}</td>
+                    <td className="py-2 text-right text-xs text-ink-500">{when(r.lastAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-ink-200 text-xs">
+                <tr>
+                  <td className="py-2 pr-2 font-semibold">合计（{shown.length} 辆，含税）</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{shown.reduce((s, r) => s + r.orders, 0)}</td>
+                  <td className="py-2 pr-2 text-right font-semibold tabular-nums">{dollars(sum("doneCents"))}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{dollars(sum("openCents"))}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      )}
+      {!rows && !error && <p className="mt-3 text-ink-500">读取中…</p>}
+    </div>
+  );
+}
+
+/** Whether this order is internal work on one of our fleet cars, and linking it to one from TATO. */
+/** The approval page is on the main site: the workbench subdomain needs a staff sign-in. */
+function approvalUrl(token: string): string {
+  const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+  return `${local ? window.location.origin : BASE_URL}/approve/${token}`;
+}
+
+/**
+ * Customer approval link (phase 2): make a no-login link to this estimate for the
+ * customer, copy it, send it yourself; the customer's answer shows here and in history.
+ */
+function ApprovalBox({
+  order,
+  busy,
+  dirty,
+  onAnswer,
+}: {
+  order: Order;
+  busy: boolean;
+  dirty: boolean;
+  onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [working, setWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const link = currentLink(order);
+  const [openedAt] = useState(() => Date.now());
+  const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const answer = customerAnswer(order);
+  if (order.fleet || (order.status !== "estimate" && !answer)) return null;
+
+  async function make(cancel = false) {
+    if (dirty && !window.confirm(cancel ? "还有没保存的修改，先不保存就继续吗？" : "还有没保存的修改。客人只会看到已保存的版本，先不保存就发链接吗？")) return;
+    if (cancel && !window.confirm("取消后客人手上的链接就打不开了，确定吗？")) return;
+    setWorking(true);
+    const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "approval_link", cancel: true } : { action: "approval_link" });
+    setWorking(false);
+    if (!onAnswer(reply, cancel ? "已取消批准链接" : `已生成客人批准链接（${APPROVAL_DAYS} 天有效），复制后发给客人`)) return;
+    setCopied(false);
+    setUrl(reply.link ? approvalUrl(reply.link.token) : "");
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div data-testid="approval-box" className="mx-4 mt-3 rounded-lg border border-ink-100 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">📨 客人批准</span>
+        {answer && (
+          <span className={answer.approved ? "text-[color:var(--cm-ok)]" : "text-[color:var(--cm-warn)]"}>
+            {answer.approved ? `✅ ${answer.name} 已在网上批准第 ${answer.version} 版` : `${answer.name} 没同意第 ${answer.version} 版${answer.reason ? `：${answer.reason}` : ""}`}
+            {answer.approved && answer.version !== order.version ? `（之后又改到第 ${order.version} 版）` : ""}
+          </span>
+        )}
+        {!answer && live && <span className="text-ink-600">链接有效到 {when(live.expires)}，等客人回复</span>}
+        {!answer && !live && order.status === "estimate" && <span className="text-ink-600">发个链接给客人，客人不用登录，看过报价写上名字就能同意</span>}
+        {order.status === "estimate" && (
+          <span className="ml-auto flex gap-1.5">
+            <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
+              {live ? "重新生成链接" : "生成批准链接"}
+            </button>
+            {live && (
+              <button type="button" disabled={busy || working} onClick={() => void make(true)} className={btn}>
+                取消链接
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {url && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input readOnly value={url} aria-label="客人批准链接" onFocus={(e) => e.target.select()} className={`${input} min-w-0 flex-1 text-xs`} />
+          <button type="button" onClick={() => void copy()} className={primary}>
+            {copied ? "已复制" : "复制"}
+          </button>
+          <span className="w-full text-ink-500">链接只显示这一次；客人看到的是报价明细和合计（工时只显示金额），看不到电话、VIN 和成本。重新生成后旧链接就失效。</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Payment reminder with a Clover pay link (phase 2): only once staff have marked the
+ * work completed. Staff send the prepared text themselves (copy, or open a text message).
+ */
+function PayBox({
+  order,
+  busy,
+  dirty,
+  onAnswer,
+}: {
+  order: Order;
+  busy: boolean;
+  dirty: boolean;
+  onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [working, setWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [openedAt] = useState(() => Date.now());
+  const link = currentLink(order, PAY_LINK_EVENT);
+  const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const balance = balanceCents(order);
+  if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
+  if (balance <= 0 && !live) return null;
+  const text = url ? reminderText({ number: order.number, vehicle: order.vehicle, balanceCents: balance, url }) : "";
+  const phone = order.customerPhone.replace(/[^\d+]/g, "");
+
+  async function make(cancel = false) {
+    if (dirty && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (cancel && !window.confirm("取消后客人手上的付款链接就打不开了，确定吗？")) return;
+    setWorking(true);
+    const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "pay_link", cancel: true } : { action: "pay_link" });
+    setWorking(false);
+    if (!onAnswer(reply, cancel ? "已取消付款链接" : `已生成付款链接（${PAY_DAYS} 天有效），把提醒发给客人`)) return;
+    setCopied(false);
+    setUrl(reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "");
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div data-testid="pay-box" className="mx-4 mt-3 rounded-lg border border-ink-100 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">💳 付款提醒</span>
+        <span className="text-ink-600">
+          {balance <= 0 ? "已付清" : live ? `付款链接有效到 ${when(live.expires)}，待付 ${dollars(balance)}` : `待付 ${dollars(balance)}，发个 Clover 付款链接给客人`}
+        </span>
+        {order.status === "completed" && balance > 0 && (
+          <span className="ml-auto flex gap-1.5">
+            <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
+              {live ? "重新生成付款链接" : "生成付款链接"}
+            </button>
+            {live && (
+              <button type="button" disabled={busy || working} onClick={() => void make(true)} className={btn}>
+                取消链接
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {url && (
+        <div className="mt-2 space-y-2">
+          <textarea readOnly value={text} rows={4} aria-label="付款提醒" onFocus={(e) => e.target.select()} className={`${input} w-full text-xs`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void copy()} className={primary}>
+              {copied ? "已复制" : "复制提醒"}
+            </button>
+            {phone && (
+              <a href={`sms:${phone}?body=${encodeURIComponent(text)}`} className={btn}>
+                用短信发
+              </a>
+            )}
+            <span className="text-ink-500">链接只显示这一次。客人付的是打开时的待付金额，在 Clover 页面刷卡；付款成功后会自动记一笔「线上付款」。</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FleetBox({
+  order,
+  locked,
+  busy,
+  dirty,
+  onAct,
+}: {
+  order: Order;
+  locked: boolean;
+  busy: boolean;
+  dirty: boolean;
+  onAct: (body: Record<string, unknown>, ok: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState(order.plate);
+  const [cars, setCars] = useState<FleetCarChoice[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState("");
+
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    if (!q.trim()) return;
+    setSearching(true);
+    setError("");
+    const answer = await call(`/api/workbench/fleet?q=${encodeURIComponent(q.trim())}`);
+    setSearching(false);
+    if (answer.cars) {
+      setCars(answer.cars);
+      if (!answer.cars.length) setError("TATO 里没找到这辆车");
+    } else setError(answer.message ?? "没找到");
+  }
+
+  if (order.fleet) {
+    return (
+      <div data-testid="fleet-box" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">
+        <span>
+          <b>🚗 车队车：{order.fleet.label}</b> · {FLEET_RULE}
+        </span>
+        {!locked && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("这张单不再算车队内部单、从这辆车的账本里拿掉？")) void onAct({ action: "fleet", fleet: null }, "已改回客人工单");
+            }}
+            className={btn}
+          >
+            不是车队车
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (locked) return null;
+  if (!open) {
+    return (
+      <div className="mx-4 mt-3">
+        <button type="button" onClick={() => setOpen(true)} className={btn}>
+          🚗 设为车队车（内部单）
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="fleet-box" className="mx-4 mt-3 rounded-xl border border-[color:var(--cm-line)] p-3 text-xs">
+      <form onSubmit={(e) => void search(e)} className="flex flex-wrap items-center gap-2">
+        <label htmlFor="fleet-car-search">TATO 里找车</label>
+        <input id="fleet-car-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="车牌、昵称或车型" className={`${input} min-w-0 flex-1`} />
+        <button type="submit" disabled={searching || !q.trim()} className={primary}>
+          {searching ? "找…" : "找"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className={btn}>
+          取消
+        </button>
+      </form>
+      {error && (
+        <p role="alert" className="mt-2 text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+      {cars && cars.length > 0 && (
+        <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100">
+          {cars.map((c) => (
+            <li key={c.carId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <span>
+                <b>{c.label}</b>
+                {c.nickname && <span className="ml-1 text-ink-500">（{c.nickname}）</span>}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (dirty && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+                  void onAct({ action: "fleet", fleet: { carId: c.carId, label: c.label }, car: { vehicle: c.vehicle, plate: c.plate, vin: c.vin } }, `已设为车队车 ${c.label}`);
+                }}
+                className={primary}
+              >
+                选这辆
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-ink-500">{FLEET_RULE}</p>
+    </div>
+  );
+}

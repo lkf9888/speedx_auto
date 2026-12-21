@@ -341,3 +341,27 @@ export function downloadFile(file: File): void {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+
+/** Any page built with inline styles (repair orders use it too) as an A4 PDF, long pages continuing on further pages. */
+export async function pagePdf(page: HTMLElement, fileName: string): Promise<File> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas-pro"), import("jspdf")]);
+  const holder = el("div", { position: "fixed", left: "-10000px", top: "0" }, undefined, [page]);
+  document.body.appendChild(holder);
+  try {
+    await Promise.all([...page.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)));
+    const canvas = await html2canvas(page, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    const pageHeightPx = Math.floor((canvas.width * A4_MM.height) / A4_MM.width);
+    for (let top = 0, index = 0; top < canvas.height; top += pageHeightPx, index += 1) {
+      const slice = document.createElement("canvas");
+      slice.width = canvas.width;
+      slice.height = Math.min(pageHeightPx, canvas.height - top);
+      slice.getContext("2d")!.drawImage(canvas, 0, top, canvas.width, slice.height, 0, 0, canvas.width, slice.height);
+      if (index > 0) pdf.addPage();
+      pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, A4_MM.width, (slice.height * A4_MM.width) / canvas.width);
+    }
+    return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+  } finally {
+    holder.remove();
+  }
+}

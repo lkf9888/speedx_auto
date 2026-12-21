@@ -4,6 +4,7 @@
  * cards show only that price. Types and arithmetic only, safe for the browser.
  */
 import type { StaffQuote, StaffQuoteOption } from "./quote";
+import { LABOR, laborRateFor, PARTS } from "@/lib/pricing/rules";
 
 export type PriceTier = "retail" | "referral" | "friend" | "cost" | "custom";
 export const PRICE_TIERS: readonly PriceTier[] = ["retail", "referral", "friend", "cost", "custom"];
@@ -13,10 +14,10 @@ export const QUICK_TIERS: readonly PriceTier[] = ["retail", "referral", "friend"
 // Kevin, 2026-11-16: renamed. "8折人工" = the referral labor rate, $96/h (80% of $120).
 export const TIER_LABEL: Record<PriceTier, string> = { retail: "原价", referral: "原价+8折人工", friend: "基础价+8折人工", cost: "成本价+8折人工", custom: "自定义价" };
 export const TIER_HINT: Record<PriceTier, string> = {
-  retail: "零件按 WorldPac 建议零售价（其他供货商进价 ×1.3），工时 $120/h",
-  referral: "零件同原价，工时 8 折（$96/h）",
-  friend: "WorldPac 零件进价 + $100（每个零件号），其他供货商进价 ×1.3，工时 8 折（$96/h）",
-  cost: "零件按采购进价，不加价，工时 8 折（$96/h）",
+  retail: `零件按 WorldPac 建议零售价（其他供货商进价 ×${PARTS.otherSupplierMarkup}），工时 $${laborRateFor("retail")}/h`,
+  referral: `零件同原价，工时 8 折（$${laborRateFor("referral")}/h）`,
+  friend: `WorldPac 零件进价 + $${PARTS.friendWorldpacAdd}（每个零件号），其他供货商进价 ×${PARTS.otherSupplierMarkup}，工时 8 折（$${laborRateFor("friend")}/h）`,
+  cost: `零件按采购进价，不加价，工时 8 折（$${laborRateFor("cost")}/h）`,
   custom: "零件和工时按滑轨",
 };
 
@@ -34,17 +35,17 @@ export interface CustomPricing {
   laborExtraPct?: number;
 }
 export const PARTS_STEP = 5;
-export const LABOR_MIN = 60;
-export const LABOR_MAX = 120;
+export const LABOR_MIN = LABOR.sliderMin;
+export const LABOR_MAX = LABOR.walkInRate;
 export const LABOR_STEP = 1;
 export const EXTRA_MAX = 100;
 export const EXTRA_STEP = 10;
 /** Slider positions the quick buttons stand for; friend parts are cost + $100 per part number, not a percentage. */
 export const PRESET_PRICING: Record<"retail" | "referral" | "friend" | "cost", CustomPricing> = {
-  retail: { partsPct: 100, laborRate: 120 },
-  referral: { partsPct: 100, laborRate: 96 },
-  friend: { partsPct: 0, laborRate: 96 },
-  cost: { partsPct: 0, laborRate: 96 },
+  retail: { partsPct: 100, laborRate: laborRateFor("retail") },
+  referral: { partsPct: 100, laborRate: laborRateFor("referral") },
+  friend: { partsPct: 0, laborRate: laborRateFor("friend") },
+  cost: { partsPct: 0, laborRate: laborRateFor("cost") },
 };
 
 const snapExtra = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? Math.min(EXTRA_MAX, Math.max(0, Math.round(value / EXTRA_STEP) * EXTRA_STEP)) : 0);

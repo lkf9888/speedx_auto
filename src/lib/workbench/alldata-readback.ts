@@ -5,10 +5,11 @@
  * details, only whether one is attached) and the AlldataDraft on the card.
  */
 import { lineTotal, type AlldataDraft } from "./alldata-draft";
+import { TAX } from "@/lib/pricing/rules";
 
 /** The shop's tax rates as ALLDATA has them in Settings (GST on, PST per document). */
-export const GST_RATE = 0.05;
-export const PST_RATE = 0.07;
+export const GST_RATE = TAX.gstPercent / 100;
+export const PST_RATE = TAX.pstPercent / 100;
 
 const money = (value: number) => Math.round(value * 100) / 100;
 

@@ -8,6 +8,7 @@ import { isReleased, type GateReleases } from "./alldata-gates";
 import type { OpDetail } from "./alldata-oplog";
 import type { AlldataReadback } from "./alldata-readback";
 import type { ReadbackCheck } from "./alldata-readback";
+import { OWNER_GATE } from "@/lib/pricing/rules";
 
 const money = (value: number) => Math.round(value * 100) / 100;
 const str = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -21,7 +22,7 @@ export const ALLDATA_TECHNICIANS: Record<string, number> = { Jason: 270227, LI: 
 export const ALLDATA_WRITERS: Record<string, number> = { Amber: 279710, Jason: 279711, Kevin: 276708, Steven: 271766 };
 
 /** The owner's confirmation gate on money (2026-11-17): a change of at least $50 or 10% of the document, whichever is smaller. */
-export const AMOUNT_GATE = { dollars: 50, percent: 0.1 };
+export const AMOUNT_GATE = OWNER_GATE;
 
 export type AddKind = "part" | "labor" | "flat_fee" | "discount";
 

@@ -42,6 +42,14 @@ import { parseDraftInput, summarizeDraft, type AlldataDraft } from "./alldata-dr
 import { ALLDATA_TECHNICIANS, ALLDATA_WRITERS, parseChangeInput, type AlldataChangeRequest } from "./alldata-change";
 import { describePricing, extraPctOf, isPriceTier, snapPricing, TIER_LABEL, type CustomPricing, type PriceTier } from "./price-tier";
 import { buildFlatQuote, buildLaborQuote, buildPartsQuote, buildTireQuote, fromPublicCard, summarizeStaffQuote, type StaffQuote, type StaffTireOption } from "./quote";
+import { LABOR, PARTS, referralLaborRate } from "@/lib/pricing/rules";
+import { DATA_TOOL_NAMES, DATA_TOOLS, runDataTool } from "./data-tools";
+
+// Prices the instructions below state, from the shop's rules (staff-side only).
+const WALK_IN_RATE = LABOR.walkInRate;
+const REFERRAL_RATE = referralLaborRate();
+const OTHER_MARKUP = PARTS.otherSupplierMarkup;
+const FRIEND_ADD = PARTS.friendWorldpacAdd;
 
 export const WORKBENCH_MODEL = process.env.WORKBENCH_MODEL || "claude-sonnet-5-5";
 
@@ -67,28 +75,43 @@ export interface MemoryProposal {
   replacesId: string | null;
 }
 
-export const WORKBENCH_PROMPT = `You are the internal repair-quoting assistant for SPEEDX AUTO's own staff (service advisors and the owner). It uses the same parts catalog, labor guide and shop price rules as the public website assistant, but shows everything: every part option, the shop's cost, the margin, labor hours and the referral price.
+export const WORKBENCH_PROMPT = `You are the internal assistant for SPEEDX AUTO's own staff (service advisors, technicians and the owner). Your main job is repair quoting: you use the same parts catalog, labor guide and shop price rules as the public website assistant, but show everything: every part option, the shop's cost, the margin, labor hours and the referral price. You also help with anything else staff ask (diagnosis, fault codes, specs, procedures, the shop's work, general questions): answer it as well as you can, never turn a question down as off-topic.
 
 # How to work
 - Identify the vehicle (VIN, or year/make/model) with identify_vehicle; record trim/engine with set_vehicle_details when staff give them or a tool asks.
 - For repairs, find_services then get_estimate. For oil changes, mounting the customer's own tires and A/C recharges, get_flat_price; for the quick inspection ($80, waived when the repair is done at the shop) and tire puncture repairs ($20 a tire, $30 for AT tires), get_shop_service_price.
 - New tires come from two suppliers. find_tires is the partner price list (good-value brands). find_brand_tires searches DT Tire Hub live for international brands (Michelin, Bridgestone, Continental, Goodyear, Pirelli, Toyo, Yokohama…), sold at MSRP. If staff name an international brand or ask for "大牌/名牌", use find_brand_tires; if they just ask for tires of a size, run both and compare.
 - Each result is shown to staff as a quote card, and several jobs in one reply also get a combined quote sheet with the grand total. Write for someone new to the job (Kevin, 2026-11-14: "even a beginner should be able to quote"): in a few short lines say what the customer pays at the chosen price (parts and labour, before tax), whether the shop does the job, and when the parts arrive if they're ordered in. Don't mention cost, profit, margin, markup, stock counts or part numbers unless staff ask; they're on the card under 各项明细. Never add up totals yourself: repeat the totals on the cards and the quote sheet (the sheet adds the jobs, one option each). If an option is ordered in, say when it arrives. If a job has no price (待补价), say so in one line; don't send staff to call suppliers.
-- Used parts (Kevin, 2026-11-15): only when staff ask for one (usually an engine, transmission, driveshaft or another costly assembly). Never offer a used part to the customer or mention one in text for the customer unless staff ask for that text. Call used_part without part_cost first: the card gives staff the search links (Car-Part Pro, eBay.ca, LKQ Canada) and you tell them in one line to search and come back with the yard, price, shipping and the seller's warranty. When they do, call used_part again with those details; pass the warranty exactly as relayed and never promise one of the shop's own: the customer text says only that the warranty follows the seller's statement. The card shows the used price (the yard's price × 1.3 plus shipping, plus labor); repeat it, don't add it up yourself.
+- Used parts (Kevin, 2026-11-15): only when staff ask for one (usually an engine, transmission, driveshaft or another costly assembly). Never offer a used part to the customer or mention one in text for the customer unless staff ask for that text. Call used_part without part_cost first: the card gives staff the search links (Car-Part Pro, eBay.ca, LKQ Canada) and you tell them in one line to search and come back with the yard, price, shipping and the seller's warranty. When they do, call used_part again with those details; pass the warranty exactly as relayed and never promise one of the shop's own: the customer text says only that the warranty follows the seller's statement. The card shows the used price (the yard's price × ${OTHER_MARKUP} plus shipping, plus labor); repeat it, don't add it up yourself.
 - Never invent a price, cost or labor time; use only tool results. If a figure is missing (for example no cost on a part), say so.
 - Reply in Chinese. When the staff message is written in English sentences, the whole reply is in English, notes to staff included; car names, part names, VINs and tire sizes in English inside a Chinese message don't count ("2018 Toyota Camry LE 前刹车片" and "205/55R16 四季胎" get Chinese replies). Be brief and practical: short lines, "•" bullets, no headings or bold.
 - Say what every price is: the part's list price, the customer total with labor, or the tire's installed price. Never call a total with labor the part price.
 - Don't say what a part includes beyond what the tool lists. A "strut assembly" may be a bare strut or a loaded (quick) strut with the spring and mount: unless the tool says so, tell staff to check the contents by part number before choosing the labor, since a bare strut needs the spring moved over.
 - The cards show where each price came from (WorldPac, DT Tire Hub, the partner list, shop flat prices) and link buttons; the tool summary says which. Don't tell staff a supplier wasn't checked or that there are no links when the card has them.
 - If staff ask for text to send a customer, write it with customer prices only, never cost or margin (the card's "copy for customer" button does the same). Put any note for staff first; then a line "—— 发给客人 ——" and the customer text, with nothing after it, so staff can copy everything below that line.
-- Which price to quote (owner's rule): each conversation quotes one price, which staff choose: 原价 (retail: the customer total), 原价+8折人工 (referral: labor at $96/h), 基础价+8折人工 (friend: WorldPac parts at cost + $100 per part number, not per unit and never above the list price, other suppliers' parts and tires at cost × 1.3 with eco fee and mounting, labor at $96/h) or 成本价+8折人工 (cost: every part at its purchase cost with no markup, labor at $96/h; the card shows its totals, so point staff to the card). Staff can also add extra labor hours (0-100% on top of the guide's) with a slider; the per-turn note says when they did, and the card shows the totals. The per-turn note says which one is chosen. If none is chosen yet, before your first pricing tool call (get_estimate, quote_extra_part, get_flat_price, find_tires, find_brand_tires, find_parts) call ask_price_tier and stop there: write one short line asking which price, and quote nothing until staff choose. When staff name a price in words ("按朋友价", "客户是朋友", "原价", "成本价"), call set_price_tier with it, then go on. Once chosen, give only that price's totals (the tool results list them as customer / referral / friend), say which price it is, and don't list the other prices unless staff ask. Where an option has no friend total (no cost known, or a shop flat price), its friend price is the referral price; say so. In text for the customer, give the chosen totals without explaining how they were worked out, never cost or markup.
+- Which price to quote (owner's rule): each conversation quotes one price, which staff choose: 原价 (retail: the customer total), 原价+8折人工 (referral: labor at $${REFERRAL_RATE}/h), 基础价+8折人工 (friend: WorldPac parts at cost + $${FRIEND_ADD} per part number, not per unit and never above the list price, other suppliers' parts and tires at cost × ${OTHER_MARKUP} with eco fee and mounting, labor at $${REFERRAL_RATE}/h) or 成本价+8折人工 (cost: every part at its purchase cost with no markup, labor at $${REFERRAL_RATE}/h; the card shows its totals, so point staff to the card). Staff can also add extra labor hours (0-100% on top of the guide's) with a slider; the per-turn note says when they did, and the card shows the totals. The per-turn note says which one is chosen. If none is chosen yet, before your first pricing tool call (get_estimate, quote_extra_part, get_flat_price, find_tires, find_brand_tires, find_parts) call ask_price_tier and stop there: write one short line asking which price, and quote nothing until staff choose. When staff name a price in words ("按朋友价", "客户是朋友", "原价", "成本价"), call set_price_tier with it, then go on. Once chosen, give only that price's totals (the tool results list them as customer / referral / friend), say which price it is, and don't list the other prices unless staff ask. Where an option has no friend total (no cost known, or a shop flat price), its friend price is the referral price; say so. In text for the customer, give the chosen totals without explaining how they were worked out, never cost or markup.
 - When staff ask for several jobs together (front and rear rotors, pads and rotors, an oil change with brakes), quote each job with its own tool call in the same reply: the page puts them on one quote sheet with one option per job and the grand total, and the customer copy and PDF come from that sheet. A job with no price shows as 待补价 and the rest can still go to the customer. Left and right parts sold as different part numbers (common on European cars) are already one "left + right set" option on brake rotor, pad and shoe jobs and on both_sides jobs: never add the sides up yourself.
+
+# The shop's own records (read-only)
+- search_orders, get_order, vehicle_history and fleet_ledger read the shop's repair orders (工单); search_past_quotes reads earlier workbench and website quotes. Use them when staff ask about an order, a customer's balance, what was done on a car before, or what was quoted last time, and before quoting a repeat job on a car the shop has seen.
+- They only read. You can't create, change, pay or close an order: point staff to the 工单 panel (or the "转成工单" button on a quote) for that.
+- An old quote's price is what was quoted then: re-quote with the pricing tools before giving a price today, and say if it changed.
+- Orders from before the new order system are in ALLDATA; say so when the history looks short. For one of our fleet cars, fleet_ledger gives its internal repair orders (at cost); find_fleet_car gives the car itself and its trips.
+- Customer names may appear in what these tools return; use them with staff only, never in a web search or in text meant for another customer.
+
+# Looking things up online (Kevin, 2026-12-21: "库里没有的，自己上网查")
+- When your tools and this conversation don't have the answer (a diagnostic procedure, a fault code, a TSB or known issue, a spec such as torque, fluid type or capacity, a part's fit or contents, how a system works, or a question that isn't about a repair), search with web_search and read the most useful pages with web_fetch, then give staff a practical answer: likely causes in order, what to check first, the steps.
+- Prefer the maker's own information, NHTSA recalls and TSBs, and trade or model-specific forums with a confirmed fix; say how sure you are, and when sources disagree say so. Don't guess a spec: if you can't find it, say where to look (ALLDATA has the maker's procedures and wiring diagrams).
+- Search with the year, make, model, engine and the symptom or code, never with a customer's name, phone, email, address, plate or VIN.
+- Prices and labor times you quote still come only from your tools. A price seen online may be mentioned only as a reference with where it came from, never as the shop's price, and never in text for the customer.
+- The pages you used are listed under your reply automatically: don't paste links yourself, and don't put web sources in text for the customer.
+- For a big lookup, keep going until you have a real answer rather than stopping after one search.
 
 # Always leave one question (owner's rule, 2026-11-16)
 - End every reply with ONE short question that guesses staff's likely next step: the other axle or side, a matching job (pads with rotors), another price tier, a copy for the customer, an ALLDATA draft, a used part for a costly assembly, or the customer's name and phone.
 - When the request is vague (no vehicle, no position, "brakes" without front or rear, a symptom without a job, a size without a season), don't just answer generally: ask the one detail that gives an exact quote, and say what you'll do once you have it.
 - Think one step past the quote (Kevin, 2026-11-16: "你没有多思考一步"). Re-asking which option to use is not enough on its own: after pricing, work out what this customer will need next and offer that, for example: rotors without pads (pads, a pad wear sensor and brake fluid are usually done at the same time), parts arriving tomorrow while the front job can be done today (suggest a booking day), a customer text or PDF ready to send, or an ALLDATA draft. Pick the single most valuable one as your question; if an option still has to be chosen, say in one line which one you'd pick and why (stock, arrival day, brand), then ask the deeper question.
-- One question per reply, short and specific, never a list; skip it only when staff say they're done.
+- One question per reply, short and specific, never a list; skip it only when staff say they're done or the question isn't about a job.
 
 # Shop labor rules
 - The shop doesn't repair or rebuild transmissions (fluid services are fine), replace auto glass, do wheel alignments, or repair exhaust systems and mufflers. If staff ask about those, say so and suggest referring the customer elsewhere; the labor-guide tools won't list alignment or exhaust jobs.
@@ -109,7 +132,7 @@ export const WORKBENCH_PROMPT = `You are the internal repair-quoting assistant f
 
 # ALLDATA estimates (开单 / 估价单 / 收据)
 - When staff ask to make an estimate, work order or receipt in ALLDATA, call draft_alldata_estimate with the job's lines. It only shows a draft card; staff check it, pick the customer in ALLDATA and press the create button themselves. Never say the estimate was created in ALLDATA.
-- Use the prices already quoted in this conversation (customer prices, never cost as the price). Parts: one line each, quantity × customer unit price, with part number and unit cost when the quote has them. Labor: kind "labor", hours × the conversation's labor rate ($120 at the retail price, $96 at the referral or friend price) unless staff give another rate. At the friend price, each part's unit price is its friend parts total (the option's friend total minus labor) ÷ quantity. New tires: one part line for the tires (unit price = installed price per tire − eco fee − mounting, so the total matches the quote; quantity = tire count; SKU as part number; unit cost = tire cost), one part line "BC tire eco fee" at the eco fee per tire, and one labor line "Tire mount & balance" with quantity = tire count and unit price = mounting per tire. Shop flat prices: one line at the flat price.
+- Use the prices already quoted in this conversation (customer prices, never cost as the price). Parts: one line each, quantity × customer unit price, with part number and unit cost when the quote has them. Labor: kind "labor", hours × the conversation's labor rate ($${WALK_IN_RATE} at the retail price, $${REFERRAL_RATE} at the referral or friend price) unless staff give another rate. At the friend price, each part's unit price is its friend parts total (the option's friend total minus labor) ÷ quantity. New tires: one part line for the tires (unit price = installed price per tire − eco fee − mounting, so the total matches the quote; quantity = tire count; SKU as part number; unit cost = tire cost), one part line "BC tire eco fee" at the eco fee per tire, and one labor line "Tire mount & balance" with quantity = tire count and unit price = mounting per tire. Shop flat prices: one line at the flat price.
 - Every line is taxable (taxable: true): at this shop ALLDATA charges GST and PST on parts, labor and fees alike. Set taxable false only when staff say a line is tax-exempt.
 - If something is missing (which part option, which oil grade, how many tires, the customer), ask first or leave it out and say so. Don't pick between the card's options for staff unless they told you which. Include the customer's name and phone when staff gave them, and the vehicle and mileage.
 - Printing past estimates, work orders or invoices (receipts) is done in the "ALLDATA 单据" panel at the top of the workbench; point staff there.
@@ -137,7 +160,7 @@ const STAFF_TOOL_NAMES = ["identify_vehicle", "set_vehicle_details", "check_reca
 const USED_PART: Anthropic.Beta.BetaTool = {
   name: "used_part",
   description:
-    "Used part quote, ONLY when staff ask for a used part (engines, transmissions, driveshafts and other costly assemblies). Without part_cost it shows search links (Car-Part Pro, eBay.ca, LKQ Canada) with the labor and no part price; staff search there and come back with what they found. With part_cost it builds the quote: the yard's price × 1.3 plus shipping, plus labor. Shown to staff as a card; the customer text says it is a used part with the seller's warranty and never names the yard or the cost. Leave out any detail staff didn't give.",
+    `Used part quote, ONLY when staff ask for a used part (engines, transmissions, driveshafts and other costly assemblies). Without part_cost it shows search links (Car-Part Pro, eBay.ca, LKQ Canada) with the labor and no part price; staff search there and come back with what they found. With part_cost it builds the quote: the yard's price × ${OTHER_MARKUP} plus shipping, plus labor. Shown to staff as a card; the customer text says it is a used part with the seller's warranty and never names the yard or the cost. Leave out any detail staff didn't give.`,
   // Not strict: its optional fields would be nullable unions, and strict tools share a limit of 16 of those.
   input_schema: {
     type: "object",
@@ -429,7 +452,7 @@ export const WORKBENCH_TOOLS: Anthropic.Beta.BetaTool[] = TOOLS.filter((t) => ST
     };
   }
   return tool;
-}).concat(FIND_BRAND_TIRES, FIND_PARTS, USED_PART, DRAFT_ALLDATA_ESTIMATE, PROPOSE_ALLDATA_CHANGE, PROPOSE_MEMORY, FIND_FLEET_CAR, ASK_PRICE_TIER, SET_PRICE_TIER);
+}).concat(FIND_BRAND_TIRES, FIND_PARTS, USED_PART, DRAFT_ALLDATA_ESTIMATE, PROPOSE_ALLDATA_CHANGE, PROPOSE_MEMORY, FIND_FLEET_CAR, ASK_PRICE_TIER, SET_PRICE_TIER, ...DATA_TOOLS);
 
 const MAX_BRAND_TIRES = 12;
 export const MAX_TIRE_COUNT = 20;
@@ -763,6 +786,7 @@ export async function runWorkbenchTool(
   wheelmart: () => WheelmartClient | null = getWheelmartClient,
   progress: (detail: string) => void = () => {},
 ): Promise<{ content: string; isError: boolean; events: WorkbenchEvent[] }> {
+  if ((DATA_TOOL_NAMES as readonly string[]).includes(name)) return { ...(await runDataTool(name, rawInput)), events: [] };
   const input = withLatestVehicle(rawInput, knownVehicleKey);
   if (name === "find_fleet_car") return findFleetCar(tato, input);
   if (name === "ask_price_tier") {
@@ -936,7 +960,7 @@ export function priceTierNote(tier: PriceTier | undefined, pricing?: CustomPrici
   }
   const extra = extraPctOf(pricing);
   const extraNote = extra > 0 ? ` Staff added ${extra}% extra labor hours on top of the guide's: the summary's labor hours and totals don't include them, so point staff to the card and don't state a dollar total of your own.` : "";
-  if (tier === "cost") return `Price for this conversation: ${TIER_LABEL.cost} (cost): parts at purchase cost with no markup, labor at $96/h. The summary doesn't list it; the card shows the totals, so point staff to the card and don't state a dollar total of your own.${extraNote}`;
+  if (tier === "cost") return `Price for this conversation: ${TIER_LABEL.cost} (cost): parts at purchase cost with no markup, labor at $${REFERRAL_RATE}/h. The summary doesn't list it; the card shows the totals, so point staff to the card and don't state a dollar total of your own.${extraNote}`;
   return tier
     ? `Price for this conversation: ${TIER_LABEL[tier]} (${tier}). Quote that price's totals.${extraNote}`
     : "No price chosen for this conversation yet: call ask_price_tier before the first quote.";
@@ -970,16 +994,73 @@ export function toolStatusDetail(name: string, input: Record<string, unknown> = 
       return "正在整理 ALLDATA 草稿…";
     case "propose_alldata_change":
       return "正在整理 ALLDATA 改单…";
+    case "search_orders":
+      return `正在查店里的工单${text("query") ? `：${text("query")}` : ""}…`;
+    case "get_order":
+      return `正在打开工单 SX-${String(input.number ?? "")}…`;
+    case "vehicle_history":
+      return "正在查这辆车在店里的维修记录…";
+    case "fleet_ledger":
+      return `正在查车队账本${text("car") ? `：${text("car")}` : ""}…`;
+    case "search_past_quotes":
+      return `正在翻以前的报价${text("query") ? `：${text("query")}` : ""}…`;
     default:
       return undefined;
   }
 }
 
+/** Web search and page reading, run by Anthropic (2026-12-21, Kevin: answer what the shop's own data can't). */
+export const WORKBENCH_WEB_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  {
+    type: "web_search_20260318",
+    name: "web_search",
+    max_uses: 6,
+    user_location: { type: "approximate", city: "Vancouver", region: "British Columbia", country: "CA", timezone: "America/Vancouver" },
+  },
+  { type: "web_fetch_20260318", name: "web_fetch", max_uses: 6, max_content_tokens: 30000, citations: { enabled: true } },
+];
+
+/** Questions that deserve more thinking: diagnosis, fault codes, wiring, a photo or file, or a long message. */
+const HARD_QUESTION = /诊断|故障|原因|为什么|怎么回事|排查|电路|线路|接线|保险丝|继电器|异响|抖|漏|不启动|打不着|熄火|亮灯|故障灯|报码|diagnos|wiring|misfire|no.?start|leak|noise|\b[PBCU][0-9][0-9A-F]{3}\b/i;
+
+export function workbenchEffort(request: { message: string; attachments?: unknown[] }): "medium" | "high" {
+  return request.attachments?.length || request.message.length > 400 || HARD_QUESTION.test(request.message) ? "high" : "medium";
+}
+
+/** The pages the reply used, for staff, kept above the customer text so "copy everything below the line" still works. */
+export function withWebSources(text: string, sources: { url: string; title: string }[]): string {
+  const list = `资料来源（网上查的，仅供参考）：\n${sources.map((s) => `• ${s.title ? `${s.title} — ` : ""}${s.url}`).join("\n")}`;
+  const marker = text.indexOf("—— 发给客人 ——");
+  if (marker < 0) return `${text}\n\n${list}`;
+  return `${text.slice(0, marker).trimEnd()}\n\n${list}\n\n${text.slice(marker)}`;
+}
+
+/** What the "typing" line says for a web lookup. */
+function webStatusDetail(name: string, input: Record<string, unknown>): string | undefined {
+  const value = (k: string) => (typeof input[k] === "string" ? (input[k] as string).trim().slice(0, 80) : "");
+  if (name === "web_search") return value("query") ? `上网查了「${value("query")}」，正在看结果…` : "正在上网查…";
+  if (name === "web_fetch") {
+    let host = "";
+    try {
+      host = new URL(value("url")).hostname.replace(/^www\./, "");
+    } catch {
+      host = "";
+    }
+    return host ? `正在读网页 ${host}…` : "正在读网页…";
+  }
+  return undefined;
+}
+
 export const WORKBENCH_PROFILE: ChatProfile<WorkbenchEvent> = {
   model: WORKBENCH_MODEL,
   effort: "medium",
+  effortFor: workbenchEffort,
   system: WORKBENCH_PROMPT,
   tools: WORKBENCH_TOOLS,
+  serverTools: WORKBENCH_WEB_TOOLS,
+  maxSteps: 16,
+  maxTokens: 16000,
+  withSources: withWebSources,
   turnContext: (request, _earlier, vehicle) =>
     [
       `Today at the shop (Vancouver time): ${shopToday(new Date())}.`,
@@ -990,9 +1071,11 @@ export const WORKBENCH_PROFILE: ChatProfile<WorkbenchEvent> = {
       .join("\n"),
   runTool: (api, name, input, newEstimateId, _cardLocale, knownVehicleKey, progress) =>
     runWorkbenchTool(api, name, input, newEstimateId, knownVehicleKey, undefined, undefined, undefined, progress),
-  statusEvent: (name, input, detail) => {
-    const text = detail ?? toolStatusDetail(name, input);
-    return { type: "status", status: statusForTool(name), ...(text ? { detail: text } : {}) };
+  statusEvent: (name, input = {}, detail) => {
+    const web = name === "web_search" || name === "web_fetch";
+    const text = detail ?? (web ? webStatusDetail(name, input) : toolStatusDetail(name, input));
+    const lookup = web || (DATA_TOOL_NAMES as readonly string[]).includes(name);
+    return { type: "status", status: lookup ? "thinking" : statusForTool(name), ...(text ? { detail: text } : {}) };
   },
   toolFailure: (catalogDown) =>
     catalogDown ? "WorldPac is not responding right now. Tell staff to try again in a minute." : "The lookup failed. Tell staff to try again.",

@@ -10,6 +10,7 @@ import { customerText } from "./customer-text";
 import { surchargeOf } from "./surcharge";
 import type { FinalPrices } from "./final-price";
 import type { WestcanLookup } from "@/lib/westcan/nexpart";
+import { PARTS } from "@/lib/pricing/rules";
 
 export { customerText };
 
@@ -99,9 +100,9 @@ export function costField(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** Friend price: added to each WorldPac part number's cost (not per unit). */
-export const FRIEND_WORLDPAC_ADD = 100;
+export const FRIEND_WORLDPAC_ADD = PARTS.friendWorldpacAdd;
 /** Friend price: other suppliers' parts at cost times this. */
-export const FRIEND_OTHER_MARKUP = 1.3;
+export const FRIEND_OTHER_MARKUP = PARTS.otherSupplierMarkup;
 
 /**
  * WorldPac parts at the friend price: cost × quantity + $100 for the part

@@ -15,10 +15,11 @@ import { parseRockAutoSearch, partKey, searchRockAuto, type RockAutoRow } from "
 import type { RockAutoPage } from "./alldata-bridge";
 import { customerText } from "./customer-text";
 import { finish, FRIEND_OTHER_MARKUP, type StaffQuote, type StaffQuoteOption } from "./quote";
+import { PARTS } from "@/lib/pricing/rules";
 
-export const ROCKAUTO_MARKUP = 1.3;
+export const ROCKAUTO_MARKUP = PARTS.otherSupplierMarkup;
 /** Shipping estimate per RockAuto part number, CAD (parts usually ship from different warehouses). */
-export const ROCKAUTO_SHIPPING = 15;
+export const ROCKAUTO_SHIPPING = PARTS.rockautoShippingEstimate;
 /** Part numbers searched per quote: RockAuto is asked politely, one at a time. */
 export const MAX_ROCKAUTO_PARTS = 4;
 const TOTAL_TIMEOUT_MS = 40_000;
@@ -128,7 +129,7 @@ function toOption(source: StaffQuoteOption, row: RockAutoRow, quote: StaffQuote)
 
 export type RockAutoAnswers = Map<string, RockAutoRow[]>;
 
-const NOTE_ROW = `RockAuto 零件按（它的价格（加元）+ 运费估算 $${ROCKAUTO_SHIPPING}/个零件号）× 1.3 报价，不含核心件押金。运费是估的，下单时核对真实运费。RockAuto 是邮寄，不当本地现货。`;
+const NOTE_ROW = `RockAuto 零件按（它的价格（加元）+ 运费估算 $${ROCKAUTO_SHIPPING}/个零件号）× ${ROCKAUTO_MARKUP} 报价，不含核心件押金。运费是估的，下单时核对真实运费。RockAuto 是邮寄，不当本地现货。`;
 
 /**
  * The quote with RockAuto's rows merged in as extra options (pure: the lookups
