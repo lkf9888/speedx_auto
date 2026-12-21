@@ -4,6 +4,7 @@
  * own /auth/start, so switching never asks for another sign-in. Links only — every module still checks access itself.
  */
 const HOME = "https://app.speedxauto.co/";
+const SETTINGS = "https://app.speedxauto.co/account";   // Car Manager 设置 (account and member management), rightmost
 const MODULES: ReadonlyArray<readonly [id: string, label: string, href: string]> = [
   ["repair", "修车助手", "/workbench"],
   ["photo", "拍照屋", "https://carwash.speedxrental.com/auth/start"],
@@ -26,6 +27,7 @@ export function PlatinumNav({ mods }: { mods: readonly string[] }) {
           {label}
         </a>
       ))}
+      <a href={SETTINGS} className={`${link} ml-auto border-transparent border-l border-l-white/15 text-[#cfd7de] hover:text-white`}>设置</a>
     </nav>
   );
 }
