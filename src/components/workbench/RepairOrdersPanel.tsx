@@ -30,6 +30,7 @@ import {
   type PaymentMethod,
 } from "@/lib/repair-orders/order";
 import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
+import { agentName, isAgent, pendingAgentProposal } from "@/lib/repair-orders/agent-proposal";
 import { LABOR, TAX } from "@/lib/pricing/rules";
 
 /** A new labor line's rate: the rate this order already charges, else the walk-in rate. */
@@ -83,7 +84,7 @@ const FILTERS: Array<{ value: string; label: string }> = [
 ];
 
 const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const who = (email: string) => email.split("@")[0];
+const who = (email: string) => (isAgent(email) ? `🤖 ${agentName(email)}` : email.split("@")[0]);
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
@@ -400,6 +401,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
   const dirty = docDirty || headerDirty;
   const locked = order.status === "void";
   const paid = paidCents(order.payments);
+  const agentProposal = pendingAgentProposal(order);
 
   async function save() {
     setBusy(true);
@@ -420,7 +422,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
   }
 
   async function act(body: Record<string, unknown>, okText: string) {
-    if (dirty && body.action === "status" && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (dirty && (body.action === "status" || body.action === "dismiss_proposal") && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
     setBusy(true);
     take(await call(`/api/workbench/orders/${id}`, body), okText);
     setBusy(false);
@@ -549,6 +551,35 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 
       {tab === "lines" && (
         <div className="space-y-3 px-4 py-3">
+          {agentProposal && !locked && (
+            <div data-testid="agent-proposal" className="rounded-xl border border-[color:var(--cm-warn)] bg-[color:var(--cm-warn-bg)] p-3">
+              <p className="font-semibold text-[color:var(--cm-ink)]">
+                🤖 {agentProposal.agent} 建议改这张单{agentProposal.note ? `：${agentProposal.note}` : ""}
+              </p>
+              <p className="mt-1 tabular-nums">
+                合计 {dollars(agentProposal.from)} → <b>{dollars(agentProposal.to)}</b>
+              </p>
+              <ProposalDiff before={saved.doc} after={agentProposal.doc} />
+              {agentProposal.needsOwner && !isOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (docDirty && !window.confirm("表格里还有没保存的修改，用 agent 的建议替换掉吗？")) return;
+                    setDoc(agentProposal.doc);
+                    setNote(`采用 ${agentProposal.agent} 的建议${agentProposal.note ? `：${agentProposal.note}` : ""}`.slice(0, 500));
+                    setInfo("已改到下面的表格里，核对后点“保存”");
+                  }}
+                  className={primary}
+                >
+                  采用到表格
+                </button>
+                <button type="button" disabled={busy} onClick={() => void act({ action: "dismiss_proposal" }, "已忽略这条建议")} className={btn}>
+                  不采用
+                </button>
+              </div>
+            </div>
+          )}
           {!locked && (
             <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
               <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
@@ -744,6 +775,10 @@ function eventText(kind: string, d: Record<string, unknown>): string {
       return `退款 ${cents(d.amount)}（${d.method}）`;
     case "reverse":
       return `撤销记错的收款 ${cents(d.amount)}`;
+    case "agent_proposal":
+      return `建议改明细 ${cents(d.from)} → ${cents(d.to)}${d.note ? `：${d.note}` : ""}`;
+    case "agent_proposal_dismissed":
+      return `没采用 ${d.agent ?? "agent"} 的建议`;
     default:
       return kind;
   }

@@ -17,6 +17,7 @@ import { signedInStaff } from "@/lib/workbench/staff-roster";
 import { proposeOrderEdit, scrubDocForAi, scrubForAi, type OrderEditProposal } from "./ai";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
 import { applyOps } from "./ops";
+import { DISMISS_EVENT, pendingAgentProposal } from "./agent-proposal";
 import {
   balanceCents,
   current,
@@ -151,6 +152,11 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
       }
       case "header":
         return { header: readHeader(body.header, order), event: { kind: "header", detail: {} } };
+      case "dismiss_proposal": {
+        const pending = pendingAgentProposal(order);
+        if (!pending) refuse("invalid", "没有待处理的 agent 建议");
+        return { event: { kind: DISMISS_EVENT, detail: { agent: pending.agent } } };
+      }
       case "status": {
         const to = body.status as OrderStatus;
         if (!NEXT_STATUS[order.status].includes(to)) refuse("invalid", `不能从「${STATUS_LABEL[order.status]}」改成「${STATUS_LABEL[to] ?? to}」`);
