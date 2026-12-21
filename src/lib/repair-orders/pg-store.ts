@@ -12,7 +12,7 @@
 import pg from "pg";
 import { totalsOf, type OrderDoc } from "./doc";
 import type { Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
-import { OrderError, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -122,7 +122,12 @@ export class PgOrderStore implements OrderStore {
       if (q) {
         params.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
         const p = `$${params.length}`;
-        where.push(`(o.number::text ILIKE ${p} OR o.customer_name ILIKE ${p} OR o.customer_phone ILIKE ${p} OR o.plate ILIKE ${p} OR o.vehicle ILIKE ${p})`);
+        const bare = plateKey(q);
+        params.push(bare.length >= 3 ? `%${bare.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : "");
+        const b = `$${params.length}`;
+        where.push(
+          `(o.number::text ILIKE ${p} OR o.customer_name ILIKE ${p} OR o.customer_phone ILIKE ${p} OR o.plate ILIKE ${p} OR o.vehicle ILIKE ${p} OR o.vin ILIKE ${p} OR (${b} <> '' AND regexp_replace(o.plate, '[\\s-]', '', 'g') ILIKE ${b}))`,
+        );
       }
       params.push(Math.min(200, Math.max(1, query.limit)));
       const { rows } = await c.query<OrderRow & { paid_cents: string }>(

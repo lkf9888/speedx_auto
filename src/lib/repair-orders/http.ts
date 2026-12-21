@@ -31,8 +31,8 @@ import {
   type OrderStatus,
   type PaymentMethod,
 } from "./order";
-import { MemoryOrderStore, OrderError, type Change, type OrderListQuery, type OrderStore } from "./store";
-import { PgOrderStore, pgConfig } from "./pg-store";
+import { OrderError, type Change, type OrderListQuery, type OrderStore } from "./store";
+import { getOrderStore } from "./store-access";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -42,17 +42,9 @@ export interface OrdersDeps {
   log: (entry: Record<string, unknown>) => void;
 }
 
-let store: OrderStore | null | undefined;
 let anthropic: MessagesClient | undefined;
 
-/** The production store, or the memory one for local development (REPAIR_ORDERS_DEV_MEMORY=1, never in production). */
-export function getOrderStore(env: NodeJS.ProcessEnv = process.env): OrderStore | null {
-  if (store !== undefined) return store;
-  const config = pgConfig(env);
-  if (config) store = new PgOrderStore(config);
-  else store = env.REPAIR_ORDERS_DEV_MEMORY === "1" && env.NODE_ENV !== "production" ? new MemoryOrderStore() : null;
-  return store;
-}
+export { getOrderStore };
 
 const defaultDeps: OrdersDeps = {
   user: (request) => signedInStaff(request.headers),

@@ -43,6 +43,7 @@ import { ALLDATA_TECHNICIANS, ALLDATA_WRITERS, parseChangeInput, type AlldataCha
 import { describePricing, extraPctOf, isPriceTier, snapPricing, TIER_LABEL, type CustomPricing, type PriceTier } from "./price-tier";
 import { buildFlatQuote, buildLaborQuote, buildPartsQuote, buildTireQuote, fromPublicCard, summarizeStaffQuote, type StaffQuote, type StaffTireOption } from "./quote";
 import { LABOR, PARTS, referralLaborRate } from "@/lib/pricing/rules";
+import { DATA_TOOL_NAMES, DATA_TOOLS, runDataTool } from "./data-tools";
 
 // Prices the instructions below state, from the shop's rules (staff-side only).
 const WALK_IN_RATE = LABOR.walkInRate;
@@ -90,6 +91,13 @@ export const WORKBENCH_PROMPT = `You are the internal assistant for SPEEDX AUTO'
 - If staff ask for text to send a customer, write it with customer prices only, never cost or margin (the card's "copy for customer" button does the same). Put any note for staff first; then a line "—— 发给客人 ——" and the customer text, with nothing after it, so staff can copy everything below that line.
 - Which price to quote (owner's rule): each conversation quotes one price, which staff choose: 原价 (retail: the customer total), 原价+8折人工 (referral: labor at $${REFERRAL_RATE}/h), 基础价+8折人工 (friend: WorldPac parts at cost + $${FRIEND_ADD} per part number, not per unit and never above the list price, other suppliers' parts and tires at cost × ${OTHER_MARKUP} with eco fee and mounting, labor at $${REFERRAL_RATE}/h) or 成本价+8折人工 (cost: every part at its purchase cost with no markup, labor at $${REFERRAL_RATE}/h; the card shows its totals, so point staff to the card). Staff can also add extra labor hours (0-100% on top of the guide's) with a slider; the per-turn note says when they did, and the card shows the totals. The per-turn note says which one is chosen. If none is chosen yet, before your first pricing tool call (get_estimate, quote_extra_part, get_flat_price, find_tires, find_brand_tires, find_parts) call ask_price_tier and stop there: write one short line asking which price, and quote nothing until staff choose. When staff name a price in words ("按朋友价", "客户是朋友", "原价", "成本价"), call set_price_tier with it, then go on. Once chosen, give only that price's totals (the tool results list them as customer / referral / friend), say which price it is, and don't list the other prices unless staff ask. Where an option has no friend total (no cost known, or a shop flat price), its friend price is the referral price; say so. In text for the customer, give the chosen totals without explaining how they were worked out, never cost or markup.
 - When staff ask for several jobs together (front and rear rotors, pads and rotors, an oil change with brakes), quote each job with its own tool call in the same reply: the page puts them on one quote sheet with one option per job and the grand total, and the customer copy and PDF come from that sheet. A job with no price shows as 待补价 and the rest can still go to the customer. Left and right parts sold as different part numbers (common on European cars) are already one "left + right set" option on brake rotor, pad and shoe jobs and on both_sides jobs: never add the sides up yourself.
+
+# The shop's own records (read-only)
+- search_orders, get_order and vehicle_history read the shop's repair orders (工单); search_past_quotes reads earlier workbench and website quotes. Use them when staff ask about an order, a customer's balance, what was done on a car before, or what was quoted last time, and before quoting a repeat job on a car the shop has seen.
+- They only read. You can't create, change, pay or close an order: point staff to the 工单 panel (or the "转成工单" button on a quote) for that.
+- An old quote's price is what was quoted then: re-quote with the pricing tools before giving a price today, and say if it changed.
+- Orders from before the new order system are in ALLDATA; say so when the history looks short. The fleet's own car ledger isn't in these tools yet; for a fleet car use find_fleet_car.
+- Customer names may appear in what these tools return; use them with staff only, never in a web search or in text meant for another customer.
 
 # Looking things up online (Kevin, 2026-12-21: "库里没有的，自己上网查")
 - When your tools and this conversation don't have the answer (a diagnostic procedure, a fault code, a TSB or known issue, a spec such as torque, fluid type or capacity, a part's fit or contents, how a system works, or a question that isn't about a repair), search with web_search and read the most useful pages with web_fetch, then give staff a practical answer: likely causes in order, what to check first, the steps.
@@ -444,7 +452,7 @@ export const WORKBENCH_TOOLS: Anthropic.Beta.BetaTool[] = TOOLS.filter((t) => ST
     };
   }
   return tool;
-}).concat(FIND_BRAND_TIRES, FIND_PARTS, USED_PART, DRAFT_ALLDATA_ESTIMATE, PROPOSE_ALLDATA_CHANGE, PROPOSE_MEMORY, FIND_FLEET_CAR, ASK_PRICE_TIER, SET_PRICE_TIER);
+}).concat(FIND_BRAND_TIRES, FIND_PARTS, USED_PART, DRAFT_ALLDATA_ESTIMATE, PROPOSE_ALLDATA_CHANGE, PROPOSE_MEMORY, FIND_FLEET_CAR, ASK_PRICE_TIER, SET_PRICE_TIER, ...DATA_TOOLS);
 
 const MAX_BRAND_TIRES = 12;
 export const MAX_TIRE_COUNT = 20;
@@ -778,6 +786,7 @@ export async function runWorkbenchTool(
   wheelmart: () => WheelmartClient | null = getWheelmartClient,
   progress: (detail: string) => void = () => {},
 ): Promise<{ content: string; isError: boolean; events: WorkbenchEvent[] }> {
+  if ((DATA_TOOL_NAMES as readonly string[]).includes(name)) return { ...(await runDataTool(name, rawInput)), events: [] };
   const input = withLatestVehicle(rawInput, knownVehicleKey);
   if (name === "find_fleet_car") return findFleetCar(tato, input);
   if (name === "ask_price_tier") {
@@ -985,6 +994,14 @@ export function toolStatusDetail(name: string, input: Record<string, unknown> = 
       return "正在整理 ALLDATA 草稿…";
     case "propose_alldata_change":
       return "正在整理 ALLDATA 改单…";
+    case "search_orders":
+      return `正在查店里的工单${text("query") ? `：${text("query")}` : ""}…`;
+    case "get_order":
+      return `正在打开工单 SX-${String(input.number ?? "")}…`;
+    case "vehicle_history":
+      return "正在查这辆车在店里的维修记录…";
+    case "search_past_quotes":
+      return `正在翻以前的报价${text("query") ? `：${text("query")}` : ""}…`;
     default:
       return undefined;
   }
@@ -1055,7 +1072,8 @@ export const WORKBENCH_PROFILE: ChatProfile<WorkbenchEvent> = {
   statusEvent: (name, input = {}, detail) => {
     const web = name === "web_search" || name === "web_fetch";
     const text = detail ?? (web ? webStatusDetail(name, input) : toolStatusDetail(name, input));
-    return { type: "status", status: web ? "thinking" : statusForTool(name), ...(text ? { detail: text } : {}) };
+    const lookup = web || (DATA_TOOL_NAMES as readonly string[]).includes(name);
+    return { type: "status", status: lookup ? "thinking" : statusForTool(name), ...(text ? { detail: text } : {}) };
   },
   toolFailure: (catalogDown) =>
     catalogDown ? "WorldPac is not responding right now. Tell staff to try again in a minute." : "The lookup failed. Tell staff to try again.",

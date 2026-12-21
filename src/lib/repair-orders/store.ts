@@ -61,6 +61,9 @@ export interface OrderStore {
 }
 
 const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"];
+/** A plate without spaces or dashes, lower case: "AB1 23C" and "ab123c" are the same plate. */
+export const plateKey = (plate: string) => plate.toLowerCase().replace(/[\s-]/g, "");
+
 export const matchesStatus = (status: OrderStatus, wanted: OrderListQuery["status"]) => !wanted || (wanted === "open" ? OPEN.includes(status) : status === wanted);
 
 /** Tests and local development only. */
@@ -72,9 +75,10 @@ export class MemoryOrderStore implements OrderStore {
 
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
     const q = query.search.trim().toLowerCase();
+    const bare = plateKey(q);
     return [...this.orders.values()]
       .filter((o) => matchesStatus(o.status, query.status))
-      .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle].some((v) => v.toLowerCase().includes(q)))
+      .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle, o.vin].some((v) => v.toLowerCase().includes(q)) || (bare.length >= 3 && plateKey(o.plate).includes(bare)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, query.limit)
       .map((o) => ({
