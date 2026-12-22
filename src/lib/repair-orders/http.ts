@@ -22,12 +22,14 @@ import {
   balanceCents,
   current,
   FLEET_CUSTOMER,
+  identityChanged,
   METHOD_LABEL,
   NEXT_STATUS,
   PAYMENT_METHODS,
   paidCents,
   readFleet,
   readHeader,
+  RECORD_ID,
   STATUS_LABEL,
   STATUSES,
   type Order,
@@ -111,6 +113,7 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
         status: status === "open" || (STATUSES as readonly string[]).includes(status) ? (status as OrderListQuery["status"]) : "",
         limit: 100,
         fleet: fleetFilter(params.get("fleet")),
+        vehicleId: RECORD_ID.test(params.get("vehicle") ?? "") ? params.get("vehicle")! : undefined,
       };
       return json({ orders: await s.list(query) });
     }
@@ -151,6 +154,12 @@ function checkCut(order: Order, doc: OrderDoc, user: StaffUser) {
     refuse("forbidden", `这次降价 ${dollars(priceCut(before, doc))}，达到 ${dollars(ownerThreshold(before, doc))}（$50 或 10% 取小），需要老板账号来保存`);
 }
 
+/** The cancel events for whatever customer links are live on the order. */
+const needsReason = (order: Order) => order.status === "completed" || order.status === "closed" || paidCents(order.payments) !== 0;
+function cancelLinks(order: Order, approval: boolean, pay: boolean) {
+  return [...(approval && currentLink(order) ? [cancelApprovalLink().event] : []), ...(pay && currentLink(order, PAY_LINK_EVENT) ? [cancelPayLink().event] : [])];
+}
+
 function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
   return (order: Order): Change => {
     if (order.status === "void" && action !== "header") refuse("invalid", "这张工单已作废");
@@ -164,16 +173,36 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         const before = current(order).totals;
         const after = totalsOf(doc);
         const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
-        // A paid-off order that changes price is open again.
-        const reopen = order.status === "closed" && after.total !== before.total;
+        // Finished work or money taken: the change needs a reason on record.
+        if (!note && needsReason(order)) refuse("invalid", "这张单已完工或已收款，请先写这次修改的原因");
+        // Customer and lines are written together, so a half-saved order can't happen.
+        const header = body.header === undefined ? undefined : readHeader(body.header, order);
+        const moved = header !== undefined && identityChanged(order, header);
+        // A paid-off order that changes price is open again; an approved one needs the customer's approval again.
+        const changed = after.total !== before.total;
+        const reopen = (changed && order.status === "closed") || ((changed || moved) && order.status === "approved");
+        // Finished, and the new total is exactly what was paid: it closes by itself.
+        const settled = order.status === "completed" && !order.fleet && changed && paidCents(order.payments) > 0 && after.total === paidCents(order.payments);
+        const status: OrderStatus | null = reopen ? (order.status === "closed" ? "completed" : "estimate") : settled ? "closed" : null;
         return {
           version: { doc, note },
-          ...(reopen ? { status: "completed" as OrderStatus } : {}),
+          ...(header ? { header } : {}),
+          ...(status ? { status } : {}),
           event: { kind: "edited", detail: { from: before.total, to: after.total, cut: priceCut(current(order).doc, doc), ...(reopen ? { reopened: true } : {}) } },
+          also: cancelLinks(order, moved || (changed && order.status === "approved"), moved),
         };
       }
-      case "header":
-        return { header: readHeader(body.header, order), event: { kind: "header", detail: {} } };
+      case "header": {
+        const header = readHeader(body.header, order);
+        const moved = identityChanged(order, header);
+        if (moved && needsReason(order)) refuse("invalid", "这张单已完工或已收款，换客户或车辆请写原因后保存");
+        return {
+          header,
+          ...(moved && order.status === "approved" ? { status: "estimate" as OrderStatus } : {}),
+          event: { kind: "header", detail: {} },
+          also: moved ? cancelLinks(order, true, true) : [],
+        };
+      }
       case "fleet": {
         // Link to one of our fleet cars (internal work at cost, counted in its ledger) or unlink.
         const fleet = readFleet(body.fleet);
@@ -206,7 +235,9 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
           if (!isOwner(user)) refuse("forbidden", "只有老板账号能作废工单");
           if (paidCents(order.payments) !== 0) refuse("invalid", "这张单还有收款，先退款再作废");
         }
-        return { status: to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to } } };
+        // Finished and already paid in full: nothing left to collect, so it closes by itself.
+        const settled = to === "completed" && order.status !== "closed" && !order.fleet && paidCents(order.payments) > 0 && balanceCents(order) === 0;
+        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } } };
       }
       case "payment": {
         const cents = toCents(Number(body.amount));

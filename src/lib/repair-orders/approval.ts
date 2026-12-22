@@ -56,7 +56,8 @@ export interface CustomerView {
   vehicle: string;
   plate: string;
   version: number;
-  lines: { kind: LineKind; description: string; qty: number; amountCents: number }[];
+  /** job: the repair job this line starts, when the order is grouped. */
+  lines: { kind: LineKind; description: string; qty: number; amountCents: number; job?: string }[];
   totals: Totals;
   gstNumber: string;
   expires: string;

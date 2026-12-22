@@ -14,6 +14,11 @@ const header = (over: Partial<Record<string, string>> = {}) => ({
   vin: "4T1B11HK5JU123456",
   odometer: "120,500 km",
   notes: "call 778-555-0123 before starting",
+  customerId: "",
+  vehicleId: "",
+  technician: "",
+  advisor: "",
+  pstNumber: "",
   ...over,
 });
 

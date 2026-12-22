@@ -95,7 +95,7 @@ export function scrubForAi(text: string, known: string[]): string {
 }
 
 export function scrubDocForAi(doc: OrderDoc, known: string[]): OrderDoc {
-  return { lines: doc.lines.map((l) => ({ ...l, description: scrubForAi(l.description, known), partNumber: scrubForAi(l.partNumber, known) })) };
+  return { ...doc, lines: doc.lines.map((l) => ({ ...l, description: scrubForAi(l.description, known), partNumber: scrubForAi(l.partNumber, known) })) };
 }
 
 export interface OrderEditProposal {

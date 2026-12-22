@@ -7,7 +7,7 @@
  */
 import { company } from "@/lib/company";
 import { defaultLogoUrl, pagePdf } from "@/lib/workbench/quote-pdf";
-import { lineAmount, type OrderLine } from "./doc";
+import { jobGroups, lineAmount, type OrderLine } from "./doc";
 import { current, METHOD_LABEL, orderNo, paidCents, type Order } from "./order";
 import { TAX } from "@/lib/pricing/rules";
 
@@ -93,14 +93,17 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
       ...lines.filter(Boolean).map((t) => el("div", {}, t)),
     ]);
   const info = el("div", { display: "flex", gap: "24px", margin: "18px 0 12px" }, undefined, [
-    block("Customer", [order.customerName || "—", order.customerPhone, order.customerEmail]),
+    block("Customer", [order.customerName || "—", order.customerPhone, order.customerEmail, order.pstNumber && `PST No. ${order.pstNumber}`]),
     block("Vehicle", [order.vehicle || "—", order.plate && `Plate ${order.plate}`, order.vin && `VIN ${order.vin}`, order.odometer && `Odometer ${order.odometer}`]),
     block(`${TITLE[kind]} No.`, [orderNo(order.number), `Date ${day(dated)}`, kind === "estimate" && order.version > 1 ? `Revision ${order.version}` : ""]),
   ]);
 
   const table = el("div", { borderTop: `1px solid ${LINE}` }, undefined, [
     row([{ text: "DESCRIPTION" }, { text: "QTY", width: "56px" }, { text: "UNIT PRICE", width: "96px" }, { text: "AMOUNT", width: "100px" }], { head: true }),
-    ...version.doc.lines.map(lineRow),
+    ...jobGroups(version.doc).flatMap(({ job, lines }) => [
+      ...(job?.title && lines.length ? [el("div", { fontSize: "12.5px", fontWeight: "700", padding: "9px 0 3px" }, job.title)] : []),
+      ...lines.map(lineRow),
+    ]),
   ]);
 
   const payments =

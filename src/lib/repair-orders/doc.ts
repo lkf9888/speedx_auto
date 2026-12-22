@@ -27,10 +27,22 @@ export interface OrderLine {
   unitCents: number;
   gst: boolean;
   pst: boolean;
+  /** The repair job this line belongs to; absent = ungrouped. */
+  jobId?: string;
+  /** Where the labor hours or price came from (e.g. "ALLDATA"); staff only. */
+  source?: string;
+}
+
+/** One repair job on the order ("换前刹车片和碟"): a heading over its labor and part lines. */
+export interface OrderJob {
+  id: string;
+  title: string;
 }
 
 export interface OrderDoc {
   lines: OrderLine[];
+  /** Present only when the order has jobs, so older versions read unchanged. */
+  jobs?: OrderJob[];
 }
 
 export interface Totals {
@@ -41,6 +53,7 @@ export interface Totals {
 }
 
 export const MAX_LINES = 100;
+export const MAX_JOBS = 30;
 const MAX_QTY = 9999;
 const MAX_UNIT_CENTS = 10_000_000; // $100,000
 
@@ -77,6 +90,15 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
   const lines = (raw as { lines?: unknown } | null)?.lines;
   if (!Array.isArray(lines)) return { error: "明细格式不对" };
   if (lines.length > MAX_LINES) return { error: `明细最多 ${MAX_LINES} 行` };
+  const rawJobs = (raw as { jobs?: unknown }).jobs ?? [];
+  if (!Array.isArray(rawJobs) || rawJobs.length > MAX_JOBS) return { error: `维修项目最多 ${MAX_JOBS} 个` };
+  const jobs: OrderJob[] = [];
+  for (const item of rawJobs) {
+    const job = (item ?? {}) as Record<string, unknown>;
+    const id = text(job.id, 40);
+    if (!id || jobs.some((j) => j.id === id)) return { error: "维修项目格式不对" };
+    jobs.push({ id, title: text(job.title, 120) });
+  }
   const out: OrderLine[] = [];
   const ids = new Set<string>();
   for (const [index, item] of lines.entries()) {
@@ -102,9 +124,29 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
       unitCents,
       gst: row.gst !== false,
       pst: row.pst !== false,
+      ...(jobs.some((j) => j.id === row.jobId) ? { jobId: row.jobId as string } : {}),
+      ...(text(row.source, 40) ? { source: text(row.source, 40) } : {}),
     });
   }
-  return { doc: { lines: out } };
+  return { doc: { lines: out, ...(jobs.length ? { jobs } : {}) } };
+}
+
+/** The lines under each job, in job order, then the ungrouped ones (title ""). */
+export function jobGroups<L extends Pick<OrderLine, "jobId">>(doc: { lines: L[]; jobs?: OrderJob[] }): Array<{ job: OrderJob | null; lines: L[] }> {
+  const jobs = doc.jobs ?? [];
+  const known = new Set(jobs.map((j) => j.id));
+  const loose = doc.lines.filter((l) => !l.jobId || !known.has(l.jobId));
+  return [...jobs.map((job) => ({ job, lines: doc.lines.filter((l) => l.jobId === job.id) })), ...(loose.length ? [{ job: null, lines: loose }] : [])];
+}
+
+/** The customer's tax exemptions over every line (only ever switches a tax off). */
+export function applyExemptions(doc: OrderDoc, exempt: { gstExempt: boolean; pstExempt: boolean }): OrderDoc {
+  return { ...doc, lines: doc.lines.map((l) => ({ ...l, gst: l.gst && !exempt.gstExempt, pst: l.pst && !exempt.pstExempt })) };
+}
+
+/** Taxes after the order moves from one customer to another: what the first was excused comes back. */
+export function retax(doc: OrderDoc, before: { gstExempt: boolean; pstExempt: boolean } | null, after: { gstExempt: boolean; pstExempt: boolean } | null): OrderDoc {
+  return { ...doc, lines: doc.lines.map((l) => ({ ...l, gst: after?.gstExempt ? false : before?.gstExempt ? true : l.gst, pst: after?.pstExempt ? false : before?.pstExempt ? true : l.pst })) };
 }
 
 /** A new line with the shop's default taxes (both on). */

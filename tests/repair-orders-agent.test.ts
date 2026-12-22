@@ -12,7 +12,7 @@ const req = (path: string, body?: unknown, headers: Record<string, string> = { "
   new Request(`http://x/api/agent/orders${path}`, { method: body === undefined ? "GET" : "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
 const lines = (): OrderDoc => ({ lines: [makeLine("labor", "Front brakes", 1.5, 12000), makeLine("part", "Pads", 1, 9000)] });
-const header = { customerName: "Wang", customerPhone: "604-555-0199", customerEmail: "w@x.co", vehicle: "2018 Camry", plate: "AB1 23C", vin: "4T1B11HK5JU123456", odometer: "", notes: "" };
+const header = { customerName: "Wang", customerPhone: "604-555-0199", customerEmail: "w@x.co", vehicle: "2018 Camry", plate: "AB1 23C", vin: "4T1B11HK5JU123456", odometer: "", notes: "", customerId: "", vehicleId: "", technician: "", advisor: "", pstNumber: "" };
 
 const staff: StaffUser = { email: "staff@x.test", role: "staff" };
 const staffDeps = (store: MemoryOrderStore): OrdersDeps => ({

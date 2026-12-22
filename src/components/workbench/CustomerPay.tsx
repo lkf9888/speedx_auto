@@ -86,8 +86,9 @@ export function CustomerPay({ token }: { token: string }) {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <ul className="divide-y divide-ink-100">
           {view.lines.map((l, i) => (
-            <li key={i} className="flex items-start justify-between gap-3 py-2 text-sm">
-              <span className="min-w-0">
+            <li key={i} className="flex flex-wrap items-start justify-between gap-x-3 py-2 text-sm">
+              {l.job && <span className="w-full pb-1 font-semibold">{l.job}</span>}
+              <span className="min-w-0 flex-1">
                 <span className="block">{l.description || KIND[l.kind]}</span>
                 <span className="text-xs text-ink-500">{KIND[l.kind]}</span>
               </span>

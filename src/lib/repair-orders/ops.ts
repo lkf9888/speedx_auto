@@ -135,5 +135,5 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
         break;
     }
   }
-  return { doc: { lines } };
+  return { doc: { ...doc, lines } };
 }

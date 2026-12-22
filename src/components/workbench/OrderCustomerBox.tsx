@@ -1,0 +1,282 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
+import { dollars } from "@/lib/repair-orders/doc";
+import type { OrderHeader } from "@/lib/repair-orders/order";
+
+const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
+const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
+const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
+
+interface Answer {
+  customer?: CustomerRecord;
+  customers?: CustomerRecord[];
+  message?: string;
+}
+
+async function call(url: string, body?: unknown): Promise<Answer> {
+  try {
+    const response = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return (await response.json().catch(() => ({ message: "没成功，请再试" }))) as Answer;
+  } catch {
+    return { message: "网络不通，请稍后再试" };
+  }
+}
+
+/** The order's header once this customer (and vehicle) is picked. */
+export function headerFor(header: OrderHeader, customer: CustomerRecord, vehicle: Vehicle | null): OrderHeader {
+  const sameVehicle = vehicle !== null && header.vehicleId === vehicle.id;
+  return {
+    ...header,
+    customerId: customer.id,
+    customerName: customer.name,
+    customerPhone: customer.phone,
+    customerEmail: customer.email,
+    pstNumber: customer.pstNumber,
+    vehicleId: vehicle?.id ?? "",
+    vehicle: vehicle?.description ?? "",
+    plate: vehicle?.plate ?? "",
+    vin: vehicle?.vin ?? "",
+    // The reading on this visit is the order's own; a different car starts from its last one.
+    odometer: sameVehicle ? header.odometer : (vehicle?.odometer ?? ""),
+  };
+}
+
+const EMPTY = { name: "", phone: "", email: "", address: "", pstNumber: "", gstExempt: false, pstExempt: false, rate: "", notes: "", description: "", plate: "", vin: "" };
+type Form = typeof EMPTY;
+
+/**
+ * One box to find the customer and car (plate, VIN, phone or name), and a short
+ * form to add or correct them. Picking one fills the order.
+ */
+export function OrderCustomerBox({
+  customer,
+  vehicleId,
+  locked,
+  onPick,
+  onClear,
+}: {
+  customer: CustomerRecord | null;
+  vehicleId: string;
+  locked: boolean;
+  onPick: (customer: CustomerRecord, vehicle: Vehicle | null) => void;
+  onClear: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<CustomerRecord[] | null>(null);
+  /** "new": a new customer; "edit": this one and its car; "car": another car of theirs. */
+  const [mode, setMode] = useState<"" | "new" | "edit" | "car">("");
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const vehicle = customer?.vehicles.find((v) => v.id === vehicleId) ?? null;
+  // A save answers later: it must land on the order as it is then, not as it was when clicked.
+  const latestPick = useRef(onPick);
+  useEffect(() => {
+    latestPick.current = onPick;
+  });
+
+  async function find(event: FormEvent) {
+    event.preventDefault();
+    if (!search.trim()) return;
+    setBusy(true);
+    const answer = await call(`/api/workbench/customers?search=${encodeURIComponent(search.trim())}`);
+    setBusy(false);
+    setFound(answer.customers ?? null);
+    setError(answer.customers ? "" : (answer.message ?? "没查到"));
+  }
+
+  function pick(record: CustomerRecord, car: Vehicle | null) {
+    setFound(null);
+    setSearch("");
+    setMode("");
+    setError("");
+    latestPick.current(record, car);
+  }
+
+  function open(next: "new" | "edit" | "car") {
+    setError("");
+    setMode(next);
+    if (next === "new") {
+      // What was searched for lands in the field it looks like.
+      const q = search.trim();
+      const phone = /^[\d\s()+.-]{7,}$/.test(q) ? q : "";
+      setForm({ ...EMPTY, phone, name: phone ? "" : q });
+    } else if (next === "car") setForm(EMPTY);
+    else if (customer)
+      setForm({
+        name: customer.name,
+        phone: customer.phone,
+        email: customer.email,
+        address: customer.address,
+        pstNumber: customer.pstNumber,
+        gstExempt: customer.gstExempt,
+        pstExempt: customer.pstExempt,
+        rate: customer.laborRateCents ? (customer.laborRateCents / 100).toFixed(2) : "",
+        notes: customer.notes,
+        description: vehicle?.description ?? "",
+        plate: vehicle?.plate ?? "",
+        vin: vehicle?.vin ?? "",
+      });
+  }
+
+  async function save() {
+    setBusy(true);
+    const hasCar = !!(form.description.trim() || form.plate.trim() || form.vin.trim());
+    const car = { description: form.description, plate: form.plate, vin: form.vin, odometer: mode === "edit" ? vehicle?.odometer : "" };
+    const person = {
+      name: form.name,
+      phone: form.phone,
+      email: form.email,
+      address: form.address,
+      pstNumber: form.pstNumber,
+      gstExempt: form.gstExempt,
+      pstExempt: form.pstExempt,
+      laborRateCents: form.rate.trim() ? Math.round(Number(form.rate) * 100) : null,
+      notes: form.notes,
+    };
+    const answer = await call("/api/workbench/customers", {
+      ...(mode === "new" ? {} : { id: customer!.id }),
+      ...(mode === "car" ? {} : { customer: person }),
+      ...(hasCar ? { vehicle: car } : {}),
+      ...(mode === "edit" && vehicle ? { vehicleId: vehicle.id } : {}),
+    });
+    setBusy(false);
+    const saved = answer.customer;
+    if (!saved) return setError(answer.message ?? "没存上");
+    const before = new Set(customer?.vehicles.map((v) => v.id));
+    const added = mode === "new" ? saved.vehicles[0] : saved.vehicles.find((v) => !before.has(v.id));
+    pick(saved, added ?? saved.vehicles.find((v) => v.id === vehicleId) ?? null);
+  }
+
+  const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
+    <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
+      {label}
+      <input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={input} />
+    </label>
+  );
+  const exempt = (key: "gstExempt" | "pstExempt", label: string) => (
+    <label className="inline-flex items-center gap-1 text-xs">
+      <input type="checkbox" checked={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />
+      {label}
+    </label>
+  );
+
+  return (
+    <div data-testid="customer-box" className="mx-4 mt-3 space-y-2 rounded-xl border border-[color:var(--cm-line)] p-3">
+      {customer ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p>
+            <b>{customer.name || customer.phone}</b>
+            {customer.name && customer.phone && <span className="ml-2 text-ink-600">{customer.phone}</span>}
+            {vehicle && <span className="ml-2 text-ink-600">· {[vehicle.description, vehicle.plate].filter(Boolean).join(" · ") || vehicle.vin}</span>}
+            {(customer.pstExempt || customer.gstExempt) && (
+              <span className="ml-2 rounded-full bg-[color:var(--cm-warn-bg)] px-2 py-0.5 text-xs text-[color:var(--cm-warn)]">
+                免 {[customer.gstExempt && "GST", customer.pstExempt && "PST"].filter(Boolean).join("、")}
+                {customer.pstNumber && ` · ${customer.pstNumber}`}
+              </span>
+            )}
+            {customer.laborRateCents !== null && <span className="ml-2 text-xs text-ink-500">工价 {dollars(customer.laborRateCents)}/h</span>}
+            {customer.notes && <span className="block text-xs text-ink-500">{customer.notes}</span>}
+          </p>
+          {!locked && (
+            <span className="flex flex-wrap items-center gap-1.5">
+              {customer.vehicles.length > 1 && (
+                <select aria-label="换一辆车" value={vehicleId} onChange={(e) => pick(customer, customer.vehicles.find((v) => v.id === e.target.value) ?? null)} className={input}>
+                  <option value="">选车辆</option>
+                  {customer.vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {[v.description, v.plate].filter(Boolean).join(" · ") || v.vin}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" onClick={() => open("car")} className={btn}>
+                + 车辆
+              </button>
+              <button type="button" onClick={() => open("edit")} className={btn}>
+                改资料
+              </button>
+              <button type="button" onClick={() => (setMode(""), onClear())} className={btn}>
+                换客户
+              </button>
+            </span>
+          )}
+        </div>
+      ) : (
+        !locked && (
+          <form onSubmit={(e) => void find(e)} className="flex flex-wrap gap-2">
+            <label htmlFor="customer-search" className="sr-only">
+              找客户和车辆
+            </label>
+            <input id="customer-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="车牌、VIN、电话或姓名" className={`${input} min-w-0 flex-1`} />
+            <button type="submit" disabled={busy || !search.trim()} className={primary}>
+              找客户
+            </button>
+            <button type="button" onClick={() => open("new")} className={btn}>
+              + 新客户
+            </button>
+          </form>
+        )
+      )}
+
+      {found && !customer && (
+        <ul className="divide-y divide-ink-100 rounded-lg border border-ink-100">
+          {found.length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
+          {found.flatMap((c) =>
+            (c.vehicles.length ? c.vehicles : [null]).map((v) => (
+              <li key={`${c.id}:${v?.id ?? ""}`}>
+                <button type="button" onClick={() => pick(c, v)} className="w-full px-3 py-2 text-left hover:bg-slate-50">
+                  <b>{c.name || c.phone}</b>
+                  <span className="ml-2 text-xs text-ink-600">{[c.phone, v?.description, v?.plate, v?.vin].filter(Boolean).join(" · ")}</span>
+                </button>
+              </li>
+            )),
+          )}
+        </ul>
+      )}
+
+      {mode && !locked && (
+        <div className="space-y-2 border-t border-ink-100 pt-2">
+          <div className="grid gap-2 sm:grid-cols-4">
+            {mode !== "car" && field("name", "客户 / 公司名")}
+            {mode !== "car" && field("phone", "电话")}
+            {field("plate", "车牌")}
+            {field("vin", "VIN")}
+            {field("description", "车型（年 品牌 型号 发动机）", true)}
+          </div>
+          {mode !== "car" && (
+            <details open={mode === "edit"}>
+              <summary className="cursor-pointer text-xs text-ink-600">更多：邮箱、地址、PST、工价</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-4">
+                {field("email", "邮箱", true)}
+                {field("address", "地址", true)}
+                {field("pstNumber", "PST 号")}
+                {field("rate", "这个客户的工价 $/h")}
+                {field("notes", "客户备注", true)}
+                <span className="flex items-center gap-3 sm:col-span-4">
+                  {exempt("gstExempt", "不收 GST")}
+                  {exempt("pstExempt", "不收 PST")}
+                </span>
+              </div>
+            </details>
+          )}
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
+              {busy ? "保存中…" : "存客户资料"}
+            </button>
+            <button type="button" onClick={() => setMode("")} className={btn}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-[color:var(--cm-bad)]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
