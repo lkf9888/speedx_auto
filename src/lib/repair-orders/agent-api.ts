@@ -1,12 +1,14 @@
 /**
  * /api/agent/orders — repair orders for outside agents (Car Manager plan item 2, Kevin 2026-12-21).
  *
- * The caller sends `x-service-key: <CAR_MANAGER_SERVICE_KEY>` and `x-agent: <its name>`.
+ * The caller sends `x-service-key: <AGENT_API_KEY>` and `x-agent: <its name>`.
  * An agent may only:
  *   GET  /api/agent/orders?search=&status=   list
  *   GET  /api/agent/orders/[id]              one order (current lines, totals, balance)
  *   POST /api/agent/orders {header, doc, note}             a new order, always an estimate (a draft)
  *   POST /api/agent/orders/[id] {action:"propose", baseVersion, doc, note}   a suggested change
+ * AGENT_API_KEY is a key of its own: unset (or shorter than 32 characters) and the
+ * API is off. CAR_MANAGER_SERVICE_KEY, which other modules hold, is not accepted.
  * A suggested change is only recorded; staff adopt it in the 工单 panel and save it
  * under the usual rules (owner for a $50 / 10% cut). An agent is never the owner, so a
  * new order with a cut that big is refused. Agents never get or give the customer's
@@ -27,7 +29,7 @@ export interface AgentDeps {
 }
 
 const defaultDeps: AgentDeps = {
-  serviceKey: () => process.env.CAR_MANAGER_SERVICE_KEY,
+  serviceKey: () => process.env.AGENT_API_KEY,
   store: () => getOrderStore(),
   log: (entry) => console.info("repair orders agent", JSON.stringify(entry)),
 };
@@ -40,7 +42,7 @@ const MIN_KEY = 32;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
-/** The agent's name when the request carries the right service key and a usable name, else null. */
+/** The agent's name when the request carries the right agent key and a usable name, else null. */
 export function agentOf(headers: Headers, serviceKey: string | undefined): string | null {
   const expected = serviceKey?.trim();
   const given = headers.get("x-service-key")?.trim();

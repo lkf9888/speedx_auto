@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { agentOf, handleAgentOrder, handleAgentOrders, type AgentDeps } from "@/lib/repair-orders/agent-api";
 import { pendingAgentProposal } from "@/lib/repair-orders/agent-proposal";
 import { makeLine, type OrderDoc } from "@/lib/repair-orders/doc";
@@ -29,8 +29,8 @@ async function draft(store: MemoryOrderStore) {
   return (await res.json()).order as { id: string; version: number; status: string };
 }
 
-describe("agent service-key API for repair orders", () => {
-  it("needs the service key and an agent name", () => {
+describe("agent-key API for repair orders", () => {
+  it("needs the agent key and an agent name", () => {
     const h = (o: Record<string, string>) => new Headers(o);
     expect(agentOf(h({ "x-service-key": KEY, "x-agent": "fleet-bot" }), KEY)).toBe("fleet-bot");
     expect(agentOf(h({ "x-service-key": "wrong", "x-agent": "fleet-bot" }), KEY)).toBeNull();
@@ -38,6 +38,15 @@ describe("agent service-key API for repair orders", () => {
     expect(agentOf(h({ "x-service-key": KEY, "x-agent": "bad name!" }), KEY)).toBeNull();
     expect(agentOf(h({ "x-service-key": "short", "x-agent": "a" }), "short")).toBeNull();
     expect(agentOf(h({ "x-service-key": KEY, "x-agent": "a" }), undefined)).toBeNull();
+  });
+
+  it("takes only its own AGENT_API_KEY, not the key the other modules hold", async () => {
+    vi.stubEnv("CAR_MANAGER_SERVICE_KEY", KEY);
+    vi.stubEnv("AGENT_API_KEY", "");
+    expect((await handleAgentOrders(req(""))).status).toBe(401);
+    vi.stubEnv("AGENT_API_KEY", "a".repeat(40));
+    expect((await handleAgentOrders(req(""))).status).toBe(401);
+    vi.unstubAllEnvs();
   });
 
   it("refuses without the key", async () => {
