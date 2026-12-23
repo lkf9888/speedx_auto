@@ -220,13 +220,16 @@ export class PgOrderStore implements OrderStore {
     return this.tx(async (c) => {
       if (!(await this.loadCustomer(c, customerId))) return null;
       const values = [input.description, input.plate, input.vin, input.odometer, input.active];
+      let savedVehicleId = id;
       if (id) {
         const done = await c.query(`UPDATE repair_vehicle SET description=$3, plate=$4, vin=$5, odometer=$6, active=$7, updated_at=now() WHERE id=$1 AND customer_id=$2 RETURNING id`, [id, customerId, ...values]);
         if (!done.rows[0]) return null;
       } else {
-        await c.query(`INSERT INTO repair_vehicle (tenant_id, customer_id, description, plate, vin, odometer, active, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [this.config.tenantId, customerId, ...values, by]);
+        const added = await c.query<{ id: string }>(`INSERT INTO repair_vehicle (tenant_id, customer_id, description, plate, vin, odometer, active, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [this.config.tenantId, customerId, ...values, by]);
+        savedVehicleId = added.rows[0]?.id;
       }
-      return this.loadCustomer(c, customerId);
+      const record = await this.loadCustomer(c, customerId);
+      return record ? { ...record, savedVehicleId } : null;
     });
   }
 

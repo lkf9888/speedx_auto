@@ -131,6 +131,8 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
         for (const line of target ? [target] : lines) {
           line.gst = op.gst;
           line.pst = op.pst;
+          delete line.gstExempted;
+          delete line.pstExempted;
         }
         break;
     }

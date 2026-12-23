@@ -89,9 +89,9 @@ describe("changing an order", () => {
   });
   it("gives back the taxes the previous customer was excused", () => {
     const exempt = { gstExempt: false, pstExempt: true };
-    const doc = retax(job(), null, exempt);
+    const doc = retax(job(), exempt);
     expect(doc.lines.every((l) => !l.pst)).toBe(true);
-    expect(retax(doc, exempt, null).lines.every((l) => l.pst)).toBe(true);
+    expect(retax(doc, null).lines.every((l) => l.pst)).toBe(true);
   });
 });
 

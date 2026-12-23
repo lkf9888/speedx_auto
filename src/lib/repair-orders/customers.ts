@@ -38,6 +38,8 @@ export interface Vehicle extends VehicleInput {
 
 export interface CustomerRecord extends Customer {
   vehicles: Vehicle[];
+  /** Only in the answer to saving a vehicle: the one written. */
+  savedVehicleId?: string;
 }
 
 /** Digits only, without North America's leading 1, so "+1 (604) 555-0100" and "604.555.0100" match. */

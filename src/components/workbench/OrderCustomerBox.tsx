@@ -69,7 +69,15 @@ export function OrderCustomerBox({
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<CustomerRecord[] | null>(null);
   /** "new": a new customer; "edit": this one and its car; "car": another car of theirs. */
-  const [mode, setMode] = useState<"" | "new" | "edit" | "car">("");
+  const [opened, setOpened] = useState<{ mode: "" | "new" | "edit" | "car"; on: string }>({ mode: "", on: "" });
+  // A form belongs to the customer and car it was opened on: undo or discard must not move it onto others.
+  const identity = `${customer?.id ?? ""}:${vehicleId}`;
+  const mode = opened.on === identity ? opened.mode : "";
+  const setMode = (next: "" | "new" | "edit" | "car") => setOpened({ mode: next, on: identity });
+  const identityNow = useRef(identity);
+  useEffect(() => {
+    identityNow.current = identity;
+  });
   const [form, setForm] = useState<Form>(EMPTY);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,6 +150,7 @@ export function OrderCustomerBox({
   }
 
   async function save() {
+    const clickedOn = identity;
     dropLookup();
     setBusy(true);
     const hasCar = !!(form.description.trim() || form.plate.trim() || form.vin.trim());
@@ -166,9 +175,9 @@ export function OrderCustomerBox({
     setBusy(false);
     const saved = answer.customer;
     if (!saved) return setError(answer.message ?? "没存上");
-    const before = new Set(customer?.vehicles.map((v) => v.id));
-    const added = mode === "new" ? saved.vehicles[0] : saved.vehicles.find((v) => !before.has(v.id));
-    pick(saved, added ?? saved.vehicles.find((v) => v.id === vehicleId) ?? null);
+    if (identityNow.current !== clickedOn) return setError("客户资料已存；单子上的客户或车辆已经换了，没有套用");
+    const carId = saved.savedVehicleId ?? (mode === "new" ? "" : vehicleId);
+    pick(saved, saved.vehicles.find((v) => v.id === carId) ?? null);
   }
 
   async function decode() {

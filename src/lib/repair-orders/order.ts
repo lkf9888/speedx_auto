@@ -3,6 +3,7 @@
  * the whole job; every edit is a new version, nothing is deleted (an order is
  * voided, a wrong payment is reversed by a negative one). Safe for the browser.
  */
+import { phoneKey } from "./customers";
 import type { OrderDoc, Totals } from "./doc";
 
 export const STATUSES = ["estimate", "approved", "in_progress", "completed", "closed", "void"] as const;
@@ -198,7 +199,13 @@ export const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
  * blanks filled in). Links already sent to the first one must stop working.
  */
 export function identityChanged(before: OrderHeader, after: OrderHeader): boolean {
-  return (["customerId", "vehicleId", "customerName", "plate", "vin"] as const).some((k) => before[k] !== "" && before[k] !== after[k]);
+  if ((["customerId", "vehicleId", "customerName", "plate", "vin"] as const).some((k) => before[k] !== "" && before[k] !== after[k])) return true;
+  const contact = (h: OrderHeader) => ({ name: h.customerName, phone: phoneKey(h.customerPhone), email: h.customerEmail.trim().toLowerCase() });
+  const was = contact(before);
+  const now = contact(after);
+  if ((was.phone && was.phone !== now.phone) || (was.email && was.email !== now.email)) return true;
+  // A saved customer put on an order that had none: only the same phone or email shows it's the same person.
+  return !before.customerId && !!after.customerId && !(["phone", "email"] as const).some((k) => was[k] !== "" && was[k] === now[k]);
 }
 
 export function readHeader(raw: unknown, base?: OrderHeader): OrderHeader {

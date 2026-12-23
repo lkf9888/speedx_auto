@@ -27,6 +27,9 @@ export interface OrderLine {
   unitCents: number;
   gst: boolean;
   pst: boolean;
+  /** This tax is off only because the customer is exempt, so it returns when the order moves to one who isn't. */
+  gstExempted?: true;
+  pstExempted?: true;
   /** The repair job this line belongs to; absent = ungrouped. */
   jobId?: string;
   /** Where the labor hours or price came from (e.g. "ALLDATA"); staff only. */
@@ -124,6 +127,8 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
       unitCents,
       gst: row.gst !== false,
       pst: row.pst !== false,
+      ...(row.gst === false && row.gstExempted === true ? { gstExempted: true as const } : {}),
+      ...(row.pst === false && row.pstExempted === true ? { pstExempted: true as const } : {}),
       ...(jobs.some((j) => j.id === row.jobId) ? { jobId: row.jobId as string } : {}),
       ...(text(row.source, 40) ? { source: text(row.source, 40) } : {}),
     });
@@ -139,14 +144,35 @@ export function jobGroups<L extends Pick<OrderLine, "jobId">>(doc: { lines: L[];
   return [...jobs.map((job) => ({ job, lines: doc.lines.filter((l) => l.jobId === job.id) })), ...(loose.length ? [{ job: null, lines: loose }] : [])];
 }
 
-/** The customer's tax exemptions over every line (only ever switches a tax off). */
-export function applyExemptions(doc: OrderDoc, exempt: { gstExempt: boolean; pstExempt: boolean }): OrderDoc {
-  return { ...doc, lines: doc.lines.map((l) => ({ ...l, gst: l.gst && !exempt.gstExempt, pst: l.pst && !exempt.pstExempt })) };
+/** A line with its taxes set; `exempted` marks the ones off only for the customer's exemption. */
+function withTax<L extends OrderLine>(line: L, gst: boolean, pst: boolean, exempted: { gst?: boolean; pst?: boolean } = {}): L {
+  const out = { ...line, gst, pst };
+  delete out.gstExempted;
+  delete out.pstExempted;
+  if (!gst && exempted.gst) out.gstExempted = true;
+  if (!pst && exempted.pst) out.pstExempted = true;
+  return out;
 }
 
-/** Taxes after the order moves from one customer to another: what the first was excused comes back. */
-export function retax(doc: OrderDoc, before: { gstExempt: boolean; pstExempt: boolean } | null, after: { gstExempt: boolean; pstExempt: boolean } | null): OrderDoc {
-  return { ...doc, lines: doc.lines.map((l) => ({ ...l, gst: after?.gstExempt ? false : before?.gstExempt ? true : l.gst, pst: after?.pstExempt ? false : before?.pstExempt ? true : l.pst })) };
+/** Staff (or the AI, when asked) set a line's taxes: from now on that is the line's own choice. */
+export function setTax<L extends OrderLine>(line: L, taxes: { gst?: boolean; pst?: boolean }): L {
+  return withTax(line, taxes.gst ?? line.gst, taxes.pst ?? line.pst, { gst: taxes.gst === undefined && line.gstExempted, pst: taxes.pst === undefined && line.pstExempted });
+}
+
+type Exemption = { gstExempt: boolean; pstExempt: boolean };
+
+/** The customer's tax exemptions over every line (only ever switches a tax off). */
+export function applyExemptions(doc: OrderDoc, exempt: Exemption): OrderDoc {
+  return {
+    ...doc,
+    lines: doc.lines.map((l) => withTax(l, l.gst && !exempt.gstExempt, l.pst && !exempt.pstExempt, { gst: l.gstExempted || (l.gst && exempt.gstExempt), pst: l.pstExempted || (l.pst && exempt.pstExempt) })),
+  };
+}
+
+/** Taxes for the order's new customer (null: none): what only an earlier one was excused comes back. */
+export function retax(doc: OrderDoc, after: Exemption | null): OrderDoc {
+  const restored = { ...doc, lines: doc.lines.map((l) => withTax(l, l.gst || !!l.gstExempted, l.pst || !!l.pstExempted)) };
+  return after ? applyExemptions(restored, after) : restored;
 }
 
 /** A new line with the shop's default taxes (both on). */
@@ -167,12 +193,13 @@ export function lineForTotal(doc: OrderDoc, targetCents: number, description = "
   const priced = doc.lines.filter((l) => l.kind !== "discount");
   const gst = priced.some((l) => l.gst);
   const pst = priced.some((l) => l.pst);
+  const exempted = { gst: priced.some((l) => l.gstExempted), pst: priced.some((l) => l.pstExempted) };
   const rate = 1 + ((gst ? GST_PERCENT : 0) + (pst ? PST_PERCENT : 0)) / 100;
   const guess = Math.round((targetCents - now.total) / rate);
   const tries: Array<{ line: OrderLine; total: number }> = [];
   for (let delta = guess - 20; delta <= guess + 20; delta++) {
     if (delta === 0) continue;
-    const line = { ...makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), gst, pst };
+    const line = withTax(makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), gst, pst, exempted);
     const total = totalsOf({ lines: [...doc.lines, line] }).total;
     if (total === targetCents) return line;
     tries.push({ line, total });
@@ -186,7 +213,8 @@ export function lineForSubtotal(doc: OrderDoc, targetCents: number, description 
   const delta = targetCents - totalsOf(doc).subtotal;
   if (delta === 0) return null;
   const priced = doc.lines.filter((l) => l.kind !== "discount");
-  return { ...makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), gst: priced.some((l) => l.gst), pst: priced.some((l) => l.pst) };
+  const exempted = { gst: priced.some((l) => l.gstExempted), pst: priced.some((l) => l.pstExempted) };
+  return withTax(makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), priced.some((l) => l.gst), priced.some((l) => l.pst), exempted);
 }
 
 export type DiscountScope = "all" | "labor" | "parts";
@@ -198,11 +226,11 @@ export type DiscountScope = "all" | "labor" | "parts";
 export function percentDiscountLines(doc: OrderDoc, percent: number, scope: DiscountScope, description?: string): OrderLine[] {
   if (!(percent > 0 && percent <= 100)) return [];
   const what = scope === "labor" ? "工时" : scope === "parts" ? "零件" : "整单";
-  const groups = new Map<string, { gst: boolean; pst: boolean; base: number }>();
+  const groups = new Map<string, { gst: boolean; pst: boolean; gstExempted?: true; pstExempted?: true; base: number }>();
   for (const l of doc.lines) {
     if (l.kind === "discount" || !(scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part"))) continue;
-    const key = `${l.gst}|${l.pst}`;
-    const g = groups.get(key) ?? { gst: l.gst, pst: l.pst, base: 0 };
+    const key = `${l.gst}|${l.pst}|${!!l.gstExempted}|${!!l.pstExempted}`;
+    const g = groups.get(key) ?? { gst: l.gst, pst: l.pst, gstExempted: l.gstExempted, pstExempted: l.pstExempted, base: 0 };
     g.base += lineAmount(l);
     groups.set(key, g);
   }
@@ -211,7 +239,7 @@ export function percentDiscountLines(doc: OrderDoc, percent: number, scope: Disc
     const off = Math.round((g.base * percent) / 100);
     if (off <= 0) return [];
     const taxNote = several ? (g.gst && g.pst ? "（含税项目）" : !g.gst && !g.pst ? "（免税项目）" : g.gst ? "（免 PST 项目）" : "（免 GST 项目）") : "";
-    return [{ ...makeLine("discount", (description || `${what} ${percent}% 折扣`) + taxNote, 1, off), gst: g.gst, pst: g.pst }];
+    return [withTax(makeLine("discount", (description || `${what} ${percent}% 折扣`) + taxNote, 1, off), g.gst, g.pst, { gst: g.gstExempted, pst: g.pstExempted })];
   });
 }
 

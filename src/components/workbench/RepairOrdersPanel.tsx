@@ -6,6 +6,7 @@ import { headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
   applyExemptions,
   retax,
+  setTax,
   dollars,
   jobGroups,
   newLineId,
@@ -444,11 +445,11 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
       </td>
       <td className="px-1 py-1 text-center">
         <label className="mr-1 inline-flex items-center gap-0.5 text-xs">
-          <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange({ ...line, gst: e.target.checked })} />
+          <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange(setTax(line, { gst: e.target.checked }))} />
           GST
         </label>
         <label className="inline-flex items-center gap-0.5 text-xs">
-          <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange({ ...line, pst: e.target.checked })} />
+          <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange(setTax(line, { pst: e.target.checked }))} />
           PST
         </label>
       </td>
@@ -506,6 +507,8 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
   const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
   const loaded = useRef(false);
   const [customer, setCustomer] = useState<CustomerRecord | null>(null);
+  const [customerFailed, setCustomerFailed] = useState(false);
+  const [customerTry, setCustomerTry] = useState(0);
   const [lastTyped, setLastTyped] = useState({ field: "", at: 0 });
   /** Earlier states of the editor, for undo. */
   const [past, setPast] = useState<Array<{ doc: OrderDoc; header: OrderHeader }>>([]);
@@ -562,13 +565,15 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
     void fetch(`/api/workbench/customers?id=${encodeURIComponent(customerId)}`)
       .then((r) => r.json() as Promise<{ customer?: CustomerRecord }>)
       .then((answer) => {
-        if (live && answer.customer) setCustomer(answer.customer);
+        if (!live) return;
+        if (answer.customer) setCustomer(answer.customer);
+        setCustomerFailed(!answer.customer);
       })
-      .catch(() => {});
+      .catch(() => live && setCustomerFailed(true));
     return () => {
       live = false;
     };
-  }, [customerId, customer?.id]);
+  }, [customerId, customer?.id, customerTry]);
 
   useEffect(() => {
     if (!order || !header || stale) return;
@@ -598,6 +603,13 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
   const paid = paidCents(order.payments);
   const needsReason = order.status === "completed" || order.status === "closed" || paid !== 0;
   const record = customer?.id === header.customerId ? customer : null;
+  /** The order has a saved customer whose exemptions and rate aren't known yet. */
+  const awaiting = !!header.customerId && !record;
+  /** Anything that adds priced lines waits for those, or an exempt customer would be taxed. */
+  function customerUnknown() {
+    if (awaiting) setError("客户资料还没读到，加明细前请稍等或点“重试”");
+    return awaiting;
+  }
 
   /** Every edit on the screen goes through here, so it can be undone. */
   function change(nextDoc: OrderDoc, nextHeader: OrderHeader = header!, typing = "") {
@@ -621,10 +633,14 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
   function newLine(kind: LineKind, jobId?: string): OrderLine {
     const rate = kind === "labor" ? (order!.fleet ? laborRateOf(doc, true) : (record?.laborRateCents ?? laborRateOf(doc, false))) : 0;
     const line = makeLine(kind, kind === "labor" ? "工时" : "", 1, rate);
-    return { ...line, gst: !record?.gstExempt, pst: !record?.pstExempt, ...(jobId ? { jobId } : {}) };
+    const taxed = record ? applyExemptions({ lines: [line] }, record).lines[0] : line;
+    return { ...taxed, ...(jobId ? { jobId } : {}) };
   }
-  const addLine = (kind: LineKind, jobId?: string) => change({ ...doc, lines: [...doc.lines, newLine(kind, jobId)] });
+  const addLine = (kind: LineKind, jobId?: string) => {
+    if (!customerUnknown()) change({ ...doc, lines: [...doc.lines, newLine(kind, jobId)] });
+  };
   const addJob = () => {
+    if (customerUnknown()) return;
     const job = { id: newLineId(), title: "" };
     change({ lines: [...doc.lines, newLine("labor", job.id)], jobs: [...(doc.jobs ?? []), job] });
   };
@@ -633,15 +649,17 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
 
   function pickCustomer(picked: CustomerRecord, vehicle: Vehicle | null) {
     setCustomer(picked);
-    change(retax(doc, record, picked), headerFor(header!, picked, vehicle));
+    setCustomerFailed(false);
+    change(retax(doc, picked), headerFor(header!, picked, vehicle));
   }
   function clearCustomer() {
     setCustomer(null);
-    change(retax(doc, record, null), { ...header!, customerId: "", vehicleId: "", customerName: "", customerPhone: "", customerEmail: "", pstNumber: "", vehicle: "", plate: "", vin: "", odometer: "" });
+    change(retax(doc, null), { ...header!, customerId: "", vehicleId: "", customerName: "", customerPhone: "", customerEmail: "", pstNumber: "", vehicle: "", plate: "", vin: "", odometer: "" });
   }
 
   /** Work copied from one of this car's earlier orders, as new lines. */
   function copyJobs(from: OrderDoc, label: string) {
+    if (customerUnknown()) return;
     const jobs = [...(doc.jobs ?? [])];
     const lines: OrderLine[] = [];
     for (const group of jobGroups(from)) {
@@ -649,7 +667,8 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
       if (!copied.length) continue;
       const job = { id: newLineId(), title: group.job?.title || `来自 ${label}` };
       jobs.push(job);
-      lines.push(...copied.map((l) => ({ ...l, id: newLineId(), jobId: job.id, gst: !record?.gstExempt, pst: !record?.pstExempt })));
+      const fresh = { lines: copied.map((l) => ({ ...setTax(l, { gst: true, pst: true }), id: newLineId(), jobId: job.id })) };
+      lines.push(...(record ? applyExemptions(fresh, record) : fresh).lines);
     }
     change({ lines: [...doc.lines, ...lines], jobs });
   }
@@ -805,6 +824,19 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
         </>
       )}
 
+      {awaiting && customerFailed && (
+        <p role="alert" className="mx-4 mt-3 flex flex-wrap items-center gap-2 text-[color:var(--cm-bad)]">
+          客户资料没读到，读到之前不能加明细。
+          <button type="button" onClick={() => (setCustomerFailed(false), setCustomerTry((n) => n + 1))} className={btn}>
+            重试
+          </button>
+          {!locked && (
+            <button type="button" onClick={clearCustomer} className={btn}>
+              换客户
+            </button>
+          )}
+        </p>
+      )}
       {!order.fleet && <OrderCustomerBox customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
@@ -865,7 +897,8 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
                   type="button"
                   onClick={() => {
                     if (docDirty && !window.confirm("表格里还有没保存的修改，用 agent 的建议替换掉吗？")) return;
-                    change(record ? applyExemptions(agentProposal.doc, record) : agentProposal.doc);
+                    if (customerUnknown()) return;
+                    change(retax(agentProposal.doc, record));
                     setNote(`采用 ${agentProposal.agent} 的建议${agentProposal.note ? `：${agentProposal.note}` : ""}`.slice(0, 500));
                     setInfo("已改到下面的表格里，核对后点“保存”");
                   }}
@@ -904,7 +937,8 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
                     <button
                       type="button"
                       onClick={() => {
-                        change(record ? applyExemptions(proposal.doc, record) : proposal.doc);
+                        if (customerUnknown()) return;
+                        change(retax(proposal.doc, record));
                         setNote(proposal.summary || ask);
                         setProposal(null);
                         setAiText("");
@@ -999,13 +1033,13 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
                 打开 ALLDATA ↗
               </a>
               <span className="ml-2 text-xs text-ink-500">整单税：</span>
-              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => ({ ...l, gst: true, pst: true })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: true, pst: true })) })} className={btn}>
                 全收
               </button>
-              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => ({ ...l, pst: false })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { pst: false })) })} className={btn}>
                 免 PST
               </button>
-              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => ({ ...l, gst: false, pst: false })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: false, pst: false })) })} className={btn}>
                 全免
               </button>
             </div>
@@ -1449,12 +1483,14 @@ function ApprovalBox({
   dirty: boolean;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
-  const [url, setUrl] = useState("");
+  const [made, setMade] = useState({ url: "", hash: "" });
   const [working, setWorking] = useState(false);
   const [copied, setCopied] = useState(false);
   const link = currentLink(order);
   const [openedAt] = useState(() => Date.now());
   const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  // A cancelled or replaced link must not stay on screen to be sent.
+  const url = live && live.hash === made.hash ? made.url : "";
   const answer = customerAnswer(order);
   if (order.fleet || (order.status !== "estimate" && !answer)) return null;
 
@@ -1466,7 +1502,7 @@ function ApprovalBox({
     setWorking(false);
     if (!onAnswer(reply, cancel ? "已取消批准链接" : `已生成客人批准链接（${APPROVAL_DAYS} 天有效），复制后发给客人`)) return;
     setCopied(false);
-    setUrl(reply.link ? approvalUrl(reply.link.token) : "");
+    setMade({ url: reply.link ? approvalUrl(reply.link.token) : "", hash: (reply.order && currentLink(reply.order)?.hash) || "" });
   }
 
   async function copy() {
@@ -1531,12 +1567,13 @@ function PayBox({
   dirty: boolean;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
-  const [url, setUrl] = useState("");
+  const [made, setMade] = useState({ url: "", hash: "" });
   const [working, setWorking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const link = currentLink(order, PAY_LINK_EVENT);
   const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const url = live && live.hash === made.hash ? made.url : "";
   const balance = balanceCents(order);
   if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
   if (balance <= 0 && !live) return null;
@@ -1551,7 +1588,7 @@ function PayBox({
     setWorking(false);
     if (!onAnswer(reply, cancel ? "已取消付款链接" : `已生成付款链接（${PAY_DAYS} 天有效），把提醒发给客人`)) return;
     setCopied(false);
-    setUrl(reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "");
+    setMade({ url: reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "", hash: (reply.order && currentLink(reply.order, PAY_LINK_EVENT)?.hash) || "" });
   }
 
   async function copy() {

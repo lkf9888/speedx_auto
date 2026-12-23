@@ -135,7 +135,7 @@ export class MemoryOrderStore implements OrderStore {
     if (!customer || (id && this.vehicles.get(id)?.customerId !== customerId)) return null;
     const vehicle: Vehicle = { ...input, id: id ?? crypto.randomUUID(), customerId };
     this.vehicles.set(vehicle.id, vehicle);
-    return this.record(customer);
+    return { ...this.record(customer), savedVehicleId: vehicle.id };
   }
 
   constructor(private now: () => Date = () => new Date()) {}
