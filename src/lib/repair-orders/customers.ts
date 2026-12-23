@@ -3,6 +3,8 @@
  * management lives here, not in ALLDATA). Records are switched off, never
  * deleted. Safe for the browser.
  */
+import { cleanVin } from "./vin";
+
 export interface CustomerInput {
   /** Person or company. */
   name: string;
@@ -74,7 +76,9 @@ export function readVehicle(raw: unknown): { vehicle: VehicleInput } | { error: 
   const row = (raw ?? {}) as Record<string, unknown>;
   const description = text(row.description, 200);
   const plate = text(row.plate, 20).toUpperCase();
-  const vin = text(row.vin, 20).toUpperCase();
+  // A full VIN typed with spaces or dashes is stored as its 17 characters, not cut off.
+  const typed = text(row.vin, 200).toUpperCase();
+  const vin = typed.length <= 40 && cleanVin(typed).length === 17 ? cleanVin(typed) : typed.slice(0, 20);
   if (!description && !plate && !vin) return { error: "车辆至少填车型、车牌或 VIN 中的一项" };
   return { vehicle: { description, plate, vin, odometer: text(row.odometer, 20), active: row.active !== false } };
 }

@@ -13,12 +13,14 @@ interface Answer {
   customer?: CustomerRecord;
   customers?: CustomerRecord[];
   description?: string;
+  vin?: string;
+  warning?: string;
   message?: string;
 }
 
-async function call(url: string, body?: unknown): Promise<Answer> {
+async function call(url: string, body?: unknown, signal?: AbortSignal): Promise<Answer> {
   try {
-    const response = await fetch(url, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const response = await fetch(url, body === undefined ? { signal } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
     return (await response.json().catch(() => ({ message: "没成功，请再试" }))) as Answer;
   } catch {
     return { message: "网络不通，请稍后再试" };
@@ -71,6 +73,15 @@ export function OrderCustomerBox({
   const [form, setForm] = useState<Form>(EMPTY);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** A VIN lookup has its own state, so a slow one never holds up saving. */
+  const [decoding, setDecoding] = useState(false);
+  const [notice, setNotice] = useState("");
+  /** Moves on whenever an outstanding lookup stops being wanted. */
+  const lookup = useRef(0);
+  const formNow = useRef(form);
+  useEffect(() => {
+    formNow.current = form;
+  });
   const vehicle = customer?.vehicles.find((v) => v.id === vehicleId) ?? null;
   // A save answers later: it must land on the order as it is then, not as it was when clicked.
   const latestPick = useRef(onPick);
@@ -88,7 +99,14 @@ export function OrderCustomerBox({
     setError(answer.customers ? "" : (answer.message ?? "没查到"));
   }
 
+  function dropLookup() {
+    lookup.current++;
+    setDecoding(false);
+    setNotice("");
+  }
+
   function pick(record: CustomerRecord, car: Vehicle | null) {
+    dropLookup();
     setFound(null);
     setSearch("");
     setMode("");
@@ -97,6 +115,7 @@ export function OrderCustomerBox({
   }
 
   function open(next: "new" | "edit" | "car") {
+    dropLookup();
     setError("");
     setMode(next);
     if (next === "new") {
@@ -123,6 +142,7 @@ export function OrderCustomerBox({
   }
 
   async function save() {
+    dropLookup();
     setBusy(true);
     const hasCar = !!(form.description.trim() || form.plate.trim() || form.vin.trim());
     const car = { description: form.description, plate: form.plate, vin: form.vin, odometer: mode === "edit" ? vehicle?.odometer : "" };
@@ -152,11 +172,20 @@ export function OrderCustomerBox({
   }
 
   async function decode() {
-    setBusy(true);
-    const answer = await call(`/api/workbench/vin?vin=${encodeURIComponent(form.vin.trim())}`);
-    setBusy(false);
-    setError(answer.description ? "" : (answer.message ?? "没查到"));
-    if (answer.description) setForm((f) => ({ ...f, description: answer.description! }));
+    const asked = ++lookup.current;
+    const before = { vin: form.vin, description: form.description };
+    setDecoding(true);
+    setError("");
+    setNotice("");
+    const answer = await call(`/api/workbench/vin?vin=${encodeURIComponent(before.vin.trim())}`, undefined, AbortSignal.timeout(15_000));
+    // Cancelled, another form, or a newer lookup: this answer is about a car no longer on screen.
+    if (asked !== lookup.current) return;
+    setDecoding(false);
+    if (!answer.description) return setError(answer.message ?? "没查到");
+    // Staff typed while waiting: what they typed stays.
+    if (formNow.current.vin !== before.vin || formNow.current.description !== before.description) return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
+    setForm((f) => ({ ...f, vin: answer.vin ?? f.vin, description: answer.description! }));
+    setNotice(answer.warning ?? "");
   }
 
   const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
@@ -252,10 +281,15 @@ export function OrderCustomerBox({
             {mode !== "car" && field("name", "客户 / 公司名")}
             {mode !== "car" && field("phone", "电话")}
             {field("plate", "车牌")}
-            {field("vin", "VIN")}
-            <button type="button" disabled={busy || !form.vin.trim()} onClick={() => void decode()} className={`${btn} self-end`}>
-              用 VIN 查车型
-            </button>
+            <div className="flex items-end gap-1 sm:col-span-2">
+              <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-600">
+                VIN
+                <input value={form.vin} onChange={(e) => (dropLookup(), setError(""), setForm({ ...form, vin: e.target.value }))} className={`${input} w-full`} />
+              </label>
+              <button type="button" disabled={decoding || busy || !form.vin.trim()} onClick={() => void decode()} className={`${btn} shrink-0`}>
+                {decoding ? "查询中…" : "查车型"}
+              </button>
+            </div>
             {field("description", "车型（年 品牌 型号 发动机）", true)}
           </div>
           {mode !== "car" && (
@@ -278,11 +312,16 @@ export function OrderCustomerBox({
             <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
               {busy ? "保存中…" : "存客户资料"}
             </button>
-            <button type="button" onClick={() => setMode("")} className={btn}>
+            <button type="button" onClick={() => (dropLookup(), setMode(""))} className={btn}>
               取消
             </button>
           </div>
         </div>
+      )}
+      {notice && (
+        <p role="status" className="text-[color:var(--cm-warn)]">
+          {notice}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-[color:var(--cm-bad)]">

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { phoneKey, readCustomer } from "@/lib/repair-orders/customers";
+import { phoneKey, readCustomer, readVehicle } from "@/lib/repair-orders/customers";
 import { handleCustomers } from "@/lib/repair-orders/customers-http";
 import { jobGroups, makeLine, readDoc, retax, type OrderDoc } from "@/lib/repair-orders/doc";
 import { handleOrder, handleOrders, type OrdersDeps } from "@/lib/repair-orders/http";
 import { applyOps, readOps } from "@/lib/repair-orders/ops";
 import type { Order } from "@/lib/repair-orders/order";
 import { MemoryOrderStore } from "@/lib/repair-orders/store";
-import { decodeVin } from "@/lib/repair-orders/vin";
+import { decodeVin, describeVehicle } from "@/lib/repair-orders/vin";
 import type { StaffUser } from "@/lib/workbench/access";
 
 const staff = { email: "staff@example.com", role: "staff" } as StaffUser;
@@ -96,12 +96,31 @@ describe("changing an order", () => {
 });
 
 describe("VIN decode", () => {
-  it("writes year, make, model and engine, and refuses a malformed VIN without asking anyone", async () => {
+  const row = { ModelYear: "2003", Make: "HONDA", Model: "Accord", Trim: "EX-V6", DisplacementL: "2.998832712", EngineCylinders: "6", FuelTypePrimary: "Gasoline", ErrorCode: "0" };
+  const answering = (extra: object = {}, status = 200) => (async () => Response.json({ Results: [{ ...row, ...extra }] }, { status })) as typeof fetch;
+
+  it("writes year, make, model and engine from a VIN typed with spaces or dashes", async () => {
+    expect(await decodeVin("1hgcm-826 33a004352", answering())).toEqual({ vin: "1HGCM82633A004352", description: "2003 Honda Accord EX-V6 3.0L 6cyl" });
+  });
+  it("flags a decode NHTSA is unsure of", async () => {
+    expect(await decodeVin("1HGCM82633A004353", answering({ ErrorCode: "1,11" }))).toHaveProperty("warning");
+  });
+  it("refuses malformed or over-long input without asking anyone, and tells an outage apart", async () => {
     let asked = 0;
-    const row = { ModelYear: "2003", Make: "HONDA", Model: "Accord", Trim: "EX-V6", DisplacementL: "2.998832712", EngineCylinders: "6", FuelTypePrimary: "Gasoline" };
-    const fetcher = (async () => (asked++, Response.json({ Results: [row] }))) as typeof fetch;
-    expect(await decodeVin("1hgcm826 33a004352", fetcher)).toEqual({ description: "2003 Honda Accord EX-V6 3.0L 6cyl" });
-    expect(await decodeVin("123", fetcher)).toHaveProperty("error");
-    expect(asked).toBe(1);
+    const counting = (async () => (asked++, Response.json({}))) as typeof fetch;
+    for (const bad of ["123", "1HGCM82633A00435O", "1HGCM82633A004352" + " ".repeat(30) + "X"]) expect(await decodeVin(bad, counting)).toMatchObject({ kind: "invalid" });
+    expect(asked).toBe(0);
+    expect(await decodeVin("1HGCM82633A004352", answering({}, 500))).toMatchObject({ kind: "upstream" });
+    expect(await decodeVin("1HGCM82633A004352", (async () => Promise.reject(new Error("timeout"))) as typeof fetch)).toMatchObject({ kind: "upstream" });
+  });
+  it("drops placeholders, shortens electric wording and stays within the stored length", () => {
+    expect(describeVehicle({ ...row, Trim: "", DisplacementL: "Not Applicable", EngineCylinders: "Not Applicable", FuelTypePrimary: "Electric", ElectrificationLevel: "BEV (Battery Electric Vehicle)" })).toBe("2003 Honda Accord BEV");
+    const long = describeVehicle({ ...row, Trim: "T".repeat(250) });
+    expect(long).toBe("2003 Honda Accord 3.0L 6cyl");
+  });
+  it("stores a dashed VIN whole", () => {
+    expect(readVehicle({ vin: "1hgcm-826-33-a-004352" })).toMatchObject({ vehicle: { vin: "1HGCM82633A004352" } });
+    expect(readVehicle({ vin: "1HGCM82633A004352" + "-".repeat(24) + "X" })).not.toMatchObject({ vehicle: { vin: "1HGCM82633A004352" } });
+    expect(readVehicle({ vin: "old-123" })).toMatchObject({ vehicle: { vin: "OLD-123" } });
   });
 });
