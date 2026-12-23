@@ -12,6 +12,7 @@ const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-b
 interface Answer {
   customer?: CustomerRecord;
   customers?: CustomerRecord[];
+  description?: string;
   message?: string;
 }
 
@@ -150,6 +151,14 @@ export function OrderCustomerBox({
     pick(saved, added ?? saved.vehicles.find((v) => v.id === vehicleId) ?? null);
   }
 
+  async function decode() {
+    setBusy(true);
+    const answer = await call(`/api/workbench/vin?vin=${encodeURIComponent(form.vin.trim())}`);
+    setBusy(false);
+    setError(answer.description ? "" : (answer.message ?? "没查到"));
+    if (answer.description) setForm((f) => ({ ...f, description: answer.description! }));
+  }
+
   const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
     <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
       {label}
@@ -244,6 +253,9 @@ export function OrderCustomerBox({
             {mode !== "car" && field("phone", "电话")}
             {field("plate", "车牌")}
             {field("vin", "VIN")}
+            <button type="button" disabled={busy || !form.vin.trim()} onClick={() => void decode()} className={`${btn} self-end`}>
+              用 VIN 查车型
+            </button>
             {field("description", "车型（年 品牌 型号 发动机）", true)}
           </div>
           {mode !== "car" && (

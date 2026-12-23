@@ -6,6 +6,7 @@ import { handleOrder, handleOrders, type OrdersDeps } from "@/lib/repair-orders/
 import { applyOps, readOps } from "@/lib/repair-orders/ops";
 import type { Order } from "@/lib/repair-orders/order";
 import { MemoryOrderStore } from "@/lib/repair-orders/store";
+import { decodeVin } from "@/lib/repair-orders/vin";
 import type { StaffUser } from "@/lib/workbench/access";
 
 const staff = { email: "staff@example.com", role: "staff" } as StaffUser;
@@ -91,5 +92,16 @@ describe("changing an order", () => {
     const doc = retax(job(), null, exempt);
     expect(doc.lines.every((l) => !l.pst)).toBe(true);
     expect(retax(doc, exempt, null).lines.every((l) => l.pst)).toBe(true);
+  });
+});
+
+describe("VIN decode", () => {
+  it("writes year, make, model and engine, and refuses a malformed VIN without asking anyone", async () => {
+    let asked = 0;
+    const row = { ModelYear: "2003", Make: "HONDA", Model: "Accord", Trim: "EX-V6", DisplacementL: "2.998832712", EngineCylinders: "6", FuelTypePrimary: "Gasoline" };
+    const fetcher = (async () => (asked++, Response.json({ Results: [row] }))) as typeof fetch;
+    expect(await decodeVin("1hgcm826 33a004352", fetcher)).toEqual({ description: "2003 Honda Accord EX-V6 3.0L 6cyl" });
+    expect(await decodeVin("123", fetcher)).toHaveProperty("error");
+    expect(asked).toBe(1);
   });
 });
