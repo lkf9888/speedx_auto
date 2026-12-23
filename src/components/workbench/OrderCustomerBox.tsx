@@ -236,7 +236,7 @@ export function OrderCustomerBox({
               <button type="button" onClick={() => open("edit")} className={btn}>
                 改资料
               </button>
-              <button type="button" onClick={() => (setMode(""), onClear())} className={btn}>
+              <button type="button" onClick={() => (dropLookup(), setError(""), setMode(""), onClear())} className={btn}>
                 换客户
               </button>
             </span>
