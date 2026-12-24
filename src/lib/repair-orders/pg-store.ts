@@ -263,11 +263,11 @@ export class PgOrderStore implements OrderStore {
           `(o.number::text ILIKE ${p} OR o.customer_name ILIKE ${p} OR o.customer_phone ILIKE ${p} OR o.plate ILIKE ${p} OR o.vehicle ILIKE ${p} OR o.vin ILIKE ${p} OR (${b} <> '' AND regexp_replace(o.plate, '[\\s-]', '', 'g') ILIKE ${b}))`,
         );
       }
-      params.push(Math.min(200, Math.max(1, query.limit)));
+      params.push(Math.min(200, Math.max(1, query.limit)), query.offset ?? 0);
       const { rows } = await c.query<OrderRow & { paid_cents: string }>(
         `SELECT o.*, COALESCE((SELECT sum(amount_cents) FROM repair_order_payment p WHERE p.order_id = o.id), 0) AS paid_cents
            FROM repair_order o ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-          ORDER BY o.updated_at DESC LIMIT $${params.length}`,
+          ORDER BY o.updated_at DESC, o.number DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
         params,
       );
       return rows.map((r) => ({

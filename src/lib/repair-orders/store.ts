@@ -62,6 +62,7 @@ export interface OrderListQuery {
   search: string;
   status: OrderStatus | "open" | "";
   limit: number;
+  offset?: number;
   /** "all": only fleet orders; a car id: only that car's. */
   fleet?: string;
   /** Only this saved vehicle's orders (its history). */
@@ -155,8 +156,8 @@ export class MemoryOrderStore implements OrderStore {
     return [...this.orders.values()]
       .filter((o) => matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet) && (!query.vehicleId || o.vehicleId === query.vehicleId))
       .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle, o.vin].some((v) => v.toLowerCase().includes(q)) || (bare.length >= 3 && plateKey(o.plate).includes(bare)))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, query.limit)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number)
+      .slice(query.offset ?? 0, (query.offset ?? 0) + query.limit)
       .map((o) => ({
         id: o.id,
         number: o.number,
