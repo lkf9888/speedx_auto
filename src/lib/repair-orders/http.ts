@@ -111,11 +111,14 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
       const query: OrderListQuery = {
         search: (params.get("search") ?? "").slice(0, 60),
         status: status === "open" || (STATUSES as readonly string[]).includes(status) ? (status as OrderListQuery["status"]) : "",
-        limit: 100,
+        limit: 101,
+        offset: Math.min(100_000, Math.max(0, Math.trunc(Number(params.get("offset"))) || 0)),
         fleet: fleetFilter(params.get("fleet")),
         vehicleId: RECORD_ID.test(params.get("vehicle") ?? "") ? params.get("vehicle")! : undefined,
       };
-      return json({ orders: await s.list(query) });
+      // One extra row tells whether there is another page.
+      const rows = await s.list(query);
+      return json({ orders: rows.slice(0, 100), more: rows.length > 100 });
     }
     if (request.method === "POST") {
       const body = await readBody(request);

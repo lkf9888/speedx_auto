@@ -69,6 +69,7 @@ interface OrderAnswer {
   order?: Order;
   shop?: Shop;
   orders?: OrderSummary[];
+  more?: boolean;
   ledger?: FleetLedgerRow[];
   cars?: FleetCarChoice[];
   weeks?: WeekMetrics[];
@@ -248,6 +249,9 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [more, setMore] = useState(false);
+  /** What the shown list was read with, so the next page matches it. */
+  const shown = useRef("search=&status=");
   const [ledger, setLedger] = useState(false);
   const [stats, setStats] = useState(false);
   const aside = ledger || stats;
@@ -260,11 +264,14 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   const load = useCallback(async (s: string, st: string, only: FleetLink | null = null) => {
     const mine = ++reads.current;
     setBusy(true);
-    const answer = await call(`/api/workbench/orders?search=${encodeURIComponent(s)}&status=${st}${only ? `&fleet=${encodeURIComponent(only.carId)}` : ""}`);
+    const query = `search=${encodeURIComponent(s)}&status=${st}${only ? `&fleet=${encodeURIComponent(only.carId)}` : ""}`;
+    const answer = await call(`/api/workbench/orders?${query}`);
     if (mine !== reads.current) return;
     setBusy(false);
     if (answer.orders) {
+      shown.current = query;
       setOrders(answer.orders);
+      setMore(Boolean(answer.more));
       setError("");
     } else setError(answer.message ?? "没读到工单");
   }, []);
@@ -273,13 +280,30 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
     void call("/api/workbench/orders?search=&status=").then((answer) => {
       if (!live || reads.current) return;
       setBusy(false);
-      if (answer.orders) setOrders(answer.orders);
-      else setError(answer.message ?? "没读到工单");
+      if (answer.orders) {
+        setOrders(answer.orders);
+        setMore(Boolean(answer.more));
+      } else setError(answer.message ?? "没读到工单");
     });
     return () => {
       live = false;
     };
   }, []);
+
+  const loadMore = async () => {
+    const mine = ++reads.current;
+    setBusy(true);
+    const answer = await call(`/api/workbench/orders?${shown.current}&offset=${orders?.length ?? 0}`);
+    if (mine !== reads.current) return;
+    setBusy(false);
+    const next = answer.orders;
+    if (next) {
+      // An order saved since the last page moves to the top and would show twice.
+      setOrders((old) => [...(old ?? []), ...next.filter((n) => !old?.some((o) => o.id === n.id))]);
+      setMore(Boolean(answer.more));
+      setError("");
+    } else setError(answer.message ?? "没读到工单");
+  };
 
   // Read the list again after a save, with whatever it is filtered to now.
   const reread = useRef(() => {});
@@ -416,6 +440,13 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
               </button>
             </li>
           ))}
+          {more && (
+            <li className="px-4 py-3 text-center">
+              <button type="button" disabled={busy} onClick={() => void loadMore()} className={btn}>
+                加载更多
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>

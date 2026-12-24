@@ -57,6 +57,12 @@ describe("customers and vehicles", () => {
     await create({ header: { customerName: "B" }, doc: job() });
     expect(await list(`vehicle=${vehicleId}`)).toHaveLength(1);
   });
+  it("page through more than 100 orders", async () => {
+    const { create, list } = desk();
+    for (let i = 0; i < 101; i++) await create({ doc: job() });
+    expect(await list("")).toHaveLength(100);
+    expect(await list("offset=100")).toHaveLength(1);
+  });
 });
 
 describe("changing an order", () => {
