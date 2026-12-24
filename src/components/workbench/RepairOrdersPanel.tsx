@@ -764,6 +764,14 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
     change(retax(doc, null), { ...header!, customerId: "", vehicleId: "", customerName: "", customerPhone: "", customerEmail: "", pstNumber: "", vehicle: "", plate: "", vin: "", odometer: "" });
   }
 
+  /** The header as the customer record has it now. A car typed onto the order but not saved stays. */
+  function fromRecord(saved: CustomerRecord): OrderHeader {
+    const car = saved.vehicles.find((v) => v.id === header!.vehicleId) ?? null;
+    const next = headerFor(header!, saved, car);
+    const { vehicleId, vehicle, plate, vin, odometer } = header!;
+    return car ? next : { ...next, vehicleId, vehicle, plate, vin, odometer };
+  }
+
   /** Work copied from one of this car's earlier orders, as new lines. */
   function copyJobs(from: OrderDoc, label: string) {
     if (customerUnknown()) return;
@@ -950,12 +958,12 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
           )}
         </p>
       )}
-      {!order.fleet && <OrderCustomerBox customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
+      {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
       {/* Corrected in the customer book: this order keeps its own copy until staff say otherwise. */}
-      {booked > 0 && record && !locked && JSON.stringify(headerFor(header, record, record.vehicles.find((v) => v.id === header.vehicleId) ?? null)) !== JSON.stringify(header) && (
+      {booked > 0 && record && !locked && JSON.stringify(fromRecord(record)) !== JSON.stringify(header) && (
         <p className="mx-4 mt-2 flex flex-wrap items-center gap-2 text-xs text-[color:var(--cm-warn)]">
           本单上印的客户或车辆信息和客户记录不一样。
-          <button type="button" onClick={() => pickCustomer(record, record.vehicles.find((v) => v.id === header.vehicleId) ?? null)} className={btn}>
+          <button type="button" onClick={() => change(retax(doc, record), fromRecord(record))} className={btn}>
             用记录里的更新本单
           </button>
         </p>

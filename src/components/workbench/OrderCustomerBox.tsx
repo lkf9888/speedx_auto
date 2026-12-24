@@ -142,8 +142,10 @@ export function OrderCustomerBox({
   /** Only the newest search is shown. */
   const searches = useRef(0);
   const [picking, setPicking] = useState("");
-  /** A car about to be added that looks like one already saved. */
-  const [twin, setTwin] = useState<Vehicle | null>(null);
+  /** Staff tried to add a car; the one already saved that looks like what is typed now. */
+  const [warned, setWarned] = useState(false);
+
+  const twin = warned && customer ? sameCarAs(customer.vehicles, form.plate, form.vin) : undefined;
 
   async function run(q: string) {
     const mine = ++searches.current;
@@ -187,7 +189,7 @@ export function OrderCustomerBox({
     dropLookup();
     searches.current++;
     setPicking("");
-    setTwin(null);
+    setWarned(false);
     setFound(null);
     setSearch("");
     setMode("");
@@ -197,7 +199,7 @@ export function OrderCustomerBox({
 
   function open(next: Exclude<Mode, "">) {
     dropLookup();
-    setTwin(null);
+    setWarned(false);
     setPicking("");
     setError("");
     setProvince("BC");
@@ -227,8 +229,8 @@ export function OrderCustomerBox({
 
   async function save(addAnyway = false) {
     const same = mode === "car" && !addAnyway ? sameCarAs(customer!.vehicles, form.plate, form.vin) : undefined;
-    if (same) return setTwin(same);
-    setTwin(null);
+    if (same) return setWarned(true);
+    setWarned(false);
     const clickedOn = identity;
     dropLookup();
     setBusy(true);
@@ -534,7 +536,7 @@ export function CustomerBook({ onClose }: { onClose: () => void }) {
           setCustomer(record);
           setVehicleId(car?.id ?? "");
         }}
-        onClear={() => setCustomer(null)}
+        onClear={() => (setAll(null), setCustomer(null))}
       />
     </section>
   );
