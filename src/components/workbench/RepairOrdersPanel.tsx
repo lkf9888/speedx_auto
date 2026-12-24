@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
+import { Drawer } from "./Drawer";
 import { headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
   applyExemptions,
@@ -198,32 +199,59 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSe
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, selected, page]);
+  /** Moves on when an order is saved, so the list beside it is read again. */
+  const [refresh, setRefresh] = useState(0);
+  const changed = useCallback(() => setRefresh((n) => n + 1), []);
+  /** The fleet ledger and the timing table are wide: they take the whole panel. */
+  const [wide, setWide] = useState(false);
   const body = (
-    <section className="mx-auto w-full max-w-5xl rounded-2xl bg-white text-sm text-ink-900 shadow-2xl">
-      {selected ? (
-        <OrderEditor key={selected} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onClose={onClose} onCreated={select} />
-      ) : (
-        <OrderList onOpen={select} onClose={onClose} />
-      )}
-    </section>
+    <>
+      <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
+        <b className="text-base">🧾 工单</b>
+        <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+          ×
+        </button>
+      </div>
+      {/* Every order on the left, the open one beside it; a phone shows one at a time. */}
+      <div className="flex min-h-0 flex-1">
+        <div className={`${selected && !wide ? "hidden md:block" : "block"} ${wide ? "w-full" : "w-full md:w-80 md:shrink-0 md:border-r md:border-ink-100"} overflow-y-auto`}>
+          <OrderList onOpen={select} selected={selected} refresh={refresh} onWide={setWide} />
+        </div>
+        {!wide && (
+          <div className={`${selected ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-auto`}>
+            {selected ? (
+              <OrderEditor key={selected} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onCreated={select} onChanged={changed} />
+            ) : (
+              <p className="px-4 py-10 text-center text-ink-500">在左边选一张工单，或点“新建工单”。</p>
+            )}
+          </div>
+        )}
+      </div>
+    </>
   );
-  if (page) return <main className="px-2 py-3 sm:px-6">{body}</main>;
+  if (page)
+    return (
+      <main className="px-2 py-3 sm:px-6">
+        <section className="mx-auto flex h-[calc(100vh-5rem)] w-full max-w-[1320px] flex-col rounded-2xl bg-white text-sm text-ink-900 shadow-2xl">{body}</section>
+      </main>
+    );
   return (
-    <div role="dialog" aria-modal="true" aria-label="工单" className="fixed inset-0 z-50 overflow-y-auto bg-black/55 px-2 pb-6 pt-[4vh] sm:px-6">
+    <Drawer label="工单" onClose={onClose}>
       {body}
-    </div>
+    </Drawer>
   );
 }
 
-function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string) => void; selected: string | null; refresh: number; onWide: (wide: boolean) => void }) {
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("open");
+  const [status, setStatus] = useState("");
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [ledger, setLedger] = useState(false);
   const [stats, setStats] = useState(false);
   const aside = ledger || stats;
+  useEffect(() => onWide(aside), [aside, onWide]);
   /** Only this fleet car's orders (picked in the ledger). */
   const [car, setCar] = useState<FleetLink | null>(null);
 
@@ -238,7 +266,7 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   }, []);
   useEffect(() => {
     let live = true;
-    void call("/api/workbench/orders?search=&status=open").then((answer) => {
+    void call("/api/workbench/orders?search=&status=").then((answer) => {
       if (!live) return;
       setBusy(false);
       if (answer.orders) setOrders(answer.orders);
@@ -248,6 +276,15 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
       live = false;
     };
   }, []);
+
+  // Read the list again after a save, with whatever it is filtered to now.
+  const reread = useRef(() => {});
+  useEffect(() => {
+    reread.current = () => void load(search, status, car);
+  });
+  useEffect(() => {
+    if (refresh) reread.current();
+  }, [refresh]);
 
   async function create() {
     // A customer's order is made when it is first saved, so no empty orders pile up.
@@ -261,8 +298,8 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
 
   return (
     <div>
-      <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-        <h2 className="text-base font-semibold">{ledger ? "🚗 车队账本" : stats ? "📊 开单用时" : "🧾 工单"}</h2>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
+        <h2 className="font-semibold">{ledger ? "🚗 车队账本" : stats ? "📊 开单用时" : "记录"}</h2>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {aside ? (
             <button
@@ -290,9 +327,6 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
               {car ? "给这辆车开单" : "新建工单"}
             </button>
           )}
-          <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
-            ×
-          </button>
         </div>
       </header>
       {ledger && (
@@ -359,11 +393,11 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
         </p>
       )}
       {orders && !aside && (
-        <ul className="max-h-[70vh] divide-y divide-ink-100 overflow-y-auto border-t border-ink-100">
+        <ul className="divide-y divide-ink-100 border-t border-ink-100">
           {orders.length === 0 && <li className="px-4 py-4 text-ink-500">没有工单。报价单上点“转成工单”，或者右上角“新建工单”。</li>}
           {orders.map((o) => (
             <li key={o.id}>
-              <button type="button" data-testid="order-row" onClick={() => onOpen(o.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50">
+              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                 <span className="min-w-0">
                   <span className="font-semibold">{orderNo(o.number)}</span>
                   <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
@@ -489,7 +523,15 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
   );
 }
 
-function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: string; id: string; isOwner: boolean; onBack: () => void; onClose: () => void; onCreated: (id: string) => void }) {
+function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
+  // A save can answer after staff have moved to another order: it must not pull them back.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const isNew = id === NEW;
   const [order, setOrder] = useState<Order | null>(null);
   const [shop, setShop] = useState<Shop>({ gstNumber: "" });
@@ -529,12 +571,17 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
       if (answer.shop) setShop(answer.shop);
       setError("");
       setInfo(okText || (restored ? "恢复了上次没保存的修改" : ""));
+      if (okText) {
+        // Saved: no draft is left behind even if this editor has been closed meanwhile.
+        if (!here.current) writeDraft(me, answer.order.id, null);
+        onChanged();
+      }
       return true;
     }
     setInfo("");
     setError(answer.message ?? (answer.status === 409 ? "别人刚改过这张工单，请刷新" : "没成功，请再试"));
     return false;
-  }, [me]);
+  }, [me, onChanged]);
 
   const reload = useCallback(async () => take(await call(`/api/workbench/orders/${id}`)), [id, take]);
   useEffect(() => {
@@ -687,7 +734,9 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
       setBusy(false);
       if (!answer.order) return setError(answer.message ?? "没建成");
       writeDraft(me, NEW, null);
-      return onCreated(answer.order.id);
+      onChanged();
+      if (here.current) onCreated(answer.order.id);
+      return;
     }
     // Lines first: if they're refused (a cut that needs the owner, someone else's edit), nothing on screen is lost.
     const edited = header!;
@@ -763,7 +812,7 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
     <div data-testid="order-editor">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onBack} className={btn}>
+          <button type="button" onClick={onBack} className={`${btn} md:hidden`}>
             ← 列表
           </button>
           <h2 className="text-base font-semibold">{isNew ? "新单（未保存）" : orderNo(order.number)}</h2>
@@ -788,9 +837,6 @@ function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: stri
                 {order.status === "closed" && s === "completed" ? "重新打开" : order.status === "completed" && s === "in_progress" ? "退回施工" : ACTION_LABEL[s]}
               </button>
             ))}
-          <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
-            ×
-          </button>
         </div>
       </header>
 

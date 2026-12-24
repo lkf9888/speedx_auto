@@ -1193,7 +1193,7 @@ export async function quoteServiceForStaff(
 // ------------------------------------------------------------- parts only
 
 export type StaffPartsLookup =
-  | { status: "ok"; partName: string; options: StaffPartOption[] }
+  | { status: "ok"; partName: string; categoryCode: string; options: StaffPartOption[] }
   | { status: "not_found"; similar: string[] };
 
 /**
@@ -1257,7 +1257,7 @@ export async function staffPartsByName(
   }));
   const options = staffPartQuotes({ ...pna, quotes }, null);
   if (options.length === 0) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
-  return { status: "ok", partName: best.name, options };
+  return { status: "ok", partName: best.name, categoryCode: best.code, options };
 }
 
 // ------------------------------------------------------- jobs done together
