@@ -21,6 +21,11 @@ export interface NewOrder {
   fleet?: FleetLink | null;
 }
 
+/** A finished, paid order brought over from another system, dated as it was invoiced there. */
+export interface ImportedOrder extends NewOrder {
+  at: string;
+}
+
 export interface PaymentInput {
   amountCents: number;
   method: PaymentMethod;
@@ -73,6 +78,10 @@ export interface OrderStore {
   list(query: OrderListQuery): Promise<OrderSummary[]>;
   get(id: string): Promise<Order | null>;
   create(input: NewOrder, by: string): Promise<Order>;
+  /** The order with exactly this source, or null. */
+  findBySource(source: string): Promise<string | null>;
+  /** Once per source: closed, dated input.at, and paid in full ("other"). */
+  importOrder(input: ImportedOrder, by: string): Promise<{ number: number; created: boolean }>;
   /** decide throws OrderError to refuse. */
   change(id: string, by: string, decide: (order: Order) => Change): Promise<Order>;
   /** Every fleet car with internal orders, most recent first. */
@@ -191,6 +200,22 @@ export class MemoryOrderStore implements OrderStore {
     return structuredClone(order);
   }
 
+  async findBySource(source: string): Promise<string | null> {
+    for (const o of this.orders.values()) if (o.source === source) return o.id;
+    return null;
+  }
+
+  async importOrder(input: ImportedOrder, by: string): Promise<{ number: number; created: boolean }> {
+    const existing = await this.findBySource(input.source);
+    if (existing) return { number: this.orders.get(existing)!.number, created: false };
+    const made = await this.create(input, by);
+    const order = this.orders.get(made.id)!;
+    Object.assign(order, { status: "closed", createdAt: input.at, updatedAt: input.at, completedAt: input.at, completedBy: by });
+    const total = totalsOf(input.doc).total;
+    if (total) order.payments.push({ id: crypto.randomUUID(), amountCents: total, method: "other", reference: "", note: "ALLDATA 导入", reverses: null, receivedAt: input.at, by, at: order.versions[0].at });
+    return { number: order.number, created: true };
+  }
+
   async change(id: string, by: string, decide: (order: Order) => Change): Promise<Order> {
     const order = this.orders.get(id);
     if (!order) throw new OrderError("not_found", "没有这张工单");
@@ -227,6 +252,6 @@ export class MemoryOrderStore implements OrderStore {
   }
 
   async metricsRows(since: string): Promise<MetricsRow[]> {
-    return [...this.orders.values()].filter((o) => o.status !== "void" && o.createdAt >= since).map(metricsRowOf);
+    return [...this.orders.values()].filter((o) => o.status !== "void" && o.createdAt >= since && !o.source.startsWith("alldata:")).map(metricsRowOf);
   }
 }
