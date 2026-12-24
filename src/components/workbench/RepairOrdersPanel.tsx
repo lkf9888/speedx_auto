@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { Drawer } from "./Drawer";
-import { headerFor, OrderCustomerBox } from "./OrderCustomerBox";
+import { CustomerBook, headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
   applyExemptions,
   retax,
@@ -205,23 +205,30 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSe
   const changed = useCallback(() => setRefresh((n) => n + 1), []);
   /** The fleet ledger and the timing table are wide: they take the whole panel. */
   const [wide, setWide] = useState(false);
+  const [book, setBook] = useState(false);
+  /** Moves on when the customer book closes: the open order reads its customer again. */
+  const [booked, setBooked] = useState(0);
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
-        <b className="text-base">🧾 工单</b>
+        <b className="mr-auto text-base">🧾 工单</b>
+        <button type="button" onClick={() => setBook(true)} className={btn}>
+          📇 客户记录
+        </button>
         <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
           ×
         </button>
       </div>
       {/* Every order on the left, the open one beside it; a phone shows one at a time. */}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {book && <CustomerBook onClose={() => (setBook(false), setBooked((n) => n + 1))} />}
         <div className={`${selected && !wide ? "hidden md:block" : "block"} ${wide ? "w-full" : "w-full md:w-80 md:shrink-0 md:border-r md:border-ink-100"} overflow-y-auto`}>
           <OrderList onOpen={select} selected={selected} refresh={refresh} onWide={setWide} />
         </div>
         {!wide && (
           <div className={`${selected ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-auto`}>
             {selected ? (
-              <OrderEditor key={selected} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onCreated={select} onChanged={changed} />
+              <OrderEditor key={selected} booked={booked} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onCreated={select} onChanged={changed} />
             ) : (
               <p className="px-4 py-10 text-center text-ink-500">在左边选一张工单，或点“新建工单”。</p>
             )}
@@ -564,7 +571,7 @@ function dropSavedDraft(me: string, id: string, doc: OrderDoc, header: OrderHead
   if (draft && sameDoc(draft.doc, doc) && JSON.stringify(draft.header) === JSON.stringify(header)) writeDraft(me, id, null);
 }
 
-function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
+function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: { booked: number; me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
   // A save can answer after staff have moved to another order: it must not pull them back.
   const here = useRef(true);
   useEffect(() => {
@@ -660,6 +667,20 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
       live = false;
     };
   }, [customerId, customer?.id, customerTry]);
+  const [readFor, setReadFor] = useState(booked);
+  useEffect(() => {
+    if (booked === readFor || !customerId) return;
+    let live = true;
+    void call(`/api/workbench/customers?id=${encodeURIComponent(customerId)}`).then((answer) => {
+      const fresh = (answer as { customer?: CustomerRecord }).customer;
+      if (!live || !fresh) return;
+      setCustomer(fresh);
+      setReadFor(booked);
+    });
+    return () => {
+      live = false;
+    };
+  }, [booked, readFor, customerId]);
 
   useEffect(() => {
     if (!order || !header || stale) return;
@@ -741,6 +762,14 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
   function clearCustomer() {
     setCustomer(null);
     change(retax(doc, null), { ...header!, customerId: "", vehicleId: "", customerName: "", customerPhone: "", customerEmail: "", pstNumber: "", vehicle: "", plate: "", vin: "", odometer: "" });
+  }
+
+  /** The header as the customer record has it now. A car typed onto the order but not saved stays. */
+  function fromRecord(saved: CustomerRecord): OrderHeader {
+    const car = saved.vehicles.find((v) => v.id === header!.vehicleId) ?? null;
+    const next = headerFor(header!, saved, car);
+    const { vehicleId, vehicle, plate, vin, odometer } = header!;
+    return car ? next : { ...next, vehicleId, vehicle, plate, vin, odometer };
   }
 
   /** Work copied from one of this car's earlier orders, as new lines. */
@@ -929,7 +958,16 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
           )}
         </p>
       )}
-      {!order.fleet && <OrderCustomerBox customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
+      {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
+      {/* Corrected in the customer book: this order keeps its own copy until staff say otherwise. */}
+      {booked > 0 && record && !locked && JSON.stringify(fromRecord(record)) !== JSON.stringify(header) && (
+        <p className="mx-4 mt-2 flex flex-wrap items-center gap-2 text-xs text-[color:var(--cm-warn)]">
+          本单上印的客户或车辆信息和客户记录不一样。
+          <button type="button" onClick={() => change(retax(doc, record), fromRecord(record))} className={btn}>
+            用记录里的更新本单
+          </button>
+        </p>
+      )}
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("odometer", "里程")}

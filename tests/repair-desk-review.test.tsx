@@ -106,7 +106,7 @@ describe("the customer form", () => {
     const box = (c: CustomerRecord) => <OrderCustomerBox customer={c} vehicleId="" locked={false} onPick={() => {}} onClear={() => {}} />;
     const user = userEvent.setup();
     const view = render(box(who("B")));
-    await user.click(screen.getByRole("button", { name: "改资料" }));
+    await user.click(screen.getByRole("button", { name: "改客户资料" }));
     view.rerender(box(who("A")));
     expect(screen.queryByRole("button", { name: "存客户资料" })).toBeNull();
   });
@@ -117,10 +117,41 @@ describe("the customer form", () => {
     const picked = vi.fn();
     const user = userEvent.setup();
     render(<OrderCustomerBox customer={before} vehicleId="" locked={false} onPick={picked} onClear={() => {}} />);
-    await user.click(screen.getByRole("button", { name: "+ 车辆" }));
+    await user.click(screen.getByRole("button", { name: "+ 新增一辆车" }));
     await user.type(screen.getByLabelText("车牌"), "X1");
-    await user.click(screen.getByRole("button", { name: "存客户资料" }));
+    await user.click(screen.getByRole("button", { name: "存车辆" }));
     await waitFor(() => expect(picked).toHaveBeenCalled());
     expect(picked.mock.calls[0][1].id).toBe("mine");
+  });
+  const person = { id: "c", name: "Fleet Co", phone: "6045550100", email: "", address: "", pstNumber: "", gstExempt: false, pstExempt: false, laborRateCents: null, notes: "", active: true };
+  const cars = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `v${n}`, customerId: "c", description: `Car ${n}`, plate: `AB 10${n}`, vin: "", odometer: "", active: true }));
+  it("lists a customer once while typing, then asks which of their cars", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ customers: [{ ...person, vehicles: cars }] })));
+    const picked = vi.fn();
+    const user = userEvent.setup();
+    render(<OrderCustomerBox customer={null} vehicleId="" locked={false} onPick={picked} onClear={() => {}} />);
+    await user.type(screen.getByLabelText("找客户和车辆"), "flee");
+    await user.click(await screen.findByRole("button", { name: /Fleet Co.*7 辆车/ }));
+    expect(picked).toHaveBeenCalledWith(expect.objectContaining({ id: "c" }), null);
+  });
+  it("offers the saved car instead of adding the same plate twice, and editing the customer writes no car", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body)));
+      return Response.json({ customer: { ...person, vehicles: cars } });
+    }));
+    const picked = vi.fn();
+    const user = userEvent.setup();
+    render(<OrderCustomerBox customer={{ ...person, vehicles: cars }} vehicleId="v1" locked={false} onPick={picked} onClear={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "+ 新增一辆车" }));
+    await user.type(screen.getByLabelText("车牌"), "ab102");
+    await user.click(screen.getByRole("button", { name: "存车辆" }));
+    expect(posted).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "用这辆" }));
+    expect(picked.mock.calls[0][1].id).toBe("v2");
+    await user.click(screen.getByRole("button", { name: "改客户资料" }));
+    await user.click(screen.getByRole("button", { name: "存客户资料" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).not.toHaveProperty("vehicle");
   });
 });

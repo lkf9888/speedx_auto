@@ -73,6 +73,8 @@ export interface OrderStore {
   /** Active customers matching a name, phone, email, plate or VIN, with their active vehicles. */
   searchCustomers(search: string, limit: number): Promise<CustomerRecord[]>;
   getCustomer(id: string): Promise<CustomerRecord | null>;
+  /** The customer book, by name (at most 1000). */
+  allCustomers(): Promise<CustomerRecord[]>;
   /** Creates (no id) or updates; null when there is no such customer. */
   saveCustomer(input: CustomerInput, by: string, id?: string): Promise<CustomerRecord | null>;
   saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<CustomerRecord | null>;
@@ -126,6 +128,14 @@ export class MemoryOrderStore implements OrderStore {
           c.vehicles.some((v) => v.vin.toLowerCase().includes(q) || (bare.length >= 3 && plateKey(v.plate).includes(bare))),
       )
       .slice(0, limit);
+  }
+
+  async allCustomers(): Promise<CustomerRecord[]> {
+    return [...this.customers.values()]
+      .filter((c) => c.active)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 1000)
+      .map((c) => this.record(c));
   }
 
   async getCustomer(id: string): Promise<CustomerRecord | null> {
