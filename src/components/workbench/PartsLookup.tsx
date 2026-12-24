@@ -21,7 +21,7 @@ interface Option {
   perCar: number;
   stock: number | null;
   local: boolean;
-  availability: string;
+  eta: string;
 }
 interface Answer {
   vehicle?: string;
@@ -284,7 +284,7 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
                       <td className="py-2 text-right tabular-nums">{money(o.cost)}</td>
                       <td className="py-2 text-right tabular-nums">{money(o.list)}</td>
                       <td className="py-2 pl-3 text-xs">
-                        <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.local ? "本地有货" : o.availability || "需调货"}</span>
+                        <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.eta}</span>
                         {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
                       </td>
                       <td className="py-2">

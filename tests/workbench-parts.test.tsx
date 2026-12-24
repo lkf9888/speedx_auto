@@ -38,6 +38,21 @@ describe("parts lookup", () => {
     expect(found.vehicleKey).toBe(car.vehicleKey);
   });
 
+  it("says when a part arrives in words and names its series once", async () => {
+    const api = catalog();
+    const post = api.post;
+    api.post = (async (path: string, data: unknown) =>
+      path === "pna360_cat"
+        ? {
+            applications: [],
+            quotes: [{ productQuotes: ["today", "multipleDays-inNetwork"].map((availability, i) => ({ partDescription: "Brake Pad Set, Quiet Cast", seriesDescription: "Quiet Cast", manufacturerPart: `P${i}`, listPrice: 50 + i, availability, qtyAvailable: 2 })) }],
+          }
+        : post(path, data)) as CatalogApi["post"];
+    const found = await (await ask(`vin=${VIN}&q=brake+pad`, { ...deps, catalog: () => api })).json();
+    expect(found.parts.options.map((o: { eta: string }) => o.eta)).toEqual(["今天到", "到货时间待确认"]);
+    expect(found.parts.options[0].description).toBe("Brake Pad Set, Quiet Cast");
+  });
+
   it("puts a part into the cart only after a confirmation", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
