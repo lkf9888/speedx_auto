@@ -107,6 +107,15 @@ describe("the speedDIAL cart", () => {
     expect(wrong.status).toBe("part_not_found");
     const added = await addToWorldpacCart(api, vehicle, "N1000", [{ partNumber: "BC959", qty: 1, brand: "Quiet Cast Ceramic w/Shims" }], later());
     expect(added.status).toBe("ok");
+    const part = await addToWorldpacCart(api, vehicle, "N1000", [{ partNumber: "BC959", qty: 2, brand: "Ceramic" }], later());
+    expect(part.status).toBe("part_not_found");
+  });
+
+  it("adds nothing when two makers share the number and series and neither is named", async () => {
+    const { api } = fakeApi();
+    const row = (brandCode: string) => productQuote("X1", { brandName: undefined, seriesDescription: "OE", productID: { key: brandCode, brandCode } });
+    api.post = (async () => ({ quotes: [{ PnARequestID: 1, productQuotes: [row("A"), row("B")] }] })) as CatalogApi["post"];
+    expect((await addToWorldpacCart(api, vehicle, "N1000", [{ partNumber: "X1", qty: 1, brand: "OE" }], later())).status).toBe("part_not_found");
   });
 
   it("says when a part isn't there any more and sends nothing", async () => {
