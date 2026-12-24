@@ -34,6 +34,7 @@ describe("ALLDATA invoice import", () => {
     expect(built.header.notes).toBe("ALLDATA Invoice #55\nCustomer waits");
     expect(buildImport({ ...invoice, total: 131.21 })).toHaveProperty("error");
     expect(buildImport({ ...invoice, gst: 6.99 })).toHaveProperty("error");
+    expect(buildImport({ id: 1, date: invoice.date })).toHaveProperty("error");
   });
 
   it("writes nothing on a dry run, then a closed paid order once, with one customer and car", async () => {
@@ -53,6 +54,13 @@ describe("ALLDATA invoice import", () => {
     const [customer, ...others] = await store.searchCustomers("Test Person", 10);
     expect(others).toEqual([]);
     expect(customer.vehicles).toHaveLength(1);
+  });
+
+  it("keeps same-named customers without a phone apart unless ALLDATA says they are one", async () => {
+    const store = new MemoryOrderStore();
+    const of = (id: number, customerId: number) => ({ ...invoice, id, number: id, customer: { id: customerId, name: "Same Name", phone: "", email: "" } });
+    await runImport(store, [of(1, 100), of(2, 200), of(3, 100)], false, "o@x.ca");
+    expect(await store.searchCustomers("Same Name", 10)).toHaveLength(2);
   });
 
   it("is for the owner only and takes JSON only", async () => {

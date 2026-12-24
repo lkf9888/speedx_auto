@@ -31,6 +31,7 @@
     invoices.push({
       id: d.documentId, number: d.estimateNumber, date: new Date(d.invoiceDate || item.createdOn).toISOString(), mileage: d.mileageIn || null, note: d.shopNote || "",
       customer: info && {
+        id: d.customer.customerId,
         name: [info.firstName, info.lastName].filter(Boolean).join(" ") || info.company || "",
         phone: (phones.find((m) => m.preferred) || phones[0])?.value || "",
         email: (info.contactMethods || []).find((m) => /@/.test(m.value || ""))?.value || "",

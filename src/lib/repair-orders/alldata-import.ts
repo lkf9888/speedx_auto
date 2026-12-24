@@ -19,6 +19,8 @@ type Row = Record<string, unknown>;
 const row = (v: unknown): Row => (v && typeof v === "object" ? (v as Row) : {});
 const text = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 const cents = (v: unknown) => Math.round((Number(v) || 0) * 100);
+/** An amount the file must carry: a missing one is never read as zero. */
+const amount = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 export interface BuiltOrder {
   source: string;
@@ -37,11 +39,13 @@ export function buildImport(raw: unknown): BuiltOrder | { error: string } {
   const at = new Date(String(inv.date ?? ""));
   if (Number.isNaN(at.getTime())) return { error: "缺少开票日期" };
 
+  if (![inv.gst, inv.pst, inv.total].every(amount) || !Array.isArray(inv.lines)) return { error: "缺少金额或明细" };
+
   const lines: Array<Row & { taxable: boolean }> = [];
   const jobs: OrderJob[] = [];
   const notes: string[] = [];
   let sum = 0;
-  for (const item of Array.isArray(inv.lines) ? inv.lines : []) {
+  for (const item of inv.lines) {
     const l = row(item);
     const type = Number(l.type);
     if (NOTE_TYPES.includes(type)) {
@@ -49,6 +53,7 @@ export function buildImport(raw: unknown): BuiltOrder | { error: string } {
       if (text(l.description)) notes.push(text(l.description));
       continue;
     }
+    if (!amount(l.total) || !amount(l.rate)) return { error: "明细缺少金额" };
     const total = cents(l.total);
     const kind = total < 0 ? "discount" : LINE_KIND[type];
     if (!kind) return { error: `不认识的行类型 ${type}` };
@@ -98,16 +103,24 @@ export function buildImport(raw: unknown): BuiltOrder | { error: string } {
   return { source: `${IMPORT_PREFIX}${id}`, alldataNumber, at: at.toISOString(), header, doc: parsed.doc, totalCents: totals.total, customer };
 }
 
-/** The saved customer with this phone (or, when neither has one, this name), else a new one; the same for their car. */
+/** Kept in the customer's notes, so the same ALLDATA customer is found again. */
+const marker = (id: unknown) => (Number.isInteger(id) ? `ALLDATA customer ${id}.` : "");
+
+/** The customer already imported for this ALLDATA one, or with the same phone and name (email when there is no phone), else a new one; the same for their car. */
 async function linkCustomer(store: OrderStore, built: BuiltOrder, by: string): Promise<OrderHeader> {
   const { header } = built;
   const phone = phoneKey(header.customerPhone);
   const name = header.customerName.toLowerCase();
   if (!name && !phone) return header;
-  const same = (c: CustomerRecord) => (phone ? phoneKey(c.phone) === phone && (!name || c.name.toLowerCase() === name) : !phoneKey(c.phone) && c.name.toLowerCase() === name);
-  let record = (await store.searchCustomers(phone.length >= 3 ? phone : header.customerName, 50)).find(same) ?? null;
+  const mark = marker(built.customer.id);
+  const email = header.customerEmail.toLowerCase();
+  // A name alone is not enough to say two records are one person.
+  const same = (c: CustomerRecord) =>
+    (!!mark && c.notes.includes(mark)) || (phone ? phoneKey(c.phone) === phone && c.name.toLowerCase() === name : !!email && c.email.toLowerCase() === email && c.name.toLowerCase() === name);
+  const found = [...(phone.length >= 3 ? await store.searchCustomers(phone, 50) : []), ...(name ? await store.searchCustomers(header.customerName, 50) : [])];
+  let record = found.find(same) ?? null;
   if (!record) {
-    const input = readCustomer({ name: header.customerName, phone: header.customerPhone, email: header.customerEmail, address: built.customer.address });
+    const input = readCustomer({ name: header.customerName, phone: header.customerPhone, email: header.customerEmail, address: built.customer.address, notes: mark });
     if ("error" in input) return header;
     record = await store.saveCustomer(input.customer, by);
   }

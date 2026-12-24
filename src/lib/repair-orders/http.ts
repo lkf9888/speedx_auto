@@ -123,7 +123,8 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
       const parsed = readDoc(body.doc ?? { lines: [] });
       if ("error" in parsed) return json({ error: "invalid", message: parsed.error }, 400);
       const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
-      const source = typeof body.source === "string" ? body.source.trim().slice(0, 200) : "";
+      // "alldata:" marks imported invoices: a hand-made order must not claim one.
+      const source = typeof body.source === "string" ? body.source.trim().slice(0, 200).replace(/^alldata:/i, "") : "";
       // A new order's own discounts follow the same $50 / 10% rule as later edits.
       if (needsOwner({ lines: [] }, parsed.doc) && !isOwner(user))
         return json({ error: "forbidden", message: `折扣 ${dollars(priceCut({ lines: [] }, parsed.doc))}，达到 ${dollars(ownerThreshold({ lines: [] }, parsed.doc))}（$50 或 10% 取小），需要老板账号来建这张单` }, 403);
