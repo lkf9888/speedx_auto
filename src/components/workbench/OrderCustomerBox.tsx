@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { dollars } from "@/lib/repair-orders/doc";
 import type { OrderHeader } from "@/lib/repair-orders/order";
+import { PROVINCES } from "@/lib/repair-orders/plate";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
@@ -83,6 +84,8 @@ export function OrderCustomerBox({
   const [busy, setBusy] = useState(false);
   /** A VIN lookup has its own state, so a slow one never holds up saving. */
   const [decoding, setDecoding] = useState(false);
+  const [plating, setPlating] = useState(false);
+  const [province, setProvince] = useState<string>("BC");
   const [notice, setNotice] = useState("");
   /** Moves on whenever an outstanding lookup stops being wanted. */
   const lookup = useRef(0);
@@ -110,6 +113,7 @@ export function OrderCustomerBox({
   function dropLookup() {
     lookup.current++;
     setDecoding(false);
+    setPlating(false);
     setNotice("");
   }
 
@@ -183,6 +187,7 @@ export function OrderCustomerBox({
   async function decode() {
     const asked = ++lookup.current;
     const before = { vin: form.vin, description: form.description };
+    setPlating(false);
     setDecoding(true);
     setError("");
     setNotice("");
@@ -194,6 +199,25 @@ export function OrderCustomerBox({
     // Staff typed while waiting: what they typed stays.
     if (formNow.current.vin !== before.vin || formNow.current.description !== before.description) return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
     setForm((f) => ({ ...f, vin: answer.vin ?? f.vin, description: answer.description! }));
+    setNotice(answer.warning ?? "");
+  }
+
+  async function decodeByPlate() {
+    const asked = ++lookup.current;
+    const before = { plate: form.plate, vin: form.vin, description: form.description };
+    setDecoding(false);
+    setPlating(true);
+    setError("");
+    setNotice("");
+    const query = new URLSearchParams({ plate: before.plate.trim(), province });
+    const answer = await call(`/api/workbench/plate?${query}`, undefined, AbortSignal.timeout(35_000));
+    if (asked !== lookup.current) return;
+    setPlating(false);
+    if (answer.message || (!answer.vin && !answer.description)) return setError(answer.message ?? "没查到");
+    const now = formNow.current;
+    if (now.plate !== before.plate || now.vin !== before.vin || now.description !== before.description)
+      return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
+    setForm((f) => ({ ...f, vin: answer.vin || f.vin, description: answer.description || f.description }));
     setNotice(answer.warning ?? "");
   }
 
@@ -289,7 +313,20 @@ export function OrderCustomerBox({
           <div className="grid gap-2 sm:grid-cols-4">
             {mode !== "car" && field("name", "客户 / 公司名")}
             {mode !== "car" && field("phone", "电话")}
-            {field("plate", "车牌")}
+            <div className="flex items-end gap-1 sm:col-span-2">
+              <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-600">
+                车牌
+                <input value={form.plate} onChange={(e) => (dropLookup(), setError(""), setForm({ ...form, plate: e.target.value }))} className={`${input} w-full`} />
+              </label>
+              <select aria-label="车牌省份" value={province} onChange={(e) => (dropLookup(), setProvince(e.target.value))} className={`${input} shrink-0`}>
+                {PROVINCES.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+              <button type="button" disabled={plating || busy || !form.plate.trim()} onClick={() => void decodeByPlate()} className={`${btn} shrink-0`}>
+                {plating ? "查询中…" : "按车牌查"}
+              </button>
+            </div>
             <div className="flex items-end gap-1 sm:col-span-2">
               <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-600">
                 VIN
