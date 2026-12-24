@@ -9,10 +9,12 @@ export const PROVINCES = ["BC", "AB", "SK", "MB", "ON", "QC", "NB", "NS", "PE", 
 
 export type PlateAnswer =
   | { plate: string; vin: string; description: string; warning: string }
-  | { error: string; kind: "invalid" | "upstream" | "off" };
+  | { error: string; kind: "invalid" | "upstream" | "quota" | "off" };
 
 const CHECK = "车牌查到的资料请对照行驶证核对";
 const DOWN = "车牌查询服务暂时用不了，请用 VIN 或手动填写";
+const SPENT = "车牌查询额度用完了，请用 VIN 或手动填写，并告诉管理员续费";
+const BUSY = "车牌查得太频繁，请一分钟后再试";
 /** The same plate asked again within a day is not paid for twice. */
 const DAY = 24 * 60 * 60 * 1000;
 const seen = new Map<string, { at: number; answer: Promise<PlateAnswer> }>();
@@ -34,8 +36,8 @@ export async function decodePlate(
   const answer = ask(plate, province, key, fetcher);
   if (seen.size >= 500) seen.delete(seen.keys().next().value!);
   seen.set(id, { at: Date.now(), answer });
-  // An outage is not an answer: ask again next time.
-  void answer.then((a) => "error" in a && a.kind === "upstream" && seen.delete(id));
+  // An outage or an empty account is not an answer: ask again next time.
+  void answer.then((a) => "error" in a && (a.kind === "upstream" || a.kind === "quota") && seen.delete(id));
   return answer;
 }
 
@@ -44,8 +46,15 @@ async function ask(plate: string, province: string, key: string, fetcher: typeof
   try {
     const query = new URLSearchParams({ key, plate, state: province, country: "CA" });
     const response = await fetcher(`https://api.carsxe.com/v2/platedecoder?${query}`, { signal: AbortSignal.timeout(20_000), cache: "no-store" });
+    // Out of credits: 402, or a 429 that isn't the per-minute limit; its docs also show it as a plain message.
+    if (response.status === 402) return { error: SPENT, kind: "quota" };
+    if (response.status === 429) {
+      const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+      return body?.code === "rate_limited" ? { error: BUSY, kind: "upstream" } : { error: SPENT, kind: "quota" };
+    }
     if (!response.ok && response.status !== 404) return { error: DOWN, kind: "upstream" };
     row = (await response.json()) as Record<string, unknown>;
+    if (!row.success && /(usage|api) limit exceeded|insufficient credits/i.test(String(row.message ?? ""))) return { error: SPENT, kind: "quota" };
   } catch {
     return { error: DOWN, kind: "upstream" };
   }

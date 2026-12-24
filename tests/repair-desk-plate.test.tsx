@@ -55,6 +55,22 @@ describe("plate lookup", () => {
     expect(screen.getByRole("status")).toHaveTextContent("已清掉");
   });
 
+  it("says the credits are used up, and asks again after a top-up", async () => {
+    const spent = [
+      () => Response.json({ success: false, code: "insufficient_credits" }, { status: 402 }),
+      () => Response.json({ success: false, message: "Please upgrade your tier to continue using the API." }, { status: 429 }),
+      () => Response.json({ success: false, message: "API usage limit exceeded" }),
+    ];
+    for (const [i, reply] of spent.entries()) {
+      const fetcher = vi.fn(async () => reply());
+      expect(await decodePlate(`SPENT${i}`, "BC", "k", fetcher)).toMatchObject({ kind: "quota", error: expect.stringContaining("额度用完") });
+      await decodePlate(`SPENT${i}`, "BC", "k", fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    }
+    const busy = vi.fn(async () => Response.json({ success: false, code: "rate_limited" }, { status: 429 }));
+    expect(await decodePlate("BUSY12", "BC", "k", busy)).toMatchObject({ kind: "upstream", error: expect.stringContaining("太频繁") });
+  });
+
   it("never shows the key when the service fails", async () => {
     const failing = vi.fn(async (url: string | URL | Request) => Promise.reject(new Error(String(url))));
     const answer = await decodePlate("FAIL12", "BC", "secret-key", failing);
