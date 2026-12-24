@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
-const STATUS = { invalid: 422, upstream: 502, off: 503 } as const;
+const STATUS = { invalid: 422, upstream: 502, quota: 429, off: 503 } as const;
 
 /** GET ?plate=&province= — the VIN and car behind a Canadian plate. Staff only. */
 export async function GET(request: Request): Promise<Response> {
