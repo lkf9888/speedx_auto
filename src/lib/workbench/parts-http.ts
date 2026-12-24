@@ -6,6 +6,7 @@
 import { applyVehicleDetails, encodeVehicleKey, identifyByVin, staffPartsByName, type CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
+import { etaLabel } from "./quote";
 import { signedInStaff } from "./staff-roster";
 
 export interface PartsDeps {
@@ -51,14 +52,16 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
         options: parts.options.map((o) => ({
           brand: o.brand,
           partNumber: o.partNumber,
-          description: [o.description, o.series].filter(Boolean).join(" · "),
+          // The series is often already written at the end of the description.
+          description: [o.description, o.description.includes(o.series) ? "" : o.series].filter(Boolean).join(" · "),
           note: o.note,
           cost: o.prices.unitPrice ?? null,
           list: o.listPrice,
           perCar: o.quantity,
           stock: o.qtyAvailable,
           local: o.inStockLocally,
-          availability: o.availability,
+          // When it arrives, in words: WorldPac's own codes mean nothing on screen.
+          eta: o.inStockLocally ? "本地有货" : (etaLabel(o.availability) ?? "无货"),
         })),
       },
     });
