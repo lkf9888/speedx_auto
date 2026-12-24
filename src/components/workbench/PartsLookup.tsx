@@ -74,7 +74,7 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {step !== "done" && (
         <>
-          <input aria-label={`${option.partNumber} 数量`} value={qty} inputMode="numeric" onChange={(e) => (setQty(e.target.value), setStep("idle"))} className={`${input} w-12 text-center`} />
+          <input aria-label={`${option.partNumber} 数量`} value={qty} disabled={step === "adding"} inputMode="numeric" onChange={(e) => (setQty(e.target.value), setStep("idle"))} className={`${input} w-12 text-center`} />
           {step === "confirm" ? (
             <>
               <button type="button" onClick={() => void add()} className={primary}>
@@ -123,6 +123,8 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
     const mine = ++asked.current;
     setBusy(true);
     setError("");
+    // The old parts go at once: nothing on screen may be carted while another answer is on its way.
+    setAnswer((was) => (was ? { ...was, parts: undefined } : null));
     const query = new URLSearchParams({ vin: vin.trim(), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
     for (const [attribute, option] of Object.entries(choices)) if (option) query.append("a", `${attribute}=${option}`);
     let next: Answer;
@@ -286,7 +288,7 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
                         {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
                       </td>
                       <td className="py-2">
-                        {o.partNumber && answer.vehicleKey && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
+                        {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
                       </td>
                     </tr>
                   ))}

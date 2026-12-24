@@ -255,9 +255,13 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   /** Only this fleet car's orders (picked in the ledger). */
   const [car, setCar] = useState<FleetLink | null>(null);
 
+  /** Only the newest read of the list is shown. */
+  const reads = useRef(0);
   const load = useCallback(async (s: string, st: string, only: FleetLink | null = null) => {
+    const mine = ++reads.current;
     setBusy(true);
     const answer = await call(`/api/workbench/orders?search=${encodeURIComponent(s)}&status=${st}${only ? `&fleet=${encodeURIComponent(only.carId)}` : ""}`);
+    if (mine !== reads.current) return;
     setBusy(false);
     if (answer.orders) {
       setOrders(answer.orders);
@@ -267,7 +271,7 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   useEffect(() => {
     let live = true;
     void call("/api/workbench/orders?search=&status=").then((answer) => {
-      if (!live) return;
+      if (!live || reads.current) return;
       setBusy(false);
       if (answer.orders) setOrders(answer.orders);
       else setError(answer.message ?? "没读到工单");
@@ -523,6 +527,12 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
   );
 }
 
+/** After a save that answered late: the stored draft goes only if it is exactly what was saved, never newer typing. */
+function dropSavedDraft(me: string, id: string, doc: OrderDoc, header: OrderHeader) {
+  const draft = readDraft(me, id);
+  if (draft && sameDoc(draft.doc, doc) && JSON.stringify(draft.header) === JSON.stringify(header)) writeDraft(me, id, null);
+}
+
 function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
   // A save can answer after staff have moved to another order: it must not pull them back.
   const here = useRef(true);
@@ -541,6 +551,8 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The fields are frozen while a save is out: its answer replaces them. */
+  const [saving, setSaving] = useState(false);
   const [ask, setAsk] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [aiText, setAiText] = useState("");
@@ -571,11 +583,7 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
       if (answer.shop) setShop(answer.shop);
       setError("");
       setInfo(okText || (restored ? "恢复了上次没保存的修改" : ""));
-      if (okText) {
-        // Saved: no draft is left behind even if this editor has been closed meanwhile.
-        if (!here.current) writeDraft(me, answer.order.id, null);
-        onChanged();
-      }
+      if (okText) onChanged();
       return true;
     }
     setInfo("");
@@ -724,6 +732,7 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
   async function save() {
     if ((docDirty || identityChanged(headerOf(order!), header!)) && needsReason && !note.trim()) return setError("这张单已完工或已收款，请先写这次修改的原因");
     setBusy(true);
+    setSaving(true);
     try {
       localStorage.setItem(STAFF_KEY, JSON.stringify({ technician: header!.technician, advisor: header!.advisor }));
     } catch {
@@ -732,8 +741,10 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
     if (isNew) {
       const answer = await call("/api/workbench/orders", { header, doc, note: note.trim(), source: "desk" });
       setBusy(false);
+      setSaving(false);
       if (!answer.order) return setError(answer.message ?? "没建成");
-      writeDraft(me, NEW, null);
+      if (here.current) writeDraft(me, NEW, null);
+      else dropSavedDraft(me, NEW, doc, header!);
       onChanged();
       if (here.current) onCreated(answer.order.id);
       return;
@@ -746,11 +757,15 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
     // A different customer or car goes with the lines, as one version with its reason.
     if (docDirty || identityChanged(base, edited)) {
       const body = { action: "save", baseVersion: order!.version, doc, note: note.trim() || (needsReason ? "" : "改明细"), ...(headerDirty ? { header: changed } : {}) };
-      if (take(await call(`/api/workbench/orders/${id}`, body), "已保存为新版本")) setNote("");
+      if (take(await call(`/api/workbench/orders/${id}`, body), "已保存为新版本")) {
+        setNote("");
+        if (!here.current) dropSavedDraft(me, id, doc, edited);
+      }
     } else if (headerDirty) {
-      take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存");
+      if (take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存") && !here.current) dropSavedDraft(me, id, doc, edited);
     }
     setBusy(false);
+    setSaving(false);
   }
 
   async function act(body: Record<string, unknown>, okText: string) {
@@ -809,7 +824,7 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
   );
 
   return (
-    <div data-testid="order-editor">
+    <fieldset data-testid="order-editor" disabled={saving} className="min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={onBack} className={`${btn} md:hidden`}>
@@ -1177,7 +1192,7 @@ function OrderEditor({ me, id, isOwner, onBack, onCreated, onChanged }: { me: st
           </ul>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }
 
