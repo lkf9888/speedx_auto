@@ -15,7 +15,7 @@ const CHECK = "车牌查到的资料请对照行驶证核对";
 const DOWN = "车牌查询服务暂时用不了，请用 VIN 或手动填写";
 /** The same plate asked again within a day is not paid for twice. */
 const DAY = 24 * 60 * 60 * 1000;
-const seen = new Map<string, { at: number; answer: PlateAnswer }>();
+const seen = new Map<string, { at: number; answer: Promise<PlateAnswer> }>();
 
 export async function decodePlate(
   rawPlate: string,
@@ -27,9 +27,19 @@ export async function decodePlate(
   if (!/^[A-Z0-9]{2,8}$/.test(plate)) return { error: "车牌只能是 2 到 8 位字母和数字", kind: "invalid" };
   if (!(PROVINCES as readonly string[]).includes(province)) return { error: "请选省份", kind: "invalid" };
   if (!key) return { error: "车牌查询还没开通", kind: "off" };
-  const known = seen.get(`${province}:${plate}`);
+  const id = `${province}:${plate}`;
+  const known = seen.get(id);
   if (known && Date.now() - known.at < DAY) return known.answer;
+  // Kept from the moment it is asked, "not found" too: two people asking at once pay once.
+  const answer = ask(plate, province, key, fetcher);
+  if (seen.size >= 500) seen.delete(seen.keys().next().value!);
+  seen.set(id, { at: Date.now(), answer });
+  // An outage is not an answer: ask again next time.
+  void answer.then((a) => "error" in a && a.kind === "upstream" && seen.delete(id));
+  return answer;
+}
 
+async function ask(plate: string, province: string, key: string, fetcher: typeof fetch): Promise<PlateAnswer> {
   let row: Record<string, unknown>;
   try {
     const query = new URLSearchParams({ key, plate, state: province, country: "CA" });
@@ -55,13 +65,10 @@ export async function decodePlate(
   const description = specs && !("error" in specs) ? specs.description : rough;
   if (!vin && !description) return notFound;
 
-  const answer: PlateAnswer = {
+  return {
     plate,
     vin,
     description,
     warning: specs && !("error" in specs) && specs.warning ? specs.warning : vin ? CHECK : `${CHECK}（没有查到 VIN）`,
   };
-  if (seen.size >= 500) seen.delete(seen.keys().next().value!);
-  seen.set(`${province}:${plate}`, { at: Date.now(), answer });
-  return answer;
 }

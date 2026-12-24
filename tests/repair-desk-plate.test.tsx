@@ -36,6 +36,25 @@ describe("plate lookup", () => {
     expect(await decodePlate("NOCAR1", "BC", "k", answering({ success: false }))).toMatchObject({ kind: "invalid" });
   });
 
+  it("pays once for two askers at once and for a plate it cannot find", async () => {
+    const fetcher = answering({ success: false });
+    await Promise.all([decodePlate("TWICE1", "BC", "k", fetcher), decodePlate("TWICE1", "BC", "k", fetcher)]);
+    await decodePlate("TWICE1", "BC", "k", fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not leave another car's VIN under a new plate", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ plate: "NEW222", vin: "", description: "Kia Rio", warning: "请对照行驶证核对" })));
+    render(<OrderCustomerBox customer={null} vehicleId="" locked={false} onPick={() => {}} onClear={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "+ 新客户" }));
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: "1HGCM82633A004352" } });
+    fireEvent.change(screen.getByLabelText("车牌"), { target: { value: "NEW222" } });
+    fireEvent.click(screen.getByRole("button", { name: "按车牌查" }));
+    await waitFor(() => expect(screen.getByLabelText("车型（年 品牌 型号 发动机）")).toHaveValue("Kia Rio"));
+    expect(screen.getByLabelText("VIN")).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent("已清掉");
+  });
+
   it("never shows the key when the service fails", async () => {
     const failing = vi.fn(async (url: string | URL | Request) => Promise.reject(new Error(String(url))));
     const answer = await decodePlate("FAIL12", "BC", "secret-key", failing);

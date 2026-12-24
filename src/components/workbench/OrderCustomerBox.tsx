@@ -129,6 +129,7 @@ export function OrderCustomerBox({
   function open(next: "new" | "edit" | "car") {
     dropLookup();
     setError("");
+    setProvince("BC");
     setMode(next);
     if (next === "new") {
       // What was searched for lands in the field it looks like.
@@ -217,8 +218,14 @@ export function OrderCustomerBox({
     const now = formNow.current;
     if (now.plate !== before.plate || now.vin !== before.vin || now.description !== before.description)
       return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
-    setForm((f) => ({ ...f, vin: answer.vin || f.vin, description: answer.description || f.description }));
-    setNotice(answer.warning ?? "");
+    // What the lookup lacks stays only when it is this same saved car: never another car's VIN on this plate.
+    const bare = (plate: string) => plate.replace(/[\s-]/g, "").toUpperCase();
+    const sameCar = mode === "edit" && !!vehicle && bare(vehicle.plate) === bare(before.plate);
+    const vin = answer.vin || (sameCar ? before.vin : "");
+    const description = answer.description || (sameCar ? before.description : "");
+    setForm((f) => ({ ...f, vin, description }));
+    const cleared = [before.vin && !vin && "VIN", before.description && !description && "车型"].filter(Boolean).join("和");
+    setNotice([answer.warning, cleared && `原来填的${cleared}可能是另一辆车的，已清掉`].filter(Boolean).join("；"));
   }
 
   const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
