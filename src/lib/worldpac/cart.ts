@@ -37,8 +37,9 @@ const firstOf = (q: Row, keys: readonly string[]): string => {
 };
 
 const partNumberOf = (q: Row) => firstOf(q, PART_NUMBER_FIELDS);
-const brandOf = (q: Row) => firstOf(q, BRAND_FIELDS);
-/** Both named, and one contains the other ("SHW" and "SHW Performance"). A row with no brand text never matches a named brand. */
+/** Live rows often name no brand; the quote then showed the series as the brand, so match on that. */
+const brandOf = (q: Row) => firstOf(q, BRAND_FIELDS) || firstOf(q, ["seriesDescription"]);
+/** Both named, and one contains the other ("SHW" and "SHW Performance"). A row with neither brand nor series never matches a named brand. */
 const sameBrand = (rowBrand: string, wanted: string) => rowBrand !== "" && (rowBrand.includes(wanted) || wanted.includes(rowBrand));
 
 /** The order line speedDIAL's own "add to cart" builds from a price-and-availability row. */
