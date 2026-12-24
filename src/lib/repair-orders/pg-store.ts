@@ -16,7 +16,7 @@ import { totalsOf, type OrderDoc } from "./doc";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
-import { OrderError, plateKey, type Change, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+import { OrderError, plateKey, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -371,6 +371,39 @@ export class PgOrderStore implements OrderStore {
     });
   }
 
+  async findBySource(source: string): Promise<string | null> {
+    return this.tx(async (c) => (await c.query<{ id: string }>(`SELECT id FROM repair_order WHERE source = $1 LIMIT 1`, [source])).rows[0]?.id ?? null);
+  }
+
+  async importOrder(input: ImportedOrder, by: string): Promise<{ number: number; created: boolean }> {
+    return this.tx(async (c) => {
+      const tid = this.config.tenantId;
+      // source has no unique index: the lock keeps two runs from both finding it missing.
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`${tid}:${input.source}`]);
+      const found = await c.query<{ number: number }>(`SELECT number FROM repair_order WHERE source = $1 LIMIT 1`, [input.source]);
+      if (found.rows[0]) return { number: found.rows[0].number, created: false };
+      await c.query(`INSERT INTO repair_order_counter (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING`, [tid]);
+      const { rows } = await c.query<{ n: number }>(`UPDATE repair_order_counter SET next_number = next_number + 1 WHERE tenant_id = $1 RETURNING next_number - 1 AS n`, [tid]);
+      const h = input.header;
+      const total = totalsOf(input.doc).total;
+      const inserted = await c.query<{ id: string }>(
+        `INSERT INTO repair_order (tenant_id, number, status, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by, customer_id, vehicle_id, created_at, updated_at, completed_at, completed_by)
+         VALUES ($1,$2,'closed',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,$16,$13) RETURNING id`,
+        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, total, by, h.customerId || null, h.vehicleId || null, input.at],
+      );
+      const id = inserted.rows[0].id;
+      await this.addVersion(c, id, 1, input.doc, input.note, by);
+      if (total) {
+        await c.query(
+          `INSERT INTO repair_order_payment (tenant_id, order_id, amount_cents, method, reference, note, received_at, created_by) VALUES ($1,$2,$3,'other','','ALLDATA 导入',$4,$5)`,
+          [tid, id, total, input.at, by],
+        );
+      }
+      await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,'created',$3,$4)`, [tid, id, JSON.stringify({ source: input.source }), by]);
+      return { number: rows[0].n, created: true };
+    });
+  }
+
   async change(id: string, by: string, decide: (order: Order) => Change): Promise<Order> {
     return this.tx(async (c) => {
       const order = await this.load(c, id, true);
@@ -471,7 +504,7 @@ export class PgOrderStore implements OrderStore {
            LEFT JOIN repair_order_event e
              ON e.tenant_id = o.tenant_id AND e.order_id = o.id
             AND e.kind = ANY($2) AND left(e.created_by, length($3)) <> $3
-          WHERE o.created_at >= $1 AND o.status <> 'void'
+          WHERE o.created_at >= $1 AND o.status <> 'void' AND o.source NOT LIKE 'alldata:%'
           GROUP BY o.id
           ORDER BY o.created_at
           LIMIT 20000`,
