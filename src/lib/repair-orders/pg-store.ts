@@ -192,6 +192,13 @@ export class PgOrderStore implements OrderStore {
     return (await this.records(c, rows))[0] ?? null;
   }
 
+  async allCustomers(): Promise<CustomerRecord[]> {
+    return this.tx(async (c) => {
+      const { rows } = await c.query<CustomerRow>(`SELECT * FROM repair_customer WHERE active ORDER BY lower(name), created_at LIMIT 1000`);
+      return this.records(c, rows);
+    });
+  }
+
   async getCustomer(id: string): Promise<CustomerRecord | null> {
     return this.tx((c) => this.loadCustomer(c, id));
   }

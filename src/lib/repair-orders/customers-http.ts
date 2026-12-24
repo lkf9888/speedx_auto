@@ -2,6 +2,7 @@
  * /api/workbench/customers — the shop's customers and vehicles. Staff only.
  *   GET  ?search=            matches name, phone, email, plate or VIN
  *   GET  ?id=                one customer
+ *   GET  ?all=1              the customer book
  *   POST {id?, customer?, vehicleId?, vehicle?}
  *        create or update a customer, a vehicle of theirs, or both at once
  */
@@ -35,6 +36,7 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
         const customer = await store.getCustomer(id);
         return customer ? json({ customer }) : missing();
       }
+      if (params.get("all")) return json({ customers: await store.allCustomers() });
       return json({ customers: await store.searchCustomers((params.get("search") ?? "").slice(0, 60), 12) });
     }
     if (request.method !== "POST") return json({ error: "method" }, 405);
