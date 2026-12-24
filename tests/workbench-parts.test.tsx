@@ -1,0 +1,57 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PartsLookup } from "@/components/workbench/PartsLookup";
+import { handleParts, type PartsDeps } from "@/lib/workbench/parts-http";
+import type { CatalogApi } from "@/lib/worldpac/catalog";
+import { mockWorldpacApi } from "@/lib/worldpac/mock";
+
+/** The mock catalogue, plus a VIN that decodes. */
+function catalog(): CatalogApi {
+  const mock = mockWorldpacApi();
+  const value = (name: string, label: string, key: number) => ({ name: { key: name }, value: { key, value: label } });
+  return {
+    post: mock.post,
+    get: <T,>(path: string) =>
+      path.startsWith("vehicle/searchMultiVehicle")
+        ? Promise.resolve({ vehicles: [{ baseVehicleID: 900101, vehicleAttributes: [value("Year", "2015", 1), value("Make", "Toyota", 2), value("Model", "Camry", 3)] }] } as T)
+        : mock.get<T>(path),
+  };
+}
+const deps: PartsDeps = { user: async () => ({ email: "staff@example.com" }), catalog };
+const ask = (query: string, using = deps) => handleParts(new Request(`http://x/api/workbench/parts?${query}`), using);
+const VIN = "4T1BF1FK5FU000000";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("parts lookup", () => {
+  it("is staff only and wants a full VIN", async () => {
+    expect((await ask(`vin=${VIN}`, { ...deps, user: async () => null })).status).toBe(401);
+    expect((await ask("vin=123")).status).toBe(422);
+  });
+
+  it("names the car, then lists a part with cost, list price and the cart's category", async () => {
+    const car = await (await ask(`vin=${VIN}`)).json();
+    expect(car.vehicle).toContain("Camry");
+    const found = await (await ask(`vin=${VIN}&q=brake+pad`)).json();
+    expect(found.parts.categoryCode).toBeTruthy();
+    expect(found.parts.options[0]).toMatchObject({ partNumber: expect.any(String), list: expect.any(Number) });
+    expect(found.vehicleKey).toBe(car.vehicleKey);
+  });
+
+  it("puts a part into the cart only after a confirmation", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(url);
+      if (url.startsWith("/api/workbench/parts")) return ask(url.split("?")[1]);
+      expect(JSON.parse(String(init!.body)).items[0]).toMatchObject({ qty: expect.any(Number) });
+      return Response.json({ orderNumber: "A1" });
+    }));
+    render(<PartsLookup onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "加进购物车" }))[0]);
+    expect(calls.filter((u) => u.includes("cart"))).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /确认加/ }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("A1"));
+  });
+});

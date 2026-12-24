@@ -27,6 +27,8 @@ import { CouponPanel } from "./CouponPanel";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { SharePanel } from "./SharePanel";
 import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
+import { PartsLookup } from "./PartsLookup";
+import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
 import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
@@ -157,21 +159,6 @@ function westcanErrorText(error: unknown): string {
   return "Westcan 结果没保存上，请重试。";
 }
 
-/**
- * The orders desk is its own page. Sent messages are on the server; typed text
- * and picked files are not, so with any of those it opens beside this one.
- * False: the browser blocked the new tab and staff chose to stay.
- */
-function openOrders(unsent: boolean, id?: string): boolean {
-  const url = id ? `/workbench/orders/${id}` : "/workbench/orders";
-  if (unsent) {
-    if (window.open(url, "_blank")) return true;
-    if (!window.confirm("还有没发送的文字或附件，离开这页会丢失。继续吗？")) return false;
-  }
-  window.location.assign(url);
-  return true;
-}
-
 export function Workbench({ email, isOwner = false }: { email: string; isOwner?: boolean }) {
   const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
@@ -187,7 +174,10 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const [showDocuments, setShowDocuments] = useState(false);
   // Repair orders (Kevin, 2026-12-21): the panel, and the order to open in it.
   const [orderError, setOrderError] = useState("");
-  const unsent = useRef(false);
+  /** The orders drawer: closed, or open on one order (null id: the list). A new key starts it afresh. */
+  const [ordersDrawer, setOrdersDrawer] = useState<{ id: string | null; key: number } | null>(null);
+  const [showParts, setShowParts] = useState(false);
+  const openOrders = useCallback((id: string | null = null) => setOrdersDrawer((was) => ({ id, key: (was?.key ?? 0) + 1 })), []);
   const makeOrder = useCallback(async (draft: OrderDraft, conversationId: string | null) => {
     setOrderError("");
     try {
@@ -198,11 +188,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       });
       const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
       if (!json.order) throw new Error(json.message || "没建成工单");
-      if (!openOrders(unsent.current, json.order.id)) setOrderError("工单已建好，发完内容后到“工单”里打开");
+      openOrders(json.order.id);
     } catch (error) {
       setOrderError(error instanceof Error ? error.message : "没建成工单");
     }
-  }, []);
+  }, [openOrders]);
   const [showMemory, setShowMemory] = useState(false);
   const [showStatus, setShowStatus] = useState(false);
   const [showRules, setShowRules] = useState(false);
@@ -232,9 +222,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   /** Files picked for the next message, and a note about files that were refused. */
   const [files, setFiles] = useState<PreparedAttachment[]>([]);
   const [fileNotice, setFileNotice] = useState("");
-  useEffect(() => {
-    unsent.current = !!input.trim() || files.length > 0;
-  }, [input, files]);
   const [dragging, setDragging] = useState(false);
   /** Phones show either the conversation list or one conversation, like WhatsApp. */
   const [showList, setShowList] = useState(false);
@@ -1036,11 +1023,20 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             </button>
             <button
               type="button"
-              onClick={() => openOrders(unsent.current)}
+              onClick={() => openOrders()}
               aria-label="工单"
               className="shrink-0 rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-2 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 sm:px-3"
             >
               🧾 工单
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowParts(true)}
+              aria-label="查询和订购零件"
+              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
+            >
+              🔩 <span className="sm:hidden">零件</span>
+              <span className="hidden sm:inline">查询和订购零件</span>
             </button>
             <button
               type="button"
@@ -1089,7 +1085,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   {[
                     { label: "记忆", run: () => setShowMemory(true) },
                     { label: "调教对外助手", run: () => setShowRules(true) },
-                    { label: "🧾 工单", run: () => openOrders(unsent.current) },
+                    { label: "🧾 工单", run: () => openOrders() },
+                    { label: "🔩 查询和订购零件", run: () => setShowParts(true) },
                     { label: "核销优惠券", run: () => setShowCoupons(true) },
                     ...(isOwner ? [{ label: "员工账号", run: () => setShowStaff(true) }] : []),
                     { label: "ALLDATA 单据", run: () => setShowDocuments(true) },
@@ -1498,6 +1495,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           </button>
         </p>
       )}
+      {ordersDrawer && <RepairOrdersPanel key={ordersDrawer.key} openId={ordersDrawer.id} me={email} isOwner={isOwner} onClose={() => setOrdersDrawer(null)} />}
+      {showParts && <PartsLookup onClose={() => setShowParts(false)} />}
       {showDocuments && (
         <Modal label="ALLDATA 单据" onClose={() => setShowDocuments(false)}>
           <AlldataDocuments onClose={() => setShowDocuments(false)} />

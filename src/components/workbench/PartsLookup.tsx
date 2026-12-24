@@ -1,0 +1,315 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+import { CART_URLS } from "@/lib/workbench/alldata-bridge";
+import { Drawer } from "./Drawer";
+
+const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
+const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
+const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
+
+/** What staff ask for most; the catalogue's names are English. */
+const COMMON = ["Brake Pad", "Brake Rotor", "Oil Filter", "Air Filter", "Cabin Air Filter", "Spark Plug", "Battery", "Strut", "Wheel Bearing", "Alternator"];
+
+interface Option {
+  brand: string;
+  partNumber: string;
+  description: string;
+  note: string;
+  cost: number | null;
+  list: number;
+  perCar: number;
+  stock: number | null;
+  local: boolean;
+  availability: string;
+}
+interface Answer {
+  vehicle?: string;
+  details?: string[];
+  vehicleKey?: string;
+  questions?: Array<{ attribute: string; label: string; options: string[] }>;
+  parts?: { name: string; categoryCode: string; options: Option[] } | null;
+  similar?: string[];
+  message?: string;
+}
+
+const money = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
+const CART_NOTE: Record<string, string> = {
+  part_not_found: "WorldPac 现在查不到这个零件，没有加进购物车。",
+  not_enough_stock: "库存不够这个数量，没有加进购物车。",
+  just_added: "两分钟内刚加过，请先到 speedDIAL 购物车看一眼。",
+  unauthorized: "登录已失效，请刷新页面。",
+};
+
+/** Puts one part into the shop's speedDIAL cart after a confirmation. Never places an order. */
+function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehicleKey: string; categoryCode: string }) {
+  const [qty, setQty] = useState(String(option.perCar));
+  const [step, setStep] = useState<"idle" | "confirm" | "adding" | "done">("idle");
+  const [message, setMessage] = useState("");
+  const count = Number(qty);
+  const valid = Number.isInteger(count) && count >= 1 && count <= 20;
+
+  async function add() {
+    setStep("adding");
+    setMessage("");
+    try {
+      const response = await fetch("/api/workbench/cart/worldpac", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vehicleKey, categoryCode, items: [{ partNumber: option.partNumber, qty: count, ...(option.brand ? { brand: option.brand } : {}) }] }),
+      });
+      const data = (await response.json().catch(() => null)) as { orderNumber?: string; error?: string } | null;
+      if (response.ok && data?.orderNumber) {
+        setMessage(`已加进购物车（speedDIAL 订单 ${data.orderNumber}）`);
+        return setStep("done");
+      }
+      setMessage(CART_NOTE[data?.error ?? ""] ?? "没加成，请到 speedDIAL 购物车看一眼再决定要不要重试。");
+    } catch {
+      setMessage("网络不通。请到 speedDIAL 购物车看一眼再决定要不要重试。");
+    }
+    setStep("idle");
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      {step !== "done" && (
+        <>
+          <input aria-label={`${option.partNumber} 数量`} value={qty} disabled={step === "adding"} inputMode="numeric" onChange={(e) => (setQty(e.target.value), setStep("idle"))} className={`${input} w-12 text-center`} />
+          {step === "confirm" ? (
+            <>
+              <button type="button" onClick={() => void add()} className={primary}>
+                确认加 {count} 件
+              </button>
+              <button type="button" onClick={() => setStep("idle")} className={btn}>
+                取消
+              </button>
+            </>
+          ) : (
+            <button type="button" disabled={!valid || step === "adding"} onClick={() => setStep("confirm")} className={btn}>
+              {step === "adding" ? "加入中…" : "加进购物车"}
+            </button>
+          )}
+        </>
+      )}
+      {message && (
+        <span role={step === "done" ? "status" : "alert"} className={`w-full text-right text-xs ${step === "done" ? "text-[color:var(--cm-ok)]" : "text-[color:var(--cm-bad)]"}`}>
+          {message}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 查询和订购零件: VIN → the car → one kind of part → WorldPac prices and stock → the cart. */
+export function PartsLookup({ onClose }: { onClose: () => void }) {
+  const [vin, setVin] = useState("");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState("");
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  /** Moves on whenever an outstanding answer is no longer about what is on screen. */
+  const asked = useRef(0);
+
+  function reset() {
+    asked.current++;
+    setAnswer(null);
+    setError("");
+    setBusy(false);
+  }
+
+  async function search(part = name, choices = picked) {
+    const mine = ++asked.current;
+    setBusy(true);
+    setError("");
+    // The old parts go at once: nothing on screen may be carted while another answer is on its way.
+    setAnswer((was) => (was ? { ...was, parts: undefined } : null));
+    const query = new URLSearchParams({ vin: vin.trim(), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
+    for (const [attribute, option] of Object.entries(choices)) if (option) query.append("a", `${attribute}=${option}`);
+    let next: Answer;
+    try {
+      next = (await (await fetch(`/api/workbench/parts?${query}`)).json()) as Answer;
+    } catch {
+      next = { message: "网络不通，请稍后再试" };
+    }
+    if (mine !== asked.current) return;
+    setBusy(false);
+    if (!next.vehicleKey) {
+      setAnswer(null);
+      return setError(next.message ?? "没查到");
+    }
+    setAnswer(next);
+  }
+
+  return (
+    <Drawer label="查询和订购零件" onClose={onClose}>
+      <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
+        <b className="text-base">🔩 查询和订购零件</b>
+        <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+          ×
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void search();
+          }}
+          className="flex flex-wrap items-end gap-2"
+        >
+          <label className="flex flex-col gap-0.5 text-xs text-ink-600">
+            VIN
+            <input
+              value={vin}
+              onChange={(e) => {
+                reset();
+                setPicked({});
+                setVin(e.target.value);
+              }}
+              placeholder="17 位车架号"
+              className={`${input} w-56 uppercase`}
+            />
+          </label>
+          <label className="flex min-w-40 flex-1 flex-col gap-0.5 text-xs text-ink-600">
+            零件（英文名）
+            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad" className={input} />
+          </label>
+          <label className="flex flex-col gap-0.5 text-xs text-ink-600">
+            位置
+            <select value={position} onChange={(e) => (reset(), setPosition(e.target.value))} className={input}>
+              <option value="">不限</option>
+              <option value="Front">前</option>
+              <option value="Rear">后</option>
+            </select>
+          </label>
+          <button type="submit" disabled={busy || !vin.trim()} className={primary}>
+            {busy ? "查询中…" : "查询"}
+          </button>
+        </form>
+        <div className="flex flex-wrap gap-1.5">
+          {COMMON.map((part) => (
+            <button
+              key={part}
+              type="button"
+              disabled={busy || !vin.trim()}
+              onClick={() => {
+                setName(part);
+                void search(part);
+              }}
+              className={btn}
+            >
+              {part}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <p role="alert" className="text-[color:var(--cm-bad)]">
+            {error}
+          </p>
+        )}
+        {answer && (
+          <>
+            <p className="rounded-lg bg-slate-50 px-3 py-2">
+              <b>{answer.vehicle}</b>
+              {answer.details?.length ? <span className="ml-2 text-ink-600">{answer.details.join(" · ")}</span> : null}
+            </p>
+            {!!answer.questions?.length && (
+              <div className="rounded-lg border border-[color:var(--cm-warn)] px-3 py-2">
+                <p className="text-[color:var(--cm-warn)]">车型还不完整，选了再查，免得配错件：</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {answer.questions.map((q) => (
+                    <label key={q.attribute} className="flex flex-col gap-0.5 text-xs text-ink-600">
+                      {q.label || q.attribute}
+                      <select
+                        value={picked[q.attribute] ?? ""}
+                        onChange={(e) => {
+                          const choices = { ...picked, [q.attribute]: e.target.value };
+                          setPicked(choices);
+                          void search(name, choices);
+                        }}
+                        className={input}
+                      >
+                        <option value="">请选</option>
+                        {q.options.map((o) => (
+                          <option key={o}>{o}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {answer.parts === null && (
+              <div>
+                <p>没找到这种零件。{answer.similar?.length ? "相近的名称：" : "换个英文名试试。"}</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {answer.similar?.map((part) => (
+                    <button
+                      key={part}
+                      type="button"
+                      onClick={() => {
+                        setName(part);
+                        void search(part);
+                      }}
+                      className={btn}
+                    >
+                      {part}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {answer.parts && (
+              <table className="w-full text-left">
+                <caption className="pb-1 text-left text-xs text-ink-600">{answer.parts.name} · WorldPac（进价是我们账户价）</caption>
+                <thead className="text-xs text-ink-500">
+                  <tr className="border-b border-ink-100">
+                    <th className="py-1 font-medium">零件</th>
+                    <th className="py-1 text-right font-medium">进价</th>
+                    <th className="py-1 text-right font-medium">标价</th>
+                    <th className="py-1 pl-3 font-medium">库存</th>
+                    <th className="py-1 text-right font-medium">订购</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-100">
+                  {answer.parts.options.map((o) => (
+                    <tr key={`${o.brand}|${o.partNumber}|${o.description}`} className="align-top">
+                      <td className="py-2 pr-2">
+                        <b>{[o.brand, o.partNumber].filter(Boolean).join(" ")}</b>
+                        <span className="block text-xs text-ink-600">{o.description}</span>
+                        {o.note && <span className="block text-xs text-ink-500">{o.note}</span>}
+                      </td>
+                      <td className="py-2 text-right tabular-nums">{money(o.cost)}</td>
+                      <td className="py-2 text-right tabular-nums">{money(o.list)}</td>
+                      <td className="py-2 pl-3 text-xs">
+                        <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.local ? "本地有货" : o.availability || "需调货"}</span>
+                        {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
+                      </td>
+                      <td className="py-2">
+                        {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+        <p className="border-t border-ink-100 pt-2 text-xs text-ink-500">
+          这里只加购物车，下单请到供应商网站自己提交。其他供应商：
+          {[
+            ["speedDIAL (WorldPac)", "https://speeddial.worldpac.com/"],
+            ["Westcan", CART_URLS.westcan.replace("cart.php", "")],
+            ["Lordco", CART_URLS.lordco.replace("cart.php", "")],
+          ].map(([label, href]) => (
+            <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
+              {label} ↗
+            </a>
+          ))}
+        </p>
+      </div>
+    </Drawer>
+  );
+}
