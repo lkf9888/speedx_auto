@@ -8,6 +8,7 @@
  * current state to the decision, and writes what it returns in the same
  * transaction, so two staff saving at once can't both win.
  */
+import { phoneKey, type Customer, type CustomerInput, type CustomerRecord, type Vehicle, type VehicleInput } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
 import { metricsRowOf, type MetricsRow } from "./metrics";
 import { fleetLedgerOf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
@@ -39,6 +40,8 @@ export interface Change {
   /** Link the order to a fleet car, or (null) unlink it. */
   fleet?: FleetLink | null;
   event: { kind: string; detail: Record<string, unknown> };
+  /** Further events of the same change (a customer link it cancels). */
+  also?: Array<{ kind: string; detail: Record<string, unknown> }>;
 }
 
 export class OrderError extends Error {
@@ -56,9 +59,17 @@ export interface OrderListQuery {
   limit: number;
   /** "all": only fleet orders; a car id: only that car's. */
   fleet?: string;
+  /** Only this saved vehicle's orders (its history). */
+  vehicleId?: string;
 }
 
 export interface OrderStore {
+  /** Active customers matching a name, phone, email, plate or VIN, with their active vehicles. */
+  searchCustomers(search: string, limit: number): Promise<CustomerRecord[]>;
+  getCustomer(id: string): Promise<CustomerRecord | null>;
+  /** Creates (no id) or updates; null when there is no such customer. */
+  saveCustomer(input: CustomerInput, by: string, id?: string): Promise<CustomerRecord | null>;
+  saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<CustomerRecord | null>;
   list(query: OrderListQuery): Promise<OrderSummary[]>;
   get(id: string): Promise<Order | null>;
   create(input: NewOrder, by: string): Promise<Order>;
@@ -83,6 +94,49 @@ export const matchesFleet = (fleet: FleetLink | null, wanted: OrderListQuery["fl
 export class MemoryOrderStore implements OrderStore {
   private orders = new Map<string, Order>();
   private next = 1001;
+  private customers = new Map<string, Customer>();
+  private vehicles = new Map<string, Vehicle>();
+
+  private record(customer: Customer): CustomerRecord {
+    return structuredClone({ ...customer, vehicles: [...this.vehicles.values()].filter((v) => v.customerId === customer.id && v.active) });
+  }
+
+  async searchCustomers(search: string, limit: number): Promise<CustomerRecord[]> {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    const bare = plateKey(q);
+    const phone = phoneKey(q);
+    return [...this.customers.values()]
+      .filter((c) => c.active)
+      .map((c) => this.record(c))
+      .filter(
+        (c) =>
+          [c.name, c.email].some((v) => v.toLowerCase().includes(q)) ||
+          (phone.length >= 3 && /^[\d\s()+.-]+$/.test(q) && phoneKey(c.phone).includes(phone)) ||
+          c.vehicles.some((v) => v.vin.toLowerCase().includes(q) || (bare.length >= 3 && plateKey(v.plate).includes(bare))),
+      )
+      .slice(0, limit);
+  }
+
+  async getCustomer(id: string): Promise<CustomerRecord | null> {
+    const customer = this.customers.get(id);
+    return customer ? this.record(customer) : null;
+  }
+
+  async saveCustomer(input: CustomerInput, _by: string, id?: string): Promise<CustomerRecord | null> {
+    if (id && !this.customers.has(id)) return null;
+    const customer: Customer = { ...input, id: id ?? crypto.randomUUID() };
+    this.customers.set(customer.id, customer);
+    return this.record(customer);
+  }
+
+  async saveVehicle(customerId: string, input: VehicleInput, _by: string, id?: string): Promise<CustomerRecord | null> {
+    const customer = this.customers.get(customerId);
+    if (!customer || (id && this.vehicles.get(id)?.customerId !== customerId)) return null;
+    const vehicle: Vehicle = { ...input, id: id ?? crypto.randomUUID(), customerId };
+    this.vehicles.set(vehicle.id, vehicle);
+    return { ...this.record(customer), savedVehicleId: vehicle.id };
+  }
 
   constructor(private now: () => Date = () => new Date()) {}
 
@@ -90,7 +144,7 @@ export class MemoryOrderStore implements OrderStore {
     const q = query.search.trim().toLowerCase();
     const bare = plateKey(q);
     return [...this.orders.values()]
-      .filter((o) => matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet))
+      .filter((o) => matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet) && (!query.vehicleId || o.vehicleId === query.vehicleId))
       .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle, o.vin].some((v) => v.toLowerCase().includes(q)) || (bare.length >= 3 && plateKey(o.plate).includes(bare)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, query.limit)
@@ -158,7 +212,7 @@ export class MemoryOrderStore implements OrderStore {
       const payment: Payment = { id: crypto.randomUUID(), amountCents: p.amountCents, method: p.method, reference: p.reference, note: p.note, reverses: p.reverses, receivedAt: p.receivedAt ?? at, by, at };
       order.payments.push(payment);
     }
-    order.events.push({ ...change.event, by, at });
+    for (const event of [change.event, ...(change.also ?? [])]) order.events.push({ ...event, by, at });
     order.updatedAt = at;
     return structuredClone(order);
   }

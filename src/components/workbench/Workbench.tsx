@@ -30,7 +30,6 @@ import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
 import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
-import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
@@ -158,6 +157,21 @@ function westcanErrorText(error: unknown): string {
   return "Westcan 结果没保存上，请重试。";
 }
 
+/**
+ * The orders desk is its own page. Sent messages are on the server; typed text
+ * and picked files are not, so with any of those it opens beside this one.
+ * False: the browser blocked the new tab and staff chose to stay.
+ */
+function openOrders(unsent: boolean, id?: string): boolean {
+  const url = id ? `/workbench/orders/${id}` : "/workbench/orders";
+  if (unsent) {
+    if (window.open(url, "_blank")) return true;
+    if (!window.confirm("还有没发送的文字或附件，离开这页会丢失。继续吗？")) return false;
+  }
+  window.location.assign(url);
+  return true;
+}
+
 export function Workbench({ email, isOwner = false }: { email: string; isOwner?: boolean }) {
   const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
@@ -172,9 +186,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const [input, setInput] = useState("");
   const [showDocuments, setShowDocuments] = useState(false);
   // Repair orders (Kevin, 2026-12-21): the panel, and the order to open in it.
-  const [showOrders, setShowOrders] = useState(false);
-  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [orderError, setOrderError] = useState("");
+  const unsent = useRef(false);
   const makeOrder = useCallback(async (draft: OrderDraft, conversationId: string | null) => {
     setOrderError("");
     try {
@@ -185,8 +198,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       });
       const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
       if (!json.order) throw new Error(json.message || "没建成工单");
-      setOpenOrderId(json.order.id);
-      setShowOrders(true);
+      if (!openOrders(unsent.current, json.order.id)) setOrderError("工单已建好，发完内容后到“工单”里打开");
     } catch (error) {
       setOrderError(error instanceof Error ? error.message : "没建成工单");
     }
@@ -220,6 +232,9 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   /** Files picked for the next message, and a note about files that were refused. */
   const [files, setFiles] = useState<PreparedAttachment[]>([]);
   const [fileNotice, setFileNotice] = useState("");
+  useEffect(() => {
+    unsent.current = !!input.trim() || files.length > 0;
+  }, [input, files]);
   const [dragging, setDragging] = useState(false);
   /** Phones show either the conversation list or one conversation, like WhatsApp. */
   const [showList, setShowList] = useState(false);
@@ -1021,10 +1036,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             </button>
             <button
               type="button"
-              onClick={() => {
-                setOpenOrderId(null);
-                setShowOrders(true);
-              }}
+              onClick={() => openOrders(unsent.current)}
               aria-label="工单"
               className="shrink-0 rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-2 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 sm:px-3"
             >
@@ -1077,7 +1089,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   {[
                     { label: "记忆", run: () => setShowMemory(true) },
                     { label: "调教对外助手", run: () => setShowRules(true) },
-                    { label: "🧾 工单", run: () => (setOpenOrderId(null), setShowOrders(true)) },
+                    { label: "🧾 工单", run: () => openOrders(unsent.current) },
                     { label: "核销优惠券", run: () => setShowCoupons(true) },
                     ...(isOwner ? [{ label: "员工账号", run: () => setShowStaff(true) }] : []),
                     { label: "ALLDATA 单据", run: () => setShowDocuments(true) },
@@ -1486,7 +1498,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           </button>
         </p>
       )}
-      {showOrders && <RepairOrdersPanel key={openOrderId ?? "list"} isOwner={isOwner} openId={openOrderId} onClose={() => (setShowOrders(false), setOpenOrderId(null))} />}
       {showDocuments && (
         <Modal label="ALLDATA 单据" onClose={() => setShowDocuments(false)}>
           <AlldataDocuments onClose={() => setShowDocuments(false)} />

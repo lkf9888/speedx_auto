@@ -62,7 +62,8 @@ export function CustomerApproval({ token }: { token: string }) {
     );
   }
 
-  const a = view.answer;
+  // An answer to an earlier version is history once the estimate is open again.
+  const a = view.status === "estimate" && view.answer?.version !== view.version ? null : view.answer;
   const open = view.status === "estimate";
   const t = view.totals;
   return (
@@ -76,8 +77,9 @@ export function CustomerApproval({ token }: { token: string }) {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <ul className="divide-y divide-ink-100" data-testid="estimate-lines">
           {view.lines.map((l, i) => (
-            <li key={i} className="flex items-start justify-between gap-3 py-2 text-sm">
-              <span className="min-w-0">
+            <li key={i} className="flex flex-wrap items-start justify-between gap-x-3 py-2 text-sm">
+              {l.job && <span className="w-full pb-1 font-semibold">{l.job}</span>}
+              <span className="min-w-0 flex-1">
                 <span className="block">{l.description || KIND[l.kind]}</span>
                 <span className="text-xs text-ink-500">
                   {KIND[l.kind]}

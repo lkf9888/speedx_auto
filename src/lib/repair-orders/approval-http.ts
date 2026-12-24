@@ -23,7 +23,7 @@ import {
 import { current, type Order } from "./order";
 import { OrderError, type Change, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
-import { lineAmount } from "./doc";
+import { jobGroups, lineAmount } from "./doc";
 
 export interface ApprovalDeps {
   store: () => OrderStore | null;
@@ -67,7 +67,7 @@ export function customerView(order: Order, gstNumber: string, linkKind: string =
     plate: order.plate,
     version: order.version,
     // Labor shows its amount only: hours and a rate would give away the shop's hourly rate.
-    lines: v.doc.lines.map((l) => ({ kind: l.kind, description: l.description, qty: l.kind === "labor" ? 1 : l.qty, amountCents: lineAmount(l) })),
+    lines: jobGroups(v.doc).flatMap(({ job, lines }) => lines.map((l, i) => ({ kind: l.kind, description: l.description, qty: l.kind === "labor" ? 1 : l.qty, amountCents: lineAmount(l), ...(i === 0 && job?.title ? { job: job.title } : {}) }))),
     totals: v.totals,
     gstNumber,
     expires: currentLink(order, linkKind)?.expires ?? "",

@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
+import { headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
+  applyExemptions,
+  retax,
+  setTax,
   dollars,
+  jobGroups,
+  newLineId,
   KIND_LABEL,
   LINE_KINDS,
   lineAmount,
@@ -17,6 +24,7 @@ import {
 import {
   balanceCents,
   current,
+  identityChanged,
   METHOD_LABEL,
   NEXT_STATUS,
   orderNo,
@@ -113,7 +121,7 @@ async function call(url: string, body?: unknown): Promise<OrderAnswer & { status
   }
 }
 
-const sameDoc = (a: OrderDoc, b: OrderDoc) => JSON.stringify(a.lines) === JSON.stringify(b.lines);
+const sameDoc = (a: OrderDoc, b: OrderDoc) => JSON.stringify([a.lines, a.jobs ?? []]) === JSON.stringify([b.lines, b.jobs ?? []]);
 const headerOf = (o: Order): OrderHeader => ({
   customerName: o.customerName,
   customerPhone: o.customerPhone,
@@ -123,27 +131,86 @@ const headerOf = (o: Order): OrderHeader => ({
   vin: o.vin,
   odometer: o.odometer,
   notes: o.notes,
+  customerId: o.customerId,
+  vehicleId: o.vehicleId,
+  technician: o.technician,
+  advisor: o.advisor,
+  pstNumber: o.pstNumber,
 });
 
-export function RepairOrdersPanel({ onClose, isOwner, openId }: { onClose: () => void; isOwner: boolean; openId?: string | null }) {
+/** The order number of a new one that hasn't been saved: nothing exists on the server yet. */
+const NEW = "new";
+const STAFF_KEY = "repair-desk-staff";
+function lastStaff(): { technician: string; advisor: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STAFF_KEY) ?? "{}") as Record<string, unknown>;
+    return { technician: String(saved.technician ?? ""), advisor: String(saved.advisor ?? "") };
+  } catch {
+    return { technician: "", advisor: "" };
+  }
+}
+function blankOrder(): Order {
+  const at = new Date().toISOString();
+  return {
+    id: NEW, number: 0, status: "estimate", source: "desk", version: 0, createdBy: "", createdAt: at, updatedAt: at, completedAt: null, completedBy: null, fleet: null, payments: [], events: [],
+    customerName: "", customerPhone: "", customerEmail: "", vehicle: "", plate: "", vin: "", odometer: "", notes: "", customerId: "", vehicleId: "", pstNumber: "", ...lastStaff(),
+    versions: [{ version: 0, doc: { lines: [] }, totals: totalsOf({ lines: [] }), note: "", by: "", at }],
+  };
+}
+
+/** Unsaved work, kept in this browser until it is saved or thrown away. */
+interface Draft {
+  version: number;
+  doc: OrderDoc;
+  header: OrderHeader;
+}
+const clock = () => Date.now();
+const draftKey = (me: string, id: string) => `repair-draft:${me}:${id}`;
+function readDraft(me: string, id: string): Draft | null {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey(me, id)) ?? "null") as Draft | null;
+    return draft && Array.isArray(draft.doc?.lines) && draft.header ? draft : null;
+  } catch {
+    return null;
+  }
+}
+function writeDraft(me: string, id: string, draft: Draft | null) {
+  try {
+    if (draft) localStorage.setItem(draftKey(me, id), JSON.stringify(draft));
+    else localStorage.removeItem(draftKey(me, id));
+  } catch {
+    // Storage full or blocked: the page still holds the work.
+  }
+}
+
+export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSelect, me = "" }: { onClose: () => void; isOwner: boolean; openId?: string | null; page?: boolean; onSelect?: (id: string | null) => void; me?: string }) {
   // The workbench remounts the panel (key) when it asks for another order, so this starts from openId.
   const [selected, setSelected] = useState<string | null>(openId ?? null);
+  const select = useCallback((id: string | null) => {
+    setSelected(id);
+    onSelect?.(id);
+  }, [onSelect]);
   useEffect(() => {
+    if (page) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !selected) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, selected]);
+  }, [onClose, selected, page]);
+  const body = (
+    <section className="mx-auto w-full max-w-5xl rounded-2xl bg-white text-sm text-ink-900 shadow-2xl">
+      {selected ? (
+        <OrderEditor key={selected} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onClose={onClose} onCreated={select} />
+      ) : (
+        <OrderList onOpen={select} onClose={onClose} />
+      )}
+    </section>
+  );
+  if (page) return <main className="px-2 py-3 sm:px-6">{body}</main>;
   return (
     <div role="dialog" aria-modal="true" aria-label="工单" className="fixed inset-0 z-50 overflow-y-auto bg-black/55 px-2 pb-6 pt-[4vh] sm:px-6">
-      <section className="mx-auto w-full max-w-5xl rounded-2xl bg-white text-sm text-ink-900 shadow-2xl">
-        {selected ? (
-          <OrderEditor id={selected} isOwner={isOwner} onBack={() => setSelected(null)} onClose={onClose} />
-        ) : (
-          <OrderList onOpen={setSelected} onClose={onClose} />
-        )}
-      </section>
+      {body}
     </div>
   );
 }
@@ -183,8 +250,10 @@ function OrderList({ onOpen, onClose }: { onOpen: (id: string) => void; onClose:
   }, []);
 
   async function create() {
+    // A customer's order is made when it is first saved, so no empty orders pile up.
+    if (!car) return onOpen(NEW);
     setBusy(true);
-    const answer = await call("/api/workbench/orders", { header: {}, doc: { lines: [] }, note: car ? "新建车队内部单" : "新建", ...(car ? { fleet: car } : {}) });
+    const answer = await call("/api/workbench/orders", { header: {}, doc: { lines: [] }, note: "新建车队内部单", fleet: car });
     setBusy(false);
     if (answer.order) onOpen(answer.order.id);
     else setError(answer.message ?? "没建成");
@@ -354,6 +423,13 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
       </td>
       <td className="px-1 py-1">
         <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
+        {line.kind === "labor" && (
+          <select aria-label={`第 ${index + 1} 行工时来源`} disabled={locked} value={line.source ?? ""} onChange={(e) => onChange({ ...line, source: e.target.value || undefined })} className={`${input} mt-1 text-xs`}>
+            <option value="">工时来源：店内</option>
+            <option value="ALLDATA">ALLDATA</option>
+            <option value="WorldPac">WorldPac</option>
+          </select>
+        )}
         {line.kind === "part" && (
           <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} mt-1 w-full text-xs`} />
         )}
@@ -369,11 +445,11 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
       </td>
       <td className="px-1 py-1 text-center">
         <label className="mr-1 inline-flex items-center gap-0.5 text-xs">
-          <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange({ ...line, gst: e.target.checked })} />
+          <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange(setTax(line, { gst: e.target.checked }))} />
           GST
         </label>
         <label className="inline-flex items-center gap-0.5 text-xs">
-          <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange({ ...line, pst: e.target.checked })} />
+          <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange(setTax(line, { pst: e.target.checked }))} />
           PST
         </label>
       </td>
@@ -413,7 +489,8 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
   );
 }
 
-function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: boolean; onBack: () => void; onClose: () => void }) {
+function OrderEditor({ me, id, isOwner, onBack, onClose, onCreated }: { me: string; id: string; isOwner: boolean; onBack: () => void; onClose: () => void; onCreated: (id: string) => void }) {
+  const isNew = id === NEW;
   const [order, setOrder] = useState<Order | null>(null);
   const [shop, setShop] = useState<Shop>({ gstNumber: "" });
   const [doc, setDoc] = useState<OrderDoc>({ lines: [] });
@@ -429,28 +506,80 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
   const [tab, setTab] = useState<"lines" | "money" | "history">("lines");
   const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
   const loaded = useRef(false);
+  const [customer, setCustomer] = useState<CustomerRecord | null>(null);
+  const [customerFailed, setCustomerFailed] = useState(false);
+  const [customerTry, setCustomerTry] = useState(0);
+  const [lastTyped, setLastTyped] = useState({ field: "", at: 0 });
+  /** Earlier states of the editor, for undo. */
+  const [past, setPast] = useState<Array<{ doc: OrderDoc; header: OrderHeader }>>([]);
+  /** Unsaved work from before someone else saved this order: kept until staff load or drop it. */
+  const [stale, setStale] = useState<Draft | null>(null);
 
   const take = useCallback((answer: OrderAnswer & { status: number }, okText = "") => {
     if (answer.order) {
       setOrder(answer.order);
-      setDoc(current(answer.order).doc);
-      setHeader(headerOf(answer.order));
+      const fresh = { doc: current(answer.order).doc, header: headerOf(answer.order) };
+      // Unsaved work from before (a closed tab, a reload) comes back if the order hasn't moved on since.
+      const draft = okText ? null : readDraft(me, answer.order.id);
+      const restored = draft && draft.version === answer.order.version ? draft : null;
+      setStale(draft && !restored ? draft : null);
+      setDoc(restored?.doc ?? fresh.doc);
+      setHeader(restored?.header ?? fresh.header);
+      setPast(restored ? [fresh] : []);
       if (answer.shop) setShop(answer.shop);
       setError("");
-      setInfo(okText);
+      setInfo(okText || (restored ? "恢复了上次没保存的修改" : ""));
       return true;
     }
     setInfo("");
     setError(answer.message ?? (answer.status === 409 ? "别人刚改过这张工单，请刷新" : "没成功，请再试"));
     return false;
-  }, []);
+  }, [me]);
 
   const reload = useCallback(async () => take(await call(`/api/workbench/orders/${id}`)), [id, take]);
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
-    void reload();
-  }, [reload]);
+    if (!isNew) {
+      void Promise.resolve().then(reload);
+      return;
+    }
+    const blank = blankOrder();
+    const draft = readDraft(me, NEW);
+    void Promise.resolve().then(() => {
+      setOrder(blank);
+      setDoc(draft?.doc ?? { lines: [] });
+      setHeader(draft?.header ?? headerOf(blank));
+      if (draft) {
+        setPast([{ doc: { lines: [] }, header: headerOf(blank) }]);
+        setInfo("恢复了上次没保存的新单");
+      }
+    });
+  }, [reload, isNew]);
+
+  // The saved customer record behind this order (tax exemptions, labor rate, their cars).
+  const customerId = header?.customerId ?? "";
+  useEffect(() => {
+    if (!customerId || customer?.id === customerId) return;
+    let live = true;
+    void fetch(`/api/workbench/customers?id=${encodeURIComponent(customerId)}`)
+      .then((r) => r.json() as Promise<{ customer?: CustomerRecord }>)
+      .then((answer) => {
+        if (!live) return;
+        if (answer.customer) setCustomer(answer.customer);
+        setCustomerFailed(!answer.customer);
+      })
+      .catch(() => live && setCustomerFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [customerId, customer?.id, customerTry]);
+
+  useEffect(() => {
+    if (!order || !header || stale) return;
+    const changed = !sameDoc(doc, current(order).doc) || JSON.stringify(header) !== JSON.stringify(headerOf(order));
+    writeDraft(me, order.id, changed ? { version: order.version, doc, header } : null);
+  }, [me, order, doc, header, stale]);
 
   const totals = useMemo(() => totalsOf(doc), [doc]);
   if (!order || !header) {
@@ -472,22 +601,105 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
   const dirty = docDirty || headerDirty;
   const locked = order.status === "void";
   const paid = paidCents(order.payments);
+  const needsReason = order.status === "completed" || order.status === "closed" || paid !== 0;
+  const record = customer?.id === header.customerId ? customer : null;
+  /** The order has a saved customer whose exemptions and rate aren't known yet. */
+  const awaiting = !!header.customerId && !record;
+  /** Anything that adds priced lines waits for those, or an exempt customer would be taxed. */
+  function customerUnknown() {
+    if (awaiting) setError("客户资料还没读到，加明细前请稍等或点“重试”");
+    return awaiting;
+  }
+
+  /** Every edit on the screen goes through here, so it can be undone. */
+  function change(nextDoc: OrderDoc, nextHeader: OrderHeader = header!, typing = "") {
+    const before = { doc, header: header! };
+    // Keystrokes in one field are one step.
+    const now = clock();
+    if (!typing || typing !== lastTyped.field || now - lastTyped.at > 1500) setPast((p) => [...p.slice(-49), before]);
+    setLastTyped({ field: typing, at: now });
+    setDoc(nextDoc);
+    setHeader(nextHeader);
+  }
+  function undo() {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setPast(past.slice(0, -1));
+    setLastTyped({ field: "", at: 0 });
+    setDoc(last.doc);
+    setHeader(last.header);
+  }
+  /** A new line with the customer's tax exemptions, under a job when given. */
+  function newLine(kind: LineKind, jobId?: string): OrderLine {
+    const rate = kind === "labor" ? (order!.fleet ? laborRateOf(doc, true) : (record?.laborRateCents ?? laborRateOf(doc, false))) : 0;
+    const line = makeLine(kind, kind === "labor" ? "工时" : "", 1, rate);
+    const taxed = record ? applyExemptions({ lines: [line] }, record).lines[0] : line;
+    return { ...taxed, ...(jobId ? { jobId } : {}) };
+  }
+  const addLine = (kind: LineKind, jobId?: string) => {
+    if (!customerUnknown()) change({ ...doc, lines: [...doc.lines, newLine(kind, jobId)] });
+  };
+  const addJob = () => {
+    if (customerUnknown()) return;
+    const job = { id: newLineId(), title: "" };
+    change({ lines: [...doc.lines, newLine("labor", job.id)], jobs: [...(doc.jobs ?? []), job] });
+  };
+  const renameJob = (jobId: string, title: string) => change({ ...doc, jobs: (doc.jobs ?? []).map((j) => (j.id === jobId ? { ...j, title } : j)) }, header!, `job:${jobId}`);
+  const removeJob = (jobId: string) => change({ lines: doc.lines.filter((l) => l.jobId !== jobId), jobs: (doc.jobs ?? []).filter((j) => j.id !== jobId) });
+
+  function pickCustomer(picked: CustomerRecord, vehicle: Vehicle | null) {
+    setCustomer(picked);
+    setCustomerFailed(false);
+    change(retax(doc, picked), headerFor(header!, picked, vehicle));
+  }
+  function clearCustomer() {
+    setCustomer(null);
+    change(retax(doc, null), { ...header!, customerId: "", vehicleId: "", customerName: "", customerPhone: "", customerEmail: "", pstNumber: "", vehicle: "", plate: "", vin: "", odometer: "" });
+  }
+
+  /** Work copied from one of this car's earlier orders, as new lines. */
+  function copyJobs(from: OrderDoc, label: string) {
+    if (customerUnknown()) return;
+    const jobs = [...(doc.jobs ?? [])];
+    const lines: OrderLine[] = [];
+    for (const group of jobGroups(from)) {
+      const copied = group.lines.filter((l) => l.kind !== "discount");
+      if (!copied.length) continue;
+      const job = { id: newLineId(), title: group.job?.title || `来自 ${label}` };
+      jobs.push(job);
+      const fresh = { lines: copied.map((l) => ({ ...setTax(l, { gst: true, pst: true }), id: newLineId(), jobId: job.id })) };
+      lines.push(...(record ? applyExemptions(fresh, record) : fresh).lines);
+    }
+    change({ lines: [...doc.lines, ...lines], jobs });
+  }
   const agentProposal = pendingAgentProposal(order);
 
   async function save() {
+    if ((docDirty || identityChanged(headerOf(order!), header!)) && needsReason && !note.trim()) return setError("这张单已完工或已收款，请先写这次修改的原因");
     setBusy(true);
+    try {
+      localStorage.setItem(STAFF_KEY, JSON.stringify({ technician: header!.technician, advisor: header!.advisor }));
+    } catch {
+      // Only a convenience default.
+    }
+    if (isNew) {
+      const answer = await call("/api/workbench/orders", { header, doc, note: note.trim(), source: "desk" });
+      setBusy(false);
+      if (!answer.order) return setError(answer.message ?? "没建成");
+      writeDraft(me, NEW, null);
+      return onCreated(answer.order.id);
+    }
     // Lines first: if they're refused (a cut that needs the owner, someone else's edit), nothing on screen is lost.
     const edited = header!;
     const base = headerOf(order!);
-    let ok = true;
-    if (docDirty) {
-      ok = take(await call(`/api/workbench/orders/${id}`, { action: "save", baseVersion: order!.version, doc, note: note.trim() || "改明细" }), "已保存为新版本");
-      if (ok) setNote("");
-    }
-    if (ok && headerDirty) {
-      // Only the fields changed here, so a colleague's edit to another field isn't overwritten.
-      const changed = Object.fromEntries((Object.keys(edited) as Array<keyof OrderHeader>).filter((k) => edited[k] !== base[k]).map((k) => [k, edited[k]]));
-      if (!take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存")) setHeader(edited);
+    // Only the fields changed here, so a colleague's edit to another field isn't overwritten.
+    const changed = Object.fromEntries((Object.keys(edited) as Array<keyof OrderHeader>).filter((k) => edited[k] !== base[k]).map((k) => [k, edited[k]]));
+    // A different customer or car goes with the lines, as one version with its reason.
+    if (docDirty || identityChanged(base, edited)) {
+      const body = { action: "save", baseVersion: order!.version, doc, note: note.trim() || (needsReason ? "" : "改明细"), ...(headerDirty ? { header: changed } : {}) };
+      if (take(await call(`/api/workbench/orders/${id}`, body), "已保存为新版本")) setNote("");
+    } else if (headerDirty) {
+      take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存");
     }
     setBusy(false);
   }
@@ -518,7 +730,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
     if (!(cents > 0)) return setError("请填客人要付的总价（含税）");
     const line = lineForTotal(doc, cents, "价格调整（按谈好的总价）");
     if (!line) return setInfo("已经是这个总价了");
-    setDoc({ lines: [...doc.lines, line] });
+    change({ ...doc, lines: [...doc.lines, line] });
     setTarget("");
     setInfo(`已加一行调整，合计 ${dollars(totalsOf({ lines: [...doc.lines, line] }).total)}，记得保存`);
   }
@@ -535,11 +747,15 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
     setPdfBusy(null);
   }
 
-  const setLine = (index: number, line: OrderLine) => setDoc({ lines: doc.lines.map((l, i) => (i === index ? line : l)) });
+  const setLine = (index: number, line: OrderLine) => {
+    const was = doc.lines[index];
+    const typing = was.description !== line.description ? `d:${line.id}` : was.partNumber !== line.partNumber ? `p:${line.id}` : "";
+    change({ ...doc, lines: doc.lines.map((l, i) => (i === index ? line : l)) }, header!, typing);
+  };
   const field = (key: keyof OrderHeader, label: string, wide = false) => (
     <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
       {label}
-      <input value={header[key]} disabled={locked} onChange={(e) => setHeader({ ...header, [key]: e.target.value })} className={input} />
+      <input value={header[key]} disabled={locked} onChange={(e) => change(doc, { ...header, [key]: e.target.value }, key)} className={input} />
     </label>
   );
 
@@ -550,12 +766,12 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
           <button type="button" onClick={onBack} className={btn}>
             ← 列表
           </button>
-          <h2 className="text-base font-semibold">{orderNo(order.number)}</h2>
+          <h2 className="text-base font-semibold">{isNew ? "新单（未保存）" : orderNo(order.number)}</h2>
           <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[order.status]}`}>{STATUS_LABEL[order.status]}</span>
-          <span className="text-xs text-ink-500">第 {order.version} 版</span>
+          {!isNew && <span className="text-xs text-ink-500">第 {order.version} 版</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {NEXT_STATUS[order.status]
+          {(isNew ? [] : NEXT_STATUS[order.status])
             .filter((s) => s !== "void" || isOwner)
             .map((s) => (
               <button
@@ -589,23 +805,63 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
         </p>
       )}
 
-      <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
-      <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
-      <PayBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+      {stale && (
+        <p className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[color:var(--cm-warn-bg)] px-3 py-2 text-[color:var(--cm-warn)]">
+          你有没保存的修改，但这张单后来被改过了。
+          <button type="button" onClick={() => (change(stale.doc, stale.header), setStale(null))} className={btn}>
+            载入我的修改
+          </button>
+          <button type="button" onClick={() => setStale(null)} className={btn}>
+            丢掉
+          </button>
+        </p>
+      )}
+      {!isNew && (
+        <>
+          <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
+          <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+          <PayBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+        </>
+      )}
+
+      {awaiting && customerFailed && (
+        <p role="alert" className="mx-4 mt-3 flex flex-wrap items-center gap-2 text-[color:var(--cm-bad)]">
+          客户资料没读到，读到之前不能加明细。
+          <button type="button" onClick={() => (setCustomerFailed(false), setCustomerTry((n) => n + 1))} className={btn}>
+            重试
+          </button>
+          {!locked && (
+            <button type="button" onClick={clearCustomer} className={btn}>
+              换客户
+            </button>
+          )}
+        </p>
+      )}
+      {!order.fleet && <OrderCustomerBox customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
 
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
-        {field("customerName", "客人")}
-        {field("customerPhone", "电话")}
-        {field("customerEmail", "邮箱", true)}
-        {field("vehicle", "车辆", true)}
-        {field("plate", "车牌")}
         {field("odometer", "里程")}
-        {field("vin", "VIN", true)}
-        {field("notes", "备注（内部）", true)}
+        {field("technician", "技师")}
+        {field("advisor", "服务顾问")}
+        {field("notes", "备注（内部）")}
       </div>
+      {/* The order's own copy of the details; a saved customer fills these in. */}
+      <details className="px-4 pb-2" open={!header.customerId && !isNew}>
+        <summary className="cursor-pointer text-xs text-ink-600">单上印的客人和车辆信息</summary>
+        <div className="mt-2 grid gap-3 sm:grid-cols-4">
+          {field("customerName", "客人")}
+          {field("customerPhone", "电话")}
+          {field("customerEmail", "邮箱", true)}
+          {field("vehicle", "车辆", true)}
+          {field("plate", "车牌")}
+          {field("vin", "VIN")}
+          {field("pstNumber", "PST 号")}
+        </div>
+      </details>
+      {header.vehicleId && !locked && <VehicleHistory vehicleId={header.vehicleId} currentId={order.id} onCopy={copyJobs} />}
 
       <nav className="flex gap-1 border-b border-ink-100 px-4" aria-label="工单内容">
-        {(
+        {!isNew && (
           [
             ["lines", "明细和价格"],
             ["money", `收款${order.payments.length ? `（${order.payments.length}）` : ""}`],
@@ -641,7 +897,8 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                   type="button"
                   onClick={() => {
                     if (docDirty && !window.confirm("表格里还有没保存的修改，用 agent 的建议替换掉吗？")) return;
-                    setDoc(agentProposal.doc);
+                    if (customerUnknown()) return;
+                    change(retax(agentProposal.doc, record));
                     setNote(`采用 ${agentProposal.agent} 的建议${agentProposal.note ? `：${agentProposal.note}` : ""}`.slice(0, 500));
                     setInfo("已改到下面的表格里，核对后点“保存”");
                   }}
@@ -655,7 +912,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
               </div>
             </div>
           )}
-          {!locked && (
+          {!locked && !isNew && (
             <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
               <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
                 🤖 用一句话改：例如“打九折”“工时减半”“总共 500 含税”“去掉第 2 行”“机油加一瓶 $15”
@@ -680,7 +937,8 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                     <button
                       type="button"
                       onClick={() => {
-                        setDoc(proposal.doc);
+                        if (customerUnknown()) return;
+                        change(retax(proposal.doc, record));
                         setNote(proposal.summary || ask);
                         setProposal(null);
                         setAiText("");
@@ -715,13 +973,45 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
-                {doc.lines.map((line, index) => (
-                  <LineRow key={`${line.id}:${line.unitCents}:${line.qty}:${line.kind}`} line={line} index={index} locked={locked} onChange={(l) => setLine(index, l)} onRemove={() => setDoc({ lines: doc.lines.filter((_, i) => i !== index) })} />
+                {jobGroups(doc).map(({ job, lines }) => (
+                  <Fragment key={job?.id ?? "loose"}>
+                    {(job || (doc.jobs?.length ?? 0) > 0) && (
+                      <tr data-testid="job-row" className="bg-slate-50">
+                        <td colSpan={6} className="px-2 py-1.5">
+                          {job ? (
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <input aria-label="维修项目名称" disabled={locked} value={job.title} placeholder="维修项目，例如 换前刹车片和碟" onChange={(e) => renameJob(job.id, e.target.value)} className={`${input} min-w-0 flex-1 font-semibold`} />
+                              {!locked &&
+                                (["labor", "part"] as LineKind[]).map((kind) => (
+                                  <button key={kind} type="button" onClick={() => addLine(kind, job.id)} className={btn}>
+                                    + {KIND_LABEL[kind]}
+                                  </button>
+                                ))}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold text-ink-500">其他（未分项目）</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{dollars(lines.reduce((sum, l) => sum + lineAmount(l), 0))}</td>
+                        <td className="px-1 py-1.5 text-right">
+                          {job && !locked && (
+                            <button type="button" onClick={() => removeJob(job.id)} aria-label={`删除维修项目 ${job.title}`} className="rounded px-2 text-ink-400 hover:text-[color:var(--cm-bad)]">
+                              ✕
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    {lines.map((line) => {
+                      const index = doc.lines.indexOf(line);
+                      return <LineRow key={`${line.id}:${line.unitCents}:${line.qty}:${line.kind}`} line={line} index={index} locked={locked} onChange={(l) => setLine(index, l)} onRemove={() => change({ ...doc, lines: doc.lines.filter((_, i) => i !== index) })} />;
+                    })}
+                  </Fragment>
                 ))}
-                {doc.lines.length === 0 && (
+                {doc.lines.length === 0 && !doc.jobs?.length && (
                   <tr>
                     <td colSpan={8} className="px-2 py-4 text-center text-ink-500">
-                      还没有明细，用下面的按钮加一行。
+                      还没有明细，用下面的按钮加维修项目或一行。
                     </td>
                   </tr>
                 )}
@@ -731,19 +1021,25 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
 
           {!locked && (
             <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={addJob} className={primary}>
+                + 维修项目
+              </button>
               {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
-                <button key={kind} type="button" onClick={() => setDoc({ lines: [...doc.lines, makeLine(kind, kind === "labor" ? "工时" : "", 1, kind === "labor" ? laborRateOf(doc, order.fleet !== null) : 0)] })} className={btn}>
+                <button key={kind} type="button" onClick={() => addLine(kind)} className={btn}>
                   + {KIND_LABEL[kind]}
                 </button>
               ))}
+              <a href="https://my.alldata.com" target="_blank" rel="noreferrer" className={btn}>
+                打开 ALLDATA ↗
+              </a>
               <span className="ml-2 text-xs text-ink-500">整单税：</span>
-              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, gst: true, pst: true })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: true, pst: true })) })} className={btn}>
                 全收
               </button>
-              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, pst: false })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { pst: false })) })} className={btn}>
                 免 PST
               </button>
-              <button type="button" onClick={() => setDoc({ lines: doc.lines.map((l) => ({ ...l, gst: false, pst: false })) })} className={btn}>
+              <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: false, pst: false })) })} className={btn}>
                 全免
               </button>
             </div>
@@ -762,12 +1058,17 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder="这次改了什么（选填）" className={`${input} w-56`} />
+                  <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason ? "修改原因（必填）" : "这次改了什么（选填）"} className={`${input} w-56`} />
                   <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
-                    {busy ? "保存中…" : dirty ? "保存" : "已保存"}
+                    {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}
                   </button>
+                  {past.length > 0 && (
+                    <button type="button" onClick={undo} className={btn}>
+                      撤销一步
+                    </button>
+                  )}
                   {dirty && (
-                    <button type="button" onClick={() => (setDoc(saved.doc), setHeader(headerOf(order)))} className={btn}>
+                    <button type="button" onClick={() => change(saved.doc, headerOf(order))} className={btn}>
                       撤销修改
                     </button>
                   )}
@@ -779,7 +1080,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
             <TotalsBox totals={totals} paid={paid} />
           </div>
 
-          <div className="flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
+          <div hidden={isNew} className="flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
             {(
               [
                 ["estimate", "估价单 PDF"],
@@ -813,7 +1114,7 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
                 <span className="flex items-center gap-2">
                   <span className="tabular-nums">{dollars(v.totals.total)}</span>
                   {v.version !== order.version && !locked && (
-                    <button type="button" onClick={() => (setDoc(v.doc), setNote(`恢复到第 ${v.version} 版`), setTab("lines"))} className={btn}>
+                    <button type="button" onClick={() => (change(v.doc), setNote(`恢复到第 ${v.version} 版`), setTab("lines"))} className={btn}>
                       用这版
                     </button>
                   )}
@@ -831,6 +1132,53 @@ function OrderEditor({ id, isOwner, onBack, onClose }: { id: string; isOwner: bo
         </div>
       )}
     </div>
+  );
+}
+
+/** This car's earlier orders; their work can be copied onto this one. */
+function VehicleHistory({ vehicleId, currentId, onCopy }: { vehicleId: string; currentId: string; onCopy: (doc: OrderDoc, label: string) => void }) {
+  const [rows, setRows] = useState<OrderSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const latestCopy = useRef(onCopy);
+  useEffect(() => {
+    latestCopy.current = onCopy;
+  });
+  useEffect(() => {
+    let live = true;
+    void call(`/api/workbench/orders?vehicle=${encodeURIComponent(vehicleId)}&status=`).then((answer) => {
+      if (live) setRows(answer.orders ?? []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [vehicleId]);
+  const earlier = rows.filter((o) => o.id !== currentId && o.status !== "void");
+  if (!earlier.length) return null;
+  async function copy(row: OrderSummary) {
+    setBusy(true);
+    const answer = await call(`/api/workbench/orders/${row.id}`);
+    setBusy(false);
+    if (answer.order) latestCopy.current(current(answer.order).doc, orderNo(row.number));
+  }
+  return (
+    <details className="px-4 pb-2" data-testid="vehicle-history">
+      <summary className="cursor-pointer text-xs text-ink-600">这辆车的历史单（{earlier.length}）</summary>
+      <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100">
+        {earlier.slice(0, 10).map((o) => (
+          <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+            <span>
+              <b>{orderNo(o.number)}</b>
+              <span className="ml-2 text-xs text-ink-500">
+                {when(o.updatedAt)} · {STATUS_LABEL[o.status]} · {dollars(o.totalCents)}
+              </span>
+            </span>
+            <button type="button" disabled={busy} onClick={() => void copy(o)} className={btn}>
+              复制项目
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -1135,12 +1483,14 @@ function ApprovalBox({
   dirty: boolean;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
-  const [url, setUrl] = useState("");
+  const [made, setMade] = useState({ url: "", hash: "" });
   const [working, setWorking] = useState(false);
   const [copied, setCopied] = useState(false);
   const link = currentLink(order);
   const [openedAt] = useState(() => Date.now());
   const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  // A cancelled or replaced link must not stay on screen to be sent.
+  const url = live && live.hash === made.hash ? made.url : "";
   const answer = customerAnswer(order);
   if (order.fleet || (order.status !== "estimate" && !answer)) return null;
 
@@ -1152,7 +1502,7 @@ function ApprovalBox({
     setWorking(false);
     if (!onAnswer(reply, cancel ? "已取消批准链接" : `已生成客人批准链接（${APPROVAL_DAYS} 天有效），复制后发给客人`)) return;
     setCopied(false);
-    setUrl(reply.link ? approvalUrl(reply.link.token) : "");
+    setMade({ url: reply.link ? approvalUrl(reply.link.token) : "", hash: (reply.order && currentLink(reply.order)?.hash) || "" });
   }
 
   async function copy() {
@@ -1217,12 +1567,13 @@ function PayBox({
   dirty: boolean;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
-  const [url, setUrl] = useState("");
+  const [made, setMade] = useState({ url: "", hash: "" });
   const [working, setWorking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const link = currentLink(order, PAY_LINK_EVENT);
   const live = link && Date.parse(link.expires) > openedAt ? link : null;
+  const url = live && live.hash === made.hash ? made.url : "";
   const balance = balanceCents(order);
   if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
   if (balance <= 0 && !live) return null;
@@ -1237,7 +1588,7 @@ function PayBox({
     setWorking(false);
     if (!onAnswer(reply, cancel ? "已取消付款链接" : `已生成付款链接（${PAY_DAYS} 天有效），把提醒发给客人`)) return;
     setCopied(false);
-    setUrl(reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "");
+    setMade({ url: reply.link ? `${/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? window.location.origin : BASE_URL}/pay/${reply.link.token}` : "", hash: (reply.order && currentLink(reply.order, PAY_LINK_EVENT)?.hash) || "" });
   }
 
   async function copy() {

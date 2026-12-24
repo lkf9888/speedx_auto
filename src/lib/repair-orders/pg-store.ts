@@ -10,6 +10,8 @@
  * local throwaway database.
  */
 import pg from "pg";
+import type { Customer, CustomerInput, CustomerRecord, Vehicle, VehicleInput } from "./customers";
+import { phoneKey } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
@@ -78,7 +80,52 @@ interface OrderRow {
   completed_by: string | null;
   fleet_car_id: string;
   fleet_label: string;
+  customer_id: string | null;
+  vehicle_id: string | null;
+  technician: string;
+  advisor: string;
+  pst_number: string;
 }
+
+interface CustomerRow {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  pst_number: string;
+  gst_exempt: boolean;
+  pst_exempt: boolean;
+  labor_rate_cents: number | null;
+  notes: string;
+  active: boolean;
+}
+
+interface VehicleRow {
+  id: string;
+  customer_id: string;
+  description: string;
+  plate: string;
+  vin: string;
+  odometer: string;
+  active: boolean;
+}
+
+const customerOf = (r: CustomerRow): Customer => ({
+  id: r.id,
+  name: r.name,
+  phone: r.phone,
+  email: r.email,
+  address: r.address,
+  pstNumber: r.pst_number,
+  gstExempt: r.gst_exempt,
+  pstExempt: r.pst_exempt,
+  laborRateCents: r.labor_rate_cents,
+  notes: r.notes,
+  active: r.active,
+});
+const vehicleOf = (r: VehicleRow): Vehicle => ({ id: r.id, customerId: r.customer_id, description: r.description, plate: r.plate, vin: r.vin, odometer: r.odometer, active: r.active });
+const likeEscape = (value: string) => `%${value.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 const fleetOf = (r: Pick<OrderRow, "fleet_car_id" | "fleet_label">): FleetLink | null => (r.fleet_car_id ? { carId: r.fleet_car_id, label: r.fleet_label || r.fleet_car_id } : null);
 
@@ -115,6 +162,77 @@ export class PgOrderStore implements OrderStore {
     }
   }
 
+  private async records(c: Client, customers: CustomerRow[]): Promise<CustomerRecord[]> {
+    if (!customers.length) return [];
+    const { rows } = await c.query<VehicleRow>(`SELECT * FROM repair_vehicle WHERE active AND customer_id = ANY($1) ORDER BY created_at`, [customers.map((r) => r.id)]);
+    return customers.map((r) => ({ ...customerOf(r), vehicles: rows.filter((v) => v.customer_id === r.id).map(vehicleOf) }));
+  }
+
+  async searchCustomers(search: string, limit: number): Promise<CustomerRecord[]> {
+    const q = search.trim();
+    if (!q) return [];
+    return this.tx(async (c) => {
+      const bare = plateKey(q);
+      const phone = phoneKey(q);
+      const { rows } = await c.query<CustomerRow>(
+        `SELECT * FROM repair_customer k
+          WHERE k.active AND (k.name ILIKE $1 OR k.email ILIKE $1 OR ($2 <> '' AND k.phone_key LIKE $2)
+             OR EXISTS (SELECT 1 FROM repair_vehicle v WHERE v.tenant_id = k.tenant_id AND v.customer_id = k.id AND v.active
+                          AND (v.vin ILIKE $1 OR ($3 <> '' AND regexp_replace(v.plate, '[\\s-]', '', 'g') ILIKE $3))))
+          ORDER BY k.updated_at DESC LIMIT $4`,
+        [likeEscape(q), phone.length >= 3 && /^[\d\s()+.-]+$/.test(q) ? likeEscape(phone) : "", bare.length >= 3 ? likeEscape(bare) : "", Math.min(50, Math.max(1, limit))],
+      );
+      return this.records(c, rows);
+    });
+  }
+
+  private async loadCustomer(c: Client, id: string): Promise<CustomerRecord | null> {
+    if (!UUID.test(id)) return null;
+    const { rows } = await c.query<CustomerRow>(`SELECT * FROM repair_customer WHERE id = $1`, [id]);
+    return (await this.records(c, rows))[0] ?? null;
+  }
+
+  async getCustomer(id: string): Promise<CustomerRecord | null> {
+    return this.tx((c) => this.loadCustomer(c, id));
+  }
+
+  async saveCustomer(input: CustomerInput, by: string, id?: string): Promise<CustomerRecord | null> {
+    if (id && !UUID.test(id)) return null;
+    return this.tx(async (c) => {
+      const values = [input.name, input.phone, phoneKey(input.phone), input.email, input.address, input.pstNumber, input.gstExempt, input.pstExempt, input.laborRateCents, input.notes, input.active];
+      const { rows } = id
+        ? await c.query<{ id: string }>(
+            `UPDATE repair_customer SET name=$2, phone=$3, phone_key=$4, email=$5, address=$6, pst_number=$7, gst_exempt=$8, pst_exempt=$9, labor_rate_cents=$10, notes=$11, active=$12, updated_at=now()
+              WHERE id=$1 RETURNING id`,
+            [id, ...values],
+          )
+        : await c.query<{ id: string }>(
+            `INSERT INTO repair_customer (tenant_id, name, phone, phone_key, email, address, pst_number, gst_exempt, pst_exempt, labor_rate_cents, notes, active, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+            [this.config.tenantId, ...values, by],
+          );
+      return rows[0] ? this.loadCustomer(c, rows[0].id) : null;
+    });
+  }
+
+  async saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<CustomerRecord | null> {
+    if (!UUID.test(customerId) || (id && !UUID.test(id))) return null;
+    return this.tx(async (c) => {
+      if (!(await this.loadCustomer(c, customerId))) return null;
+      const values = [input.description, input.plate, input.vin, input.odometer, input.active];
+      let savedVehicleId = id;
+      if (id) {
+        const done = await c.query(`UPDATE repair_vehicle SET description=$3, plate=$4, vin=$5, odometer=$6, active=$7, updated_at=now() WHERE id=$1 AND customer_id=$2 RETURNING id`, [id, customerId, ...values]);
+        if (!done.rows[0]) return null;
+      } else {
+        const added = await c.query<{ id: string }>(`INSERT INTO repair_vehicle (tenant_id, customer_id, description, plate, vin, odometer, active, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [this.config.tenantId, customerId, ...values, by]);
+        savedVehicleId = added.rows[0]?.id;
+      }
+      const record = await this.loadCustomer(c, customerId);
+      return record ? { ...record, savedVehicleId } : null;
+    });
+  }
+
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
     return this.tx(async (c) => {
       const params: unknown[] = [];
@@ -128,6 +246,11 @@ export class PgOrderStore implements OrderStore {
       else if (query.fleet) {
         params.push(query.fleet);
         where.push(`o.fleet_car_id = $${params.length}`);
+      }
+      if (query.vehicleId) {
+        if (!UUID.test(query.vehicleId)) return [];
+        params.push(query.vehicleId);
+        where.push(`o.vehicle_id = $${params.length}`);
       }
       const q = query.search.trim();
       if (q) {
@@ -182,6 +305,11 @@ export class PgOrderStore implements OrderStore {
       vin: r.vin,
       odometer: r.odometer,
       notes: r.notes,
+      customerId: r.customer_id ?? "",
+      vehicleId: r.vehicle_id ?? "",
+      technician: r.technician,
+      advisor: r.advisor,
+      pstNumber: r.pst_number,
       source: r.source,
       version: r.version,
       createdBy: r.created_by,
@@ -232,9 +360,9 @@ export class PgOrderStore implements OrderStore {
       const h = input.header;
       const totals = totalsOf(input.doc);
       const inserted = await c.query<{ id: string }>(
-        `INSERT INTO repair_order (tenant_id, number, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by, fleet_car_id, fleet_label)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, totals.total, by, input.fleet?.carId ?? "", input.fleet?.label ?? ""],
+        `INSERT INTO repair_order (tenant_id, number, customer_name, customer_phone, customer_email, vehicle, plate, vin, odometer, notes, source, total_cents, created_by, fleet_car_id, fleet_label, customer_id, vehicle_id, technician, advisor, pst_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+        [tid, rows[0].n, h.customerName, h.customerPhone, h.customerEmail, h.vehicle, h.plate, h.vin, h.odometer, h.notes, input.source, totals.total, by, input.fleet?.carId ?? "", input.fleet?.label ?? "", h.customerId || null, h.vehicleId || null, h.technician, h.advisor, h.pstNumber],
       );
       const id = inserted.rows[0].id;
       await this.addVersion(c, id, 1, input.doc, input.note, by);
@@ -265,6 +393,11 @@ export class PgOrderStore implements OrderStore {
         set("vin", h.vin);
         set("odometer", h.odometer);
         set("notes", h.notes);
+        set("customer_id", h.customerId || null);
+        set("vehicle_id", h.vehicleId || null);
+        set("technician", h.technician);
+        set("advisor", h.advisor);
+        set("pst_number", h.pstNumber);
       }
       if (change.status) set("status", change.status);
       if (change.fleet !== undefined) {
@@ -290,13 +423,9 @@ export class PgOrderStore implements OrderStore {
           [tid, id, p.amountCents, p.method, p.reference, p.note, p.reverses, p.receivedAt, by],
         );
       }
-      await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,$3,$4,$5)`, [
-        tid,
-        id,
-        change.event.kind,
-        JSON.stringify(change.event.detail),
-        by,
-      ]);
+      for (const event of [change.event, ...(change.also ?? [])]) {
+        await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,$3,$4,$5)`, [tid, id, event.kind, JSON.stringify(event.detail), by]);
+      }
       return (await this.load(c, id, false))!;
     });
   }

@@ -3,6 +3,7 @@
  * the whole job; every edit is a new version, nothing is deleted (an order is
  * voided, a wrong payment is reversed by a negative one). Safe for the browser.
  */
+import { phoneKey } from "./customers";
 import type { OrderDoc, Totals } from "./doc";
 
 export const STATUSES = ["estimate", "approved", "in_progress", "completed", "closed", "void"] as const;
@@ -46,6 +47,13 @@ export interface OrderHeader {
   vin: string;
   odometer: string;
   notes: string;
+  /** The saved customer and vehicle records this order is for; "" when none. The text fields above stay as the order's own snapshot. */
+  customerId: string;
+  vehicleId: string;
+  technician: string;
+  advisor: string;
+  /** The customer's PST number, printed on the documents. */
+  pstNumber: string;
 }
 export const HEADER_LIMITS: Record<keyof OrderHeader, number> = {
   customerName: 120,
@@ -56,6 +64,11 @@ export const HEADER_LIMITS: Record<keyof OrderHeader, number> = {
   vin: 20,
   odometer: 20,
   notes: 4000,
+  customerId: 36,
+  vehicleId: 36,
+  technician: 80,
+  advisor: 80,
+  pstNumber: 30,
 };
 
 export interface OrderVersion {
@@ -179,6 +192,22 @@ export const balanceCents = (order: Order): number => current(order).totals.tota
 /** "SX-1001": the number on every document. */
 export const orderNo = (number: number): string => `SX-${number}`;
 
+export const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The order is being pointed at a different customer or car (not just having
+ * blanks filled in). Links already sent to the first one must stop working.
+ */
+export function identityChanged(before: OrderHeader, after: OrderHeader): boolean {
+  if ((["customerId", "vehicleId", "customerName", "plate", "vin"] as const).some((k) => before[k] !== "" && before[k] !== after[k])) return true;
+  const contact = (h: OrderHeader) => ({ name: h.customerName, phone: phoneKey(h.customerPhone), email: h.customerEmail.trim().toLowerCase() });
+  const was = contact(before);
+  const now = contact(after);
+  if ((was.phone && was.phone !== now.phone) || (was.email && was.email !== now.email)) return true;
+  // A saved customer put on an order that had none: only the same phone or email shows it's the same person.
+  return !before.customerId && !!after.customerId && !(["phone", "email"] as const).some((k) => was[k] !== "" && was[k] === now[k]);
+}
+
 export function readHeader(raw: unknown, base?: OrderHeader): OrderHeader {
   const row = (raw ?? {}) as Record<string, unknown>;
   // Only the header's own fields: base may be a whole order.
@@ -187,6 +216,8 @@ export function readHeader(raw: unknown, base?: OrderHeader): OrderHeader {
   for (const key of Object.keys(HEADER_LIMITS) as Array<keyof OrderHeader>) {
     if (typeof row[key] !== "string") continue;
     const value = key === "notes" ? (row[key] as string).trim() : (row[key] as string).replace(/\s+/g, " ").trim();
+    // A record link is a UUID or nothing; anything else would only fail in the database.
+    if ((key === "customerId" || key === "vehicleId") && value && !RECORD_ID.test(value)) continue;
     out[key] = (key === "plate" || key === "vin" ? value.toUpperCase() : value).slice(0, HEADER_LIMITS[key]);
   }
   return out;
