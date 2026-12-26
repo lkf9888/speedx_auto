@@ -66,8 +66,10 @@ export const lineAmount = (line: Pick<OrderLine, "qty" | "unitCents">): number =
 
 /** Lines that bring a price to an agreed number ("一口价") carry this source: they are not work, and a new one replaces them. */
 export const FLAT_SOURCE = "一口价";
+/** An agreed-price line. Only a discount or a fee can be one: the tag means nothing on parts and labor. */
+const isFlat = (line: OrderLine): boolean => line.source === FLAT_SOURCE && (line.kind === "discount" || line.kind === "fee");
 /** The work and parts a percentage is taken off: not discounts, not price adjustments. */
-const isPriced = (line: OrderLine): boolean => line.kind !== "discount" && line.source !== FLAT_SOURCE;
+const isPriced = (line: OrderLine): boolean => line.kind !== "discount" && !isFlat(line);
 
 function pricedBase(doc: OrderDoc): { all: number; gst: number; pst: number } {
   const base = { all: 0, gst: 0, pst: 0 };
@@ -176,7 +178,7 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
       ...(row.gst === false && row.gstExempted === true ? { gstExempted: true as const } : {}),
       ...(row.pst === false && row.pstExempted === true ? { pstExempted: true as const } : {}),
       ...(jobs.some((j) => j.id === row.jobId) ? { jobId: row.jobId as string } : {}),
-      ...(text(row.source, 40) ? { source: text(row.source, 40) } : {}),
+      ...(text(row.source, 40) && (text(row.source, 40) !== FLAT_SOURCE || kind === "discount" || kind === "fee") ? { source: text(row.source, 40) } : {}),
     });
   }
   return { doc: syncPercent({ lines: out, ...(jobs.length ? { jobs } : {}) }) };
@@ -255,7 +257,7 @@ export function lineForTotal(doc: OrderDoc, targetCents: number, description = "
 }
 
 /** The doc without any earlier agreed-price line. */
-export const withoutFlat = (doc: OrderDoc): OrderDoc => syncPercent({ ...doc, lines: doc.lines.filter((l) => l.source !== FLAT_SOURCE) });
+export const withoutFlat = (doc: OrderDoc): OrderDoc => syncPercent({ ...doc, lines: doc.lines.filter((l) => !isFlat(l)) });
 
 type TaxGroup = { gst: boolean; pst: boolean; gstExempted?: true; pstExempted?: true; base: number };
 /** Lines added up by how they are taxed. */
@@ -299,6 +301,31 @@ export function withFlatSubtotal(doc: OrderDoc, targetCents: number): OrderDoc |
   return { ...bare, lines: [...bare.lines, ...added] };
 }
 
+/**
+ * The doc brought to an agreed total after tax, replacing an earlier agreed
+ * price. When the work is taxed more than one way the difference is shared as
+ * 一口价 does, so no tax is taken off more than the lines that pay it.
+ */
+export function withFlatTotal(doc: OrderDoc, targetCents: number, description?: string): OrderDoc {
+  const bare = withoutFlat(doc);
+  if (taxGroups(bare.lines.filter(isPriced)).filter((g) => g.base > 0).length < 2) {
+    const line = lineForTotal(bare, targetCents, description);
+    return line ? { ...bare, lines: [...bare.lines, line] } : bare;
+  }
+  // The total rises with the subtotal: the highest subtotal that doesn't pass the target.
+  const at = (subtotal: number) => withFlatSubtotal(bare, subtotal)!;
+  let low = 0;
+  let high = targetCents;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (totalsOf(at(mid)).total <= targetCents) low = mid;
+    else high = mid - 1;
+  }
+  // Rounding by group can leave the exact cent a step or two away.
+  for (let step = 0; step <= 3; step++) for (const near of [low + step, low - step]) if (near >= 0 && totalsOf(at(near)).total === targetCents) return at(near);
+  return at(low);
+}
+
 export type DiscountScope = "all" | "labor" | "parts";
 
 /**
@@ -330,8 +357,15 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
   const same = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
   // Price adjustments (一口价) are netted with the discounts below, not matched as work.
   const removed = before.lines.filter((l) => isPriced(l) && !kept.has(l.id));
+  // Work relabelled as a price adjustment, in place or removed and added back, is still work.
+  const lines = after.lines.map((l) => {
+    if (l.kind !== "fee" || !isFlat(l)) return l;
+    const was = old.get(l.id);
+    const disguised = was ? isPriced(was) : removed.some((r) => r.kind === "fee" && same(r.description) === same(l.description));
+    return disguised ? { ...l, source: undefined } : l;
+  });
   let cut = 0;
-  for (const line of after.lines) {
+  for (const line of lines) {
     if (!isPriced(line)) continue;
     const was = old.get(line.id);
     if (was && isPriced(was)) {
@@ -350,7 +384,7 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
   }
   // Money off: discounts, less any upward adjustment. Taking an adjustment away is a cut like adding a discount.
   const discounts = (doc: OrderDoc) => doc.lines.filter((l) => !isPriced(l)).reduce((sum, l) => sum - lineAmount(l), 0);
-  cut += Math.max(0, discounts(after) - discounts(before));
+  cut += Math.max(0, discounts({ lines }) - discounts(before));
   return cut;
 }
 

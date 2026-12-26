@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CustomerBook } from "@/components/workbench/OrderCustomerBox";
 import { RepairOrdersPanel } from "@/components/workbench/RepairOrdersPanel";
 import { handleCustomers } from "@/lib/repair-orders/customers-http";
-import { makeLine, needsOwner, priceCut, readDoc, syncPercent, totalsOf, withFlatSubtotal, type OrderDoc } from "@/lib/repair-orders/doc";
+import { makeLine, needsOwner, priceCut, readDoc, syncPercent, totalsOf, withFlatSubtotal, withFlatTotal, type OrderDoc } from "@/lib/repair-orders/doc";
 import { handleOrder, handleOrders, type OrdersDeps } from "@/lib/repair-orders/http";
 import { MemoryOrderStore } from "@/lib/repair-orders/store";
 import { applyOps, readOps } from "@/lib/repair-orders/ops";
@@ -88,6 +88,29 @@ describe("一口价", () => {
     expect(totalsOf(flat).subtotal).toBe(20001);
     expect(flat.lines.filter((l) => l.source === "一口价").map((l) => l.pst)).toEqual([true, false]);
     expect(withFlatSubtotal({ lines: [] }, 100)).toBeNull();
+  });
+});
+
+describe("no way round the owner through the price-adjustment tag", () => {
+  const before = { lines: [{ ...makeLine("part", "Turbo", 1, 50000), id: "p1" }, { ...makeLine("fee", "Shop supplies", 1, 50000), id: "f1" }] };
+  it("counts a tagged line that was work as work", () => {
+    for (const id of ["p1", "f1"]) {
+      const read = readDoc({ lines: before.lines.map((l) => (l.id === id ? { ...l, unitCents: 10000, source: "一口价" } : l)) });
+      expect("doc" in read && priceCut(before, read.doc)).toBe(40000);
+    }
+    const readded = { lines: [before.lines[0], { ...makeLine("fee", "Shop supplies", 1, 10000), source: "一口价" }] };
+    expect(priceCut(before, readded)).toBe(40000);
+  });
+});
+
+describe("an agreed total on work taxed two ways", () => {
+  it("lands on the total, again and again", () => {
+    const d = { lines: [makeLine("part", "a", 1, 10000), { ...makeLine("labor", "b", 1, 90000), gst: false, pst: false }] };
+    const first = withFlatSubtotal(d, 20000)!;
+    expect(totalsOf(first).total).toBe(20240);
+    expect(totalsOf(withFlatTotal(first, 20240)).total).toBe(20240);
+    expect(totalsOf(withFlatTotal(first, 50000)).total).toBeLessThanOrEqual(50000);
+    expect(totalsOf(withFlatTotal(first, 50000)).total).toBeGreaterThan(49997);
   });
 });
 

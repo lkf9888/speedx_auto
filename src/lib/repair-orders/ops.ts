@@ -7,14 +7,13 @@
 import {
   KIND_LABEL,
   LINE_KINDS,
-  lineForTotal,
   makeLine,
   newLineId,
   percentDiscountLines,
   syncPercent,
   toCents,
   withFlatSubtotal,
-  withoutFlat,
+  withFlatTotal,
   type DiscountScope,
   type LineKind,
   type OrderDoc,
@@ -124,9 +123,7 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
       case "target_total_after_tax": {
         if (!(op.amount > 0)) return { error: "目标金额要大于 0" };
         // A new agreed price replaces the last one, measured on the percentages as they now stand.
-        const bare = withoutFlat({ ...doc, lines });
-        const line = lineForTotal(bare, toCents(op.amount), op.description.trim() || "价格调整");
-        lines = line ? [...bare.lines, line] : bare.lines;
+        lines = withFlatTotal({ ...doc, lines }, toCents(op.amount), op.description.trim() || "价格调整").lines;
         break;
       }
       case "target_subtotal": {

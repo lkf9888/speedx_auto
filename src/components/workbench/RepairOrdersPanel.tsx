@@ -16,11 +16,10 @@ import {
   KIND_LABEL,
   LINE_KINDS,
   lineAmount,
-  lineForTotal,
   makeLine,
   syncPercent,
   withFlatSubtotal,
-  withoutFlat,
+  withFlatTotal,
   FLAT_SOURCE,
   totalsOf,
   type LineKind,
@@ -1083,9 +1082,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const cents = Math.round(Number(target) * 100);
     if (!(cents > 0)) return setError("请填客人要付的总价（含税）");
     // A second agreed price replaces the first one.
-    const bare = withoutFlat(doc);
-    const line = lineForTotal(bare, cents, "价格调整（按谈好的总价）");
-    const next = line ? { ...bare, lines: [...bare.lines, line] } : bare;
+    const next = withFlatTotal(doc, cents, "价格调整（按谈好的总价）");
     if (sameDoc(next, doc)) return setInfo("已经是这个总价了");
     change(next);
     setError("");
