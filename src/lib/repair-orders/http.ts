@@ -25,6 +25,7 @@ import {
   identityChanged,
   METHOD_LABEL,
   NEXT_STATUS,
+  orderNo,
   PAYMENT_METHODS,
   paidCents,
   readFleet,
@@ -43,6 +44,9 @@ import { cancelApprovalLink, newApprovalLink } from "./approval-http";
 import { cloverConfig } from "./clover";
 import { cancelPayLink, newPayLink } from "./pay-http";
 import { PAY_LINK_EVENT } from "./payment-link";
+import { BASE_URL } from "@/lib/site-routes";
+import { createBillMailer, type BillMailer } from "./bill-mailer";
+import { billEmail, billKind, canAttachPayLink } from "./bill-text";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -54,6 +58,8 @@ export interface OrdersDeps {
   now?: () => Date;
   /** Clover is set up, so pay links work; read from the environment when left out. */
   cloverReady?: () => boolean;
+  /** Sends bill emails; read from the environment when left out, null when there is none. */
+  billMailer?: BillMailer | null;
 }
 
 let anthropic: MessagesClient | undefined;
@@ -243,7 +249,9 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         }
         // Finished and already paid in full: nothing left to collect, so it closes by itself.
         const settled = to === "completed" && order.status !== "closed" && !order.fleet && paidCents(order.payments) > 0 && balanceCents(order) === 0;
-        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } } };
+        // No longer finished: the bill may change, so a pay link already sent stops working.
+        const reopened = to !== "completed" && to !== "closed";
+        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } }, also: cancelLinks(order, false, reopened) };
       }
       case "payment": {
         const cents = toCents(Number(body.amount));
@@ -293,6 +301,58 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
   };
 }
 
+const EMAIL = /^[^\s@,;:<>"]+@[^\s@,;:<>"]+\.[^\s@,;:<>"]+$/;
+const MAX_PDF_BASE64 = 5_000_000;
+
+/**
+ * The bill (or receipt) by email, with the PDF the desk made. Staff say each time
+ * whether it carries a Clover pay link; the words are composed here from the saved order.
+ */
+async function emailBill(request: Request, id: string, body: Record<string, unknown>, user: StaffUser, s: OrderStore, deps: OrdersDeps): Promise<Response> {
+  const to = typeof body.to === "string" ? body.to.trim() : "";
+  if (!EMAIL.test(to) || to.length > 200) return json({ error: "invalid", message: "邮箱地址不对" }, 400);
+  if (typeof body.payLink !== "boolean") return json({ error: "invalid", message: "请选要不要附付款链接" }, 400);
+  const raw = typeof body.pdf === "string" ? body.pdf : "";
+  // "JVBERi" is "%PDF-" in base64.
+  if (raw && (raw.length > MAX_PDF_BASE64 || !raw.startsWith("JVBERi"))) return json({ error: "invalid", message: "PDF 附件不对" }, 400);
+  let order = await s.get(id);
+  if (!order) return json({ error: "not_found", message: "没有这张工单" }, 404);
+  if (order.status === "void") return json({ error: "invalid", message: "这张工单已作废" }, 400);
+  if (order.fleet) return json({ error: "invalid", message: "车队内部单不用发账单" }, 400);
+  const mailer = deps.billMailer === undefined ? createBillMailer() : deps.billMailer;
+  // The local demo sends nothing: it shows what would have gone.
+  const demo = !mailer && process.env.NODE_ENV !== "production" && process.env.REPAIR_ORDERS_DEV_MEMORY === "1";
+  if (!mailer && !demo) return json({ error: "config", message: "发邮件还没接好（服务器要设 SMTP_USER 和 SMTP_PASS）" }, 400);
+
+  let url = "";
+  if (body.payLink) {
+    const ready = demo || (deps.cloverReady?.() ?? cloverConfig() !== null);
+    let token = "";
+    order = await s.change(id, user.email, (o): Change => {
+      if (!canAttachPayLink(o)) refuse("invalid", "只有已完工、还有欠款的单能附付款链接");
+      if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
+      const made = newPayLink(o, deps.now?.() ?? new Date());
+      token = made.token;
+      return made.change;
+    });
+    url = `${demo ? new URL(request.url).origin : BASE_URL}/pay/${token}`;
+  }
+  const { subject, text } = billEmail(order, deps.shop().gstNumber, url);
+  if (mailer) {
+    try {
+      await mailer({ to, subject, text, ...(raw ? { pdf: { name: `${orderNo(order.number)}-${billKind(order)}.pdf`, content: Buffer.from(raw, "base64") } } : {}) });
+    } catch (error) {
+      console.error("repair bill email failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+      // The customer never got the link, so it must not stay live.
+      if (url) await s.change(id, user.email, () => cancelPayLink());
+      return json({ error: "upstream", message: url ? "邮件没发出去，付款链接已取消，请再试一次" : "邮件没发出去，请再试一次", order: await s.get(id), shop: deps.shop() }, 502);
+    }
+    order = await s.change(id, user.email, (): Change => ({ event: { kind: "bill_email", detail: { to, link: !!url } } }));
+  }
+  deps.log({ action: "email_bill", by: user.email, number: order.number, link: !!url, sent: !!mailer });
+  return json({ order, shop: deps.shop(), sent: !!mailer, ...(mailer ? {} : { preview: { to, subject, text, attached: !!raw } }) });
+}
+
 export async function handleOrder(request: Request, id: string, deps: OrdersDeps = defaultDeps): Promise<Response> {
   const ok = await guard(request, deps);
   if (ok instanceof Response) return ok;
@@ -331,6 +391,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
         },
       });
     }
+    if (body.action === "email_bill") return await emailBill(request, id, body, user, s, deps);
     if (body.action === "pay_link") {
       let link: { token: string; expires: string } | null = null;
       const ready = deps.cloverReady?.() ?? cloverConfig() !== null;

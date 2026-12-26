@@ -29,7 +29,7 @@ export function TopBar({ view, isOwner, status, theme }: { view: View; isOwner: 
           key={key}
           type="button"
           aria-current={view === key ? "page" : undefined}
-          onClick={() => go({ view: key, win: "", vin: "", forOrder: "" })}
+          onClick={() => go({ view: key, win: "", vin: "", forOrder: "", customer: "" })}
           className={`rounded-full px-3 py-1.5 text-sm font-semibold sm:px-5 ${view === key ? "bg-[color:var(--cm-accent)] text-white" : "text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"}`}
         >
           {label}

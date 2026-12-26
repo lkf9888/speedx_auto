@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { Drawer } from "./Drawer";
 import { SendWindow, type Outgoing } from "./SendWindow";
+import { BillEmail } from "./BillEmail";
 import { CustomerBook, headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
   applyExemptions,
@@ -93,14 +94,6 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
   completed: "bg-[color:var(--cm-accent)] text-[color:var(--cm-on-accent)]",
   closed: "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]",
   void: "bg-neutral-200 text-neutral-600 line-through",
-};
-const ACTION_LABEL: Record<OrderStatus, string> = {
-  estimate: "退回报价",
-  approved: "客人已同意",
-  in_progress: "开始施工",
-  completed: "确认完工",
-  closed: "结单",
-  void: "作废",
 };
 const FILTERS: Array<{ value: string; label: string }> = [
   { value: "open", label: "未结" },
@@ -367,16 +360,7 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
             >
               ← 工单
             </button>
-          ) : (
-            <>
-              <button type="button" onClick={() => setStats(true)} className={btn}>
-                📊 用时
-              </button>
-              <button type="button" onClick={() => setLedger(true)} className={btn}>
-                🚗 车队账本
-              </button>
-            </>
-          )}
+          ) : null}
           {!aside && (
             <button type="button" onClick={() => void create()} disabled={busy} className={primary}>
               {car ? "给这辆车开单" : "新建工单"}
@@ -710,6 +694,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
 
   const totals = useMemo(() => totalsOf(doc), [doc]);
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  /** The bill-by-email step, holding the address it starts with. */
+  const [billTo, setBillTo] = useState<string | null>(null);
   const { incoming, onTaken } = links;
   const added = useRef(0);
   useEffect(() => {
@@ -917,7 +903,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             : order!.status === "approved"
               ? ["进度", `收到您的确认，${car} 的维修我们会尽快安排。`]
               : ["进度", `${car} 正在施工，修好后通知您。`];
-    return { title, name: order!.customerName, phone: order!.customerPhone, email: order!.customerEmail, text: `${order!.customerName ? `${order!.customerName}，` : ""}您好！\n${line}\n工单号 ${orderNo(order!.number)}\nSPEEDX AUTO · 2980 Number 3 Rd, Richmond` };
+    return { title, name: order!.customerName, phone: order!.customerPhone, email: order!.customerEmail || (customer?.id === order!.customerId ? customer.email : ""), text: `${order!.customerName ? `${order!.customerName}，` : ""}您好！\n${line}\n工单号 ${orderNo(order!.number)}\nSPEEDX AUTO · 2980 Number 3 Rd, Richmond` };
   }
 
   async function propose(event: FormEvent) {
@@ -980,23 +966,32 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           {!isNew && <span className="text-xs text-ink-500">第 {order.version} 版</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {(isNew ? [] : NEXT_STATUS[order.status])
-            .filter((s) => s !== "void" || isOwner)
-            .map((s) => (
-              <button
-                key={s}
-                type="button"
+          {!isNew && NEXT_STATUS[order.status].length > 0 && (
+            <label className="flex items-center gap-1.5 text-xs text-ink-600">
+              状态
+              <select
+                aria-label="切换状态"
+                value={order.status}
                 disabled={busy}
-                onClick={() => {
-                  if (s === "void" && !window.confirm("作废后这张工单不能再改，确定吗？")) return;
-                  if (s === "completed" && !window.confirm("确认这台车已经修好了？完工后才能给客人发付款提醒。")) return;
-                  void act({ action: "status", status: s }, `已改为「${STATUS_LABEL[s]}」`);
+                onChange={(e) => {
+                  const to = e.target.value as OrderStatus;
+                  if (to === "void" && !window.confirm("作废后这张工单不能再改，确定吗？")) return;
+                  if (to === "completed" && order.status !== "closed" && !window.confirm("确认这台车已经修好了？完工后才能给客人发付款提醒。")) return;
+                  void act({ action: "status", status: to }, `已改为「${STATUS_LABEL[to]}」`);
                 }}
-                className={s === "void" ? `${btn} border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]` : s === "completed" || s === "closed" ? primary : btn}
+                className={`${input} font-semibold`}
               >
-                {order.status === "closed" && s === "completed" ? "重新打开" : order.status === "completed" && s === "in_progress" ? "退回施工" : ACTION_LABEL[s]}
-              </button>
-            ))}
+                <option value={order.status}>{STATUS_LABEL[order.status]}</option>
+                {NEXT_STATUS[order.status]
+                  .filter((s) => s !== "void" || isOwner)
+                  .map((s) => (
+                    <option key={s} value={s}>
+                      {order.status === "closed" && s === "completed" ? "重新打开（已完工）" : s === "void" ? "作废" : STATUS_LABEL[s]}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
         </div>
       </header>
 
@@ -1012,12 +1007,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               🔩 给这台车查零件
             </button>
           )}
-          <button type="button" onClick={() => setOutgoing(customerMessage())} className={btn}>
-            ✉ 发给客人
-          </button>
         </div>
       )}
-      {outgoing && <SendWindow message={outgoing} onClose={() => setOutgoing(null)} />}
 
       {(error || info) && (
         <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-[color:var(--cm-bad-bg)] text-[color:var(--cm-bad)]" : "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]"}`}>
@@ -1376,6 +1367,39 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             ))}
           </ul>
         </div>
+      )}
+      {!isNew && (
+        <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 bg-white px-4 py-2">
+          <button type="button" onClick={async () => (await keptWork()) && setOutgoing(customerMessage())} className={primary}>
+            ✉ 发给客人
+          </button>
+        </footer>
+      )}
+      {outgoing && (
+        <SendWindow
+          message={outgoing}
+          onClose={() => setOutgoing(null)}
+          onEmail={
+            // A link message already carries its link, so it goes through the mail app as written.
+            outgoing.title === "付款链接" || outgoing.title === "批准链接"
+              ? undefined
+              : (email) => {
+                  setOutgoing(null);
+                  setBillTo(email);
+                }
+          }
+        />
+      )}
+      {billTo !== null && (
+        <BillEmail
+          order={order}
+          gstNumber={shop.gstNumber}
+          to={billTo}
+          onClose={() => setBillTo(null)}
+          onDone={(answer) => {
+            if (answer.order) take({ status: answer.status, order: answer.order, shop }, "");
+          }}
+        />
       )}
     </fieldset>
   );

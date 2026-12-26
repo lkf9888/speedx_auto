@@ -19,10 +19,11 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
 
 /** Where staff may move an order by hand. closed needs a zero balance; void needs no money held. */
 export const NEXT_STATUS: Record<OrderStatus, OrderStatus[]> = {
-  estimate: ["approved", "void"],
-  approved: ["in_progress", "completed", "estimate", "void"],
-  in_progress: ["completed", "approved", "void"],
-  completed: ["closed", "in_progress", "void"],
+  // Before it closes, staff may put an order in any working state, back to 报价 included (Kevin, 2026-12-26).
+  estimate: ["approved", "in_progress", "completed", "void"],
+  approved: ["estimate", "in_progress", "completed", "void"],
+  in_progress: ["estimate", "approved", "completed", "void"],
+  completed: ["estimate", "approved", "in_progress", "closed", "void"],
   closed: ["completed"],
   void: [],
 };

@@ -1365,8 +1365,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
         </div>
       )}
       {route.view === "customers" && (
-        <div className="relative mx-auto h-full max-w-5xl overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
-          <CustomerBook embedded onClose={() => go({ view: "chat" })} />
+        <div className="relative mx-auto h-full max-w-[1600px] overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
+          <CustomerBook embedded selected={route.customer} onSelect={(customer) => go({ customer })} onOpenOrder={(id) => openOrders(id)} onClose={() => go({ view: "chat" })} />
         </div>
       )}
       {visited.includes("parts") && (

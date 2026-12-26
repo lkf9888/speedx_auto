@@ -39,6 +39,7 @@ export function reminderText(input: { number: number; vehicle: string; balanceCe
 export function payEventText(kind: string, d: Record<string, unknown>): string | null {
   const money = (v: unknown) => `$${((Number(v) || 0) / 100).toFixed(2)}`;
   if (kind === PAY_LINK_EVENT) return d.hash ? `发了付款链接（待付 ${money(d.balance)}，${PAY_DAYS} 天有效）` : "取消了付款链接";
+  if (kind === "bill_email") return `把账单邮件发给了 ${d.to}${d.link ? "（附付款链接）" : "（不附付款链接）"}`;
   if (kind === CHECKOUT_EVENT) return `客人打开了 Clover 付款页（${money(d.amount)}）`;
   return null;
 }

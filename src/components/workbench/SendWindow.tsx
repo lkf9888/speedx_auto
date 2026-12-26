@@ -22,7 +22,7 @@ const btn = "rounded-full border border-[color:var(--cm-line)] px-3.5 py-1.5 tex
 const field = "rounded-lg border border-ink-200 px-2 py-1.5 text-sm";
 
 /** The one "发给客人" window: quotes, links, notices and follow-ups all leave from here. */
-export function SendWindow({ message, onClose }: { message: Outgoing; onClose: () => void }) {
+export function SendWindow({ message, onClose, onEmail }: { message: Outgoing; onClose: () => void; /** A work order emails its bill itself instead of opening the mail app. */ onEmail?: (email: string) => void }) {
   const [phone, setPhone] = useState(message.phone);
   const [email, setEmail] = useState(message.email);
   const [text, setText] = useState(message.text);
@@ -60,12 +60,18 @@ export function SendWindow({ message, onClose }: { message: Outgoing; onClose: (
         <div className="flex flex-wrap items-center gap-2">
           {link("用 WhatsApp 发", `https://wa.me/${intl}?text=${body}`, digits.length >= 10)}
           {link("用短信发", `sms:${digits}?&body=${body}`, digits.length >= 10)}
-          {link("用邮件发", `mailto:${email}?subject=${encodeURIComponent(`SPEEDX AUTO ${message.title}`)}&body=${body}`, email.includes("@"))}
+          {onEmail ? (
+            <button type="button" onClick={() => onEmail(email.trim())} className={btn}>
+              用邮件发账单/收据
+            </button>
+          ) : (
+            link("用邮件发", `mailto:${email}?subject=${encodeURIComponent(`SPEEDX AUTO ${message.title}`)}&body=${body}`, email.includes("@"))
+          )}
           <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false))} className={btn}>
             {copied ? "已复制" : "复制内容"}
           </button>
         </div>
-        <p className="text-xs text-ink-500">打开本机的 WhatsApp、短信或邮件，由你点发送，不会自动发出。</p>
+        <p className="text-xs text-ink-500">{onEmail ? "WhatsApp 和短信打开本机应用，由你点发送；邮件在下一步确认后由系统发出。" : "打开本机的 WhatsApp、短信或邮件，由你点发送，不会自动发出。"}</p>
       </section>
     </Modal>
   );

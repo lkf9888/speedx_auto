@@ -14,6 +14,8 @@ export interface Route {
   vin: string;
   forOrder: string;
   win: string;
+  /** The open customer in the book, so "back" returns to the list. */
+  customer: string;
 }
 
 const EVENT = "fixdesk-route";
@@ -22,7 +24,7 @@ const VIEWS: View[] = ["chat", "orders", "customers", "parts"];
 export function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
   const view = VIEWS.find((v) => v === q.get("view")) ?? "chat";
-  return { view, order: q.get("order") ?? "", vin: q.get("vin") ?? "", forOrder: q.get("for") ?? "", win: q.get("win") ?? "" };
+  return { view, order: q.get("order") ?? "", vin: q.get("vin") ?? "", forOrder: q.get("for") ?? "", win: q.get("win") ?? "", customer: q.get("customer") ?? "" };
 }
 
 function subscribe(changed: () => void) {
@@ -47,6 +49,7 @@ export function go(patch: Partial<Route>, replace = false) {
   if (next.vin) q.set("vin", next.vin);
   if (next.forOrder) q.set("for", next.forOrder);
   if (next.win) q.set("win", next.win);
+  if (next.customer) q.set("customer", next.customer);
   const search = q.size ? `?${q}` : "";
   if (search === window.location.search) return;
   window.history[replace ? "replaceState" : "pushState"]({ fixdesk: true }, "", `${window.location.pathname}${search}`);

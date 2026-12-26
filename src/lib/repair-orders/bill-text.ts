@@ -1,0 +1,56 @@
+/**
+ * The bill / receipt email, as words. Pure and safe for the browser: the desk
+ * previews exactly what the server sends. Labor shows its amount only (no hours,
+ * no rate) and nothing carries a cost, like the customer's link pages.
+ */
+import { company } from "@/lib/company";
+import { TAX } from "@/lib/pricing/rules";
+import { jobGroups, lineAmount } from "./doc";
+import { balanceCents, current, orderNo, paidCents, type Order } from "./order";
+import { PAY_DAYS } from "./payment-link";
+
+export type BillKind = "estimate" | "invoice" | "receipt";
+
+export const BILL_LABEL: Record<BillKind, { zh: string; en: string }> = {
+  estimate: { zh: "报价单", en: "Estimate" },
+  invoice: { zh: "账单", en: "Invoice" },
+  receipt: { zh: "收据", en: "Receipt" },
+};
+
+export function billKind(order: Order): BillKind {
+  if (order.status === "estimate") return "estimate";
+  return paidCents(order.payments) > 0 && balanceCents(order) <= 0 ? "receipt" : "invoice";
+}
+
+/** A pay link goes only with finished work that still has money owing (Kevin, 2026-12-21). */
+export const canAttachPayLink = (order: Order) => !order.fleet && order.status === "completed" && balanceCents(order) > 0;
+
+export function billEmail(order: Order, gstNumber: string, payUrl: string): { subject: string; text: string } {
+  const money = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
+  const label = BILL_LABEL[billKind(order)];
+  const { doc, totals } = current(order);
+  const paid = paidCents(order.payments);
+  const lines = jobGroups(doc).flatMap(({ lines }) => lines.map((l) => `- ${l.description}${l.kind !== "labor" && l.qty !== 1 ? ` × ${l.qty}` : ""}  ${money(lineAmount(l))}`));
+  return {
+    subject: `${company.name} ${label.zh} ${label.en} ${orderNo(order.number)}`,
+    text: [
+      `您好${order.customerName ? ` ${order.customerName}` : ""}，/ Hello,`,
+      "",
+      `${label.zh} ${label.en} ${orderNo(order.number)}`,
+      ...(order.vehicle || order.plate ? [`车辆 Vehicle: ${[order.vehicle, order.plate].filter(Boolean).join(" · ")}`] : []),
+      "",
+      ...lines,
+      "",
+      `小计 Subtotal: ${money(totals.subtotal)}`,
+      `GST ${TAX.gstPercent}%: ${money(totals.gst)}`,
+      `PST ${TAX.pstPercent}%: ${money(totals.pst)}`,
+      `合计 Total: ${money(totals.total)}`,
+      ...(paid ? [`已付 Paid: ${money(paid)}`] : []),
+      ...(billKind(order) === "estimate" ? [] : [`待付 Balance due: ${money(Math.max(0, balanceCents(order)))}`]),
+      ...(payUrl ? ["", `在线付款 Pay online (Clover): ${payUrl}`, `链接 ${PAY_DAYS} 天有效 · valid for ${PAY_DAYS} days`] : []),
+      "",
+      ...(gstNumber ? [`GST # ${gstNumber}`] : []),
+      `${company.name} · ${company.addressFull}`,
+    ].join("\n"),
+  };
+}
