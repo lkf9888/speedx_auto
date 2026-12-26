@@ -343,12 +343,37 @@ export function downloadFile(file: File): void {
 }
 
 /** Any page built with inline styles (repair orders use it too) as an A4 PDF, long pages continuing on further pages. */
-export async function pagePdf(page: HTMLElement, fileName: string): Promise<File> {
+/** A4 height at the pages' 794px width, rounded down so a full page never spills a blank one. */
+const PAGE_CSS_PX = 1122;
+
+/**
+ * Before the picture is taken: push a data-keep block that would be cut by a page
+ * break onto the next page, and give a data-foot block (pinned to the bottom) a
+ * page with room for it. Pages without those marks are left as they are.
+ */
+function paginate(page: HTMLElement) {
+  const top = (node: HTMLElement) => node.getBoundingClientRect().top - page.getBoundingClientRect().top;
+  for (const node of page.querySelectorAll<HTMLElement>("[data-keep]")) {
+    const from = top(node);
+    const next = (Math.floor(from / PAGE_CSS_PX) + 1) * PAGE_CSS_PX;
+    if (from + node.offsetHeight > next - 40) node.style.marginTop = `${next - from + 48}px`;
+  }
+  const foot = page.querySelector<HTMLElement>("[data-foot]");
+  const before = foot?.previousElementSibling as HTMLElement | null | undefined;
+  if (!foot || !before) return;
+  const end = top(before) + before.offsetHeight;
+  const index = Math.floor(end / PAGE_CSS_PX);
+  const fits = end + foot.offsetHeight + 56 <= (index + 1) * PAGE_CSS_PX;
+  page.style.minHeight = `${(index + (fits ? 1 : 2)) * PAGE_CSS_PX}px`;
+}
+
+export async function pagePdf(page: HTMLElement, fileName: string, options: { pageNumbers?: boolean } = {}): Promise<File> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas-pro"), import("jspdf")]);
   const holder = el("div", { position: "fixed", left: "-10000px", top: "0" }, undefined, [page]);
   document.body.appendChild(holder);
   try {
     await Promise.all([...page.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)));
+    paginate(page);
     const canvas = await html2canvas(page, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
     const pageHeightPx = Math.floor((canvas.width * A4_MM.height) / A4_MM.width);
@@ -359,6 +384,14 @@ export async function pagePdf(page: HTMLElement, fileName: string): Promise<File
       slice.getContext("2d")!.drawImage(canvas, 0, top, canvas.width, slice.height, 0, 0, canvas.width, slice.height);
       if (index > 0) pdf.addPage();
       pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, A4_MM.width, (slice.height * A4_MM.width) / canvas.width);
+    }
+    if (options.pageNumbers) {
+      const count = pdf.getNumberOfPages();
+      pdf.setFontSize(9);
+      for (let n = 1; n <= count; n += 1) {
+        pdf.setPage(n);
+        pdf.text(`Page ${n} of ${count}`, A4_MM.width - 14, A4_MM.height - 7, { align: "right" });
+      }
     }
     return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
   } finally {

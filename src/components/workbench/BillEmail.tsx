@@ -16,9 +16,9 @@ export interface BillAnswer {
   message?: string;
 }
 
-async function pdfBase64(order: Order, gstNumber: string): Promise<string> {
+async function pdfBase64(order: Order, gstNumber: string, address: string): Promise<string> {
   const { orderPdf } = await import("@/lib/repair-orders/order-pdf");
-  const bytes = new Uint8Array(await (await orderPdf(order, billKind(order), gstNumber)).arrayBuffer());
+  const bytes = new Uint8Array(await (await orderPdf(order, billKind(order), gstNumber, { address })).arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
@@ -28,7 +28,7 @@ async function pdfBase64(order: Order, gstNumber: string): Promise<string> {
  * Email the bill or receipt. Whether it carries a Clover pay link is asked every
  * time, with nothing preselected, so a link never goes out by habit.
  */
-export function BillEmail({ order, gstNumber, to: given, onDone, onClose }: { order: Order; gstNumber: string; to: string; onDone: (answer: BillAnswer) => void; onClose: () => void }) {
+export function BillEmail({ order, gstNumber, address = "", to: given, onDone, onClose }: { order: Order; gstNumber: string; address?: string; to: string; onDone: (answer: BillAnswer) => void; onClose: () => void }) {
   const [to, setTo] = useState(given);
   const linkAllowed = canAttachPayLink(order);
   const [payLink, setPayLink] = useState<boolean | null>(linkAllowed ? null : false);
@@ -43,7 +43,7 @@ export function BillEmail({ order, gstNumber, to: given, onDone, onClose }: { or
     setSending(true);
     setError("");
     // Without the PDF the email still carries every line and total.
-    const pdf = await pdfBase64(order, gstNumber).catch(() => "");
+    const pdf = await pdfBase64(order, gstNumber, address).catch(() => "");
     let answer: BillAnswer;
     try {
       const response = await fetch(`/api/workbench/orders/${order.id}`, {

@@ -935,7 +935,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     setPdfBusy(kind);
     try {
       const [{ orderPdf }, { downloadFile }] = await Promise.all([import("@/lib/repair-orders/order-pdf"), import("@/lib/workbench/quote-pdf")]);
-      downloadFile(await orderPdf(order!, kind, shop.gstNumber));
+      downloadFile(await orderPdf(order!, kind, shop.gstNumber, { address: customer?.id === order!.customerId ? customer.address : "" }));
     } catch {
       setError("PDF 没做成，请再试");
     }
@@ -1394,6 +1394,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         <BillEmail
           order={order}
           gstNumber={shop.gstNumber}
+          address={customer?.id === order.customerId ? customer.address : ""}
           to={billTo}
           onClose={() => setBillTo(null)}
           onDone={(answer) => {
