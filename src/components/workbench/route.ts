@@ -60,6 +60,11 @@ export function go(patch: Partial<Route>, replace = false) {
 }
 
 /** Closing a window is going back, when we were the ones who opened it. */
+/** False when something typed on screen (marked data-unsaved) would be lost and staff want to stay. */
+export function leaveOk(): boolean {
+  return !document.querySelector("[data-unsaved]") || window.confirm("里面填的内容还没保存，确定离开吗？");
+}
+
 export function closeWindow() {
   if ((window.history.state as { fixdesk?: boolean } | null)?.fixdesk) window.history.back();
   else go({ win: "" }, true);

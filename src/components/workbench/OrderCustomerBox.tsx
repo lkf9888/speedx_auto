@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { leaveOk } from "./route";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { dollars } from "@/lib/repair-orders/doc";
 import { orderNo, STATUS_LABEL, type OrderHeader, type OrderSummary } from "@/lib/repair-orders/order";
@@ -413,7 +414,7 @@ export function OrderCustomerBox({
       )}
 
       {mode && !locked && (
-        <div className="space-y-2 border-t border-ink-100 pt-2">
+        <div className="space-y-2 border-t border-ink-100 pt-2" onInput={inBook ? (e) => (e.currentTarget.dataset.unsaved = "1") : undefined}>
           <p className="text-xs font-semibold text-ink-800">
             {mode === "new" && "新客户"}
             {mode === "edit" && "改客户资料（不动任何车辆；以前存好的工单不变）"}
@@ -564,7 +565,7 @@ export function CustomerBook({
       <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <h2 className="font-semibold">📇 客户记录{all && ` · ${all.length} 位`}</h2>
         <span className="flex gap-1.5">
-          <button type="button" onClick={() => choose("new")} className={btn}>
+          <button type="button" onClick={() => leaveOk() && choose("new")} className={btn}>
             + 新客户
           </button>
           {!embedded && (
@@ -586,7 +587,7 @@ export function CustomerBook({
             {all && shown.length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
             {shown.map((c) => (
               <li key={c.id}>
-                <button type="button" aria-current={c.id === open ? "true" : undefined} onClick={() => choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+                <button type="button" aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                   <b className="block">{c.name || c.phone}</b>
                   <span className="text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : `${c.vehicles.length} 辆车`].filter(Boolean).join(" · ")}</span>
                 </button>
@@ -600,7 +601,7 @@ export function CustomerBook({
           ) : (
             <>
               <div className="px-4 pt-3">
-                <button type="button" onClick={() => choose("")} className={btn}>
+                <button type="button" onClick={() => leaveOk() && choose("")} className={btn}>
                   ← 返回客户列表
                 </button>
               </div>

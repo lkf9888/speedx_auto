@@ -693,7 +693,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   }, [me, order, doc, header, stale]);
 
   const totals = useMemo(() => totalsOf(doc), [doc]);
-  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  /** "customer": the status message, composed as it is drawn so it always follows the saved order. */
+  const [outgoing, setOutgoing] = useState<Outgoing | "customer" | null>(null);
   /** The bill-by-email step, holding the address it starts with. */
   const [billTo, setBillTo] = useState<string | null>(null);
   const { incoming, onTaken } = links;
@@ -1370,18 +1371,18 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       )}
       {!isNew && (
         <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 bg-white px-4 py-2">
-          <button type="button" onClick={async () => (await keptWork()) && setOutgoing(customerMessage())} className={primary}>
+          <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={primary}>
             ✉ 发给客人
           </button>
         </footer>
       )}
-      {outgoing && (
+      {outgoing && order && (
         <SendWindow
-          message={outgoing}
+          message={outgoing === "customer" ? customerMessage() : outgoing}
           onClose={() => setOutgoing(null)}
           onEmail={
             // A link message already carries its link, so it goes through the mail app as written.
-            outgoing.title === "付款链接" || outgoing.title === "批准链接"
+            outgoing !== "customer" && (outgoing.title === "付款链接" || outgoing.title === "批准链接")
               ? undefined
               : (email) => {
                   setOutgoing(null);
@@ -1851,7 +1852,8 @@ function PayBox({
   const [openedAt] = useState(() => Date.now());
   const link = currentLink(order, PAY_LINK_EVENT);
   const live = link && Date.parse(link.expires) > openedAt ? link : null;
-  const url = live && live.hash === made.hash ? made.url : "";
+  // The reminder says the car is ready: it goes away when the order is moved back.
+  const url = live && live.hash === made.hash && order.status === "completed" ? made.url : "";
   const balance = balanceCents(order);
   if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
   if (balance <= 0 && !live) return null;

@@ -49,6 +49,7 @@ function Preview({ settings, kind }: { settings: DocSettings; kind: OrderPdfKind
 export function OrderSettings() {
   const [form, setForm] = useState<DocSettings | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [kind, setKind] = useState<OrderPdfKind>("receipt");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -72,7 +73,7 @@ export function OrderSettings() {
   }, []);
 
   if (!form) return <p className="px-4 py-10 text-center text-ink-500">{error || "读取中…"}</p>;
-  const set = (patch: Partial<DocSettings>) => (setForm({ ...form, ...patch }), setNotice(""), setError(""));
+  const set = (patch: Partial<DocSettings>) => (setForm({ ...form, ...patch }), setDirty(true), setNotice(""), setError(""));
 
   async function pickLogo(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -93,6 +94,7 @@ export function OrderSettings() {
     setBusy(false);
     if (!answer.settings) return setError(answer.message ?? "没存上");
     setForm(answer.settings);
+    setDirty(false);
     setNotice("已保存，之后生成的报价单、发票和收据都用这套内容。");
   }
 
@@ -108,7 +110,7 @@ export function OrderSettings() {
   );
 
   return (
-    <div className="flex flex-col gap-6 p-4 xl:flex-row">
+    <div className="flex flex-col gap-6 p-4 xl:flex-row" data-unsaved={dirty || undefined}>
       <div className="max-w-xl flex-1 space-y-3">
         <h3 className="text-base font-semibold">工单设置 · 收据和发票上显示什么</h3>
         {!canEdit && <p className="text-xs text-ink-500">只有老板账号能修改。</p>}

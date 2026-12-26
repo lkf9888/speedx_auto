@@ -28,6 +28,8 @@ describe("document settings", () => {
     expect((await handleDocSettings(put(DEFAULT_DOC_SETTINGS), deps("staff", kv))).status).toBe(403);
     expect((await handleDocSettings(put(DEFAULT_DOC_SETTINGS), deps(null, kv))).status).toBe(401);
     expect(kv.data.size).toBe(0);
+    for (const body of ["{", "null", "[]", "{}"]) expect((await handleDocSettings(new Request("http://x/api", { method: "PUT", body }), deps("owner", kv))).status).toBe(400);
+    expect(kv.data.size).toBe(0);
   });
 
   it("refuses an empty shop name, over-long text and anything but a PNG or JPEG logo", () => {

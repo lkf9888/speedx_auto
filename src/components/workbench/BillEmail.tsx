@@ -15,6 +15,8 @@ export interface BillAnswer {
   sent?: boolean;
   preview?: { to: string; subject: string; text: string; attached: boolean };
   message?: string;
+  /** Sent, but something after it went wrong. */
+  warning?: string;
 }
 
 async function pdfBase64(order: Order, gstNumber: string, address: string): Promise<string> {
@@ -61,14 +63,22 @@ export function BillEmail({ order, gstNumber, address = "", to: given, onDone, o
       const response = await fetch(`/api/workbench/orders/${order.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "email_bill", to: to.trim(), payLink, ...(pdf ? { pdf } : {}) }),
+        body: JSON.stringify({ action: "email_bill", seen: order.updatedAt, to: to.trim(), payLink, ...(pdf ? { pdf } : {}) }),
       });
       answer = { ...((await response.json().catch(() => ({}))) as BillAnswer), status: response.status };
     } catch {
-      answer = { status: 0, message: "网络不通，请稍后再试" };
+      answer = { status: 0, message: "网络不通：邮件可能已经发出。先看工单记录里有没有这次发送，再决定要不要重发。" };
     }
     setSending(false);
-    if (answer.status !== 200) return setError(answer.message ?? "没发出去");
+    if (answer.status !== 200) {
+      // Someone changed the order: take the new one, and have the address and the link chosen again.
+      if (answer.status === 409 && answer.order) {
+        setTo(answer.order.customerEmail || "");
+        setPayLink(canAttachPayLink(answer.order) ? null : false);
+        onDone(answer);
+      }
+      return setError(answer.message ?? "没发出去");
+    }
     setResult(answer);
     onDone(answer);
   }
@@ -89,6 +99,11 @@ export function BillEmail({ order, gstNumber, address = "", to: given, onDone, o
             <p role="status" className="font-semibold">
               {result.sent ? `已发到 ${to}${payLink ? "，附了付款链接" : ""}` : "本地演示：没有真的发出。发出去的会是下面这封。"}
             </p>
+            {result.warning && (
+              <p role="alert" className="text-[color:var(--cm-bad)]">
+                {result.warning}
+              </p>
+            )}
             {result.preview && (
               <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-ink-50 p-3 text-xs">{`收件人：${result.preview.to}\n主题：${result.preview.subject}${result.preview.attached ? "\n附件：PDF" : ""}\n\n${result.preview.text}`}</pre>
             )}

@@ -787,10 +787,12 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       }
       const conversation = conversationId ? loaded[conversationId] : null;
       const visitor = conversation?.website;
-      const vin = conversation?.turns.map((t) => (t.role === "user" ? t.text.match(/\b[A-HJ-NPR-Z0-9]{17}\b/i)?.[0] : undefined)).find(Boolean);
+      // Only when the whole conversation is about one VIN: with two cars there is no telling which this quote is for.
+      const vins = new Set(conversation?.turns.flatMap((t) => (t.role === "user" ? (t.text.match(/\b[A-HJ-NPR-Z0-9]{17}\b/gi) ?? []) : [])).map((v) => v.toUpperCase()));
+      const vin = vins.size === 1 ? [...vins][0] : undefined;
       const header = {
         vehicle: draft.vehicle,
-        ...(vin ? { vin: vin.toUpperCase() } : {}),
+        ...(vin ? { vin } : {}),
         ...(visitor ? { customerName: visitor.name, customerPhone: visitor.phone, customerEmail: visitor.email ?? "" } : {}),
       };
       const response = await fetch("/api/workbench/orders", {

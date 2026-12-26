@@ -6,7 +6,7 @@ import { CouponPanel } from "./CouponPanel";
 import { HouseRulesPanel } from "./HouseRulesPanel";
 import { MemoryPanel } from "./MemoryPanel";
 import { OrderSettings } from "./OrderSettings";
-import { go } from "./route";
+import { go, leaveOk } from "./route";
 import { StaffPanel } from "./StaffPanel";
 
 const SECTIONS: Array<{ key: string; label: string; hint: string; owner?: boolean }> = [
@@ -22,7 +22,7 @@ const SECTIONS: Array<{ key: string; label: string; hint: string; owner?: boolea
 export function SettingsPage({ tab, isOwner }: { tab: string; isOwner: boolean }) {
   const sections = SECTIONS.filter((s) => !s.owner || isOwner);
   const open = sections.find((s) => s.key === tab)?.key ?? "";
-  const back = () => go({ tab: "" });
+  const back = () => leaveOk() && go({ tab: "" });
   const item = "block w-full px-4 py-3 text-left hover:bg-slate-50";
   return (
     <section aria-label="设置" className="flex h-full overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
@@ -31,7 +31,7 @@ export function SettingsPage({ tab, isOwner }: { tab: string; isOwner: boolean }
         <ul className="divide-y divide-ink-100">
           {sections.map((s) => (
             <li key={s.key}>
-              <button type="button" aria-current={open === s.key ? "true" : undefined} onClick={() => go({ tab: s.key })} className={`${item} ${open === s.key ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+              <button type="button" aria-current={open === s.key ? "true" : undefined} onClick={() => s.key !== open && leaveOk() && go({ tab: s.key })} className={`${item} ${open === s.key ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                 <b className="block">{s.label}</b>
                 <span className="text-xs text-ink-500">{s.hint}</span>
               </button>

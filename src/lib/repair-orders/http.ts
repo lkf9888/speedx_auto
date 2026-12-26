@@ -253,7 +253,9 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         }
         // Finished and already paid in full: nothing left to collect, so it closes by itself.
         const settled = to === "completed" && order.status !== "closed" && !order.fleet && paidCents(order.payments) > 0 && balanceCents(order) === 0;
-        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } } };
+        // Back to 报价: an approval link from before must not approve it a second time.
+        const also = to === "estimate" ? cancelLinks(order, true, false) : [];
+        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } }, also };
       }
       case "payment": {
         const cents = toCents(Number(body.amount));
@@ -321,20 +323,27 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
   if (!order) return json({ error: "not_found", message: "没有这张工单" }, 404);
   if (order.status === "void") return json({ error: "invalid", message: "这张工单已作废" }, 400);
   if (order.fleet) return json({ error: "invalid", message: "车队内部单不用发账单" }, 400);
+  // The address and the PDF were made from what the desk was showing: never pair them with a newer order.
+  const changedSince = "这张单刚被改过。请核对收件邮箱和内容后再发。";
+  if (body.seen !== order.updatedAt) return json({ error: "conflict", message: changedSince, order, shop: deps.shop() }, 409);
   const mailer = deps.billMailer === undefined ? createBillMailer() : deps.billMailer;
   // The local demo sends nothing: it shows what would have gone.
   const demo = !mailer && process.env.NODE_ENV !== "production" && process.env.REPAIR_ORDERS_DEV_MEMORY === "1";
   if (!mailer && !demo) return json({ error: "config", message: "发邮件还没接好（服务器要设 SMTP_USER 和 SMTP_PASS）" }, 400);
 
   let url = "";
+  let linkHash = "";
+  const seen = order.updatedAt;
   if (body.payLink) {
     const ready = demo || (deps.cloverReady?.() ?? cloverConfig() !== null);
     let token = "";
     order = await s.change(id, user.email, (o): Change => {
+      if (o.updatedAt !== seen) refuse("conflict", changedSince);
       if (!canAttachPayLink(o)) refuse("invalid", "只有还有欠款的单能附付款链接");
       if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
       const made = newPayLink(o, deps.now?.() ?? new Date());
       token = made.token;
+      linkHash = String(made.change.event?.detail.hash);
       return made.change;
     });
     url = `${demo ? new URL(request.url).origin : BASE_URL}/pay/${token}`;
@@ -348,10 +357,25 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
     } catch (error) {
       console.error("repair bill email failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
       // The customer never got the link, so it must not stay live.
-      if (url) await s.change(id, user.email, () => cancelPayLink());
+      // Only this attempt's link: a colleague may have sent a newer one meanwhile.
+      if (url)
+        await s
+          .change(id, user.email, (o) => {
+            if (currentLink(o, PAY_LINK_EVENT)?.hash !== linkHash) refuse("conflict", "newer link");
+            return cancelPayLink();
+          })
+          .catch((failure) => {
+            if (!(failure instanceof OrderError && failure.kind === "conflict")) throw failure;
+          });
       return json({ error: "upstream", message: url ? "邮件没发出去，付款链接已取消，请再试一次" : "邮件没发出去，请再试一次", order: await s.get(id), shop: deps.shop() }, 502);
     }
-    order = await s.change(id, user.email, (): Change => ({ event: { kind: "bill_email", detail: { to, link: !!url } } }));
+    try {
+      order = await s.change(id, user.email, (): Change => ({ event: { kind: "bill_email", detail: { to, link: !!url } } }));
+    } catch (error) {
+      // The mail is gone: saying it failed would have staff send it twice.
+      console.error("repair bill email not recorded", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+      return json({ order, shop: deps.shop(), sent: true, warning: "邮件已经发出，但没记进工单记录。请不要重发。" });
+    }
   }
   deps.log({ action: "email_bill", by: user.email, number: order.number, link: !!url, sent: !!mailer });
   return json({ order, shop: deps.shop(), sent: !!mailer, ...(mailer ? {} : { preview: { to, subject, text, attached: !!raw } }) });

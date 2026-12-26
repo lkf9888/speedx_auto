@@ -206,7 +206,7 @@ export function RockAutoCartButton({ brand, partNumber, qty, price }: { brand: s
             const short = result.inCart < qty ? `要 ${qty} 件，RockAuto 只加了 ${result.inCart} 件。` : `现在购物车里这项 ${result.inCart} 件。`;
             return { ok: true as const, message: `已加进 RockAuto 购物车。${short}${variant}运费和付款在购物车里核对，由你自己下单。` };
           }
-          if (result.status === "already") return { ok: true as const, message: `购物车里这项已经有 ${result.inCart} 件，没有再加。${variant}` };
+          if (result.status === "already") return { ok: true as const, message: `购物车里这个品牌和零件号已经有 ${result.inCart} 件（可能是另一个版本），没有再加。请到购物车核对。${variant}` };
           return { ok: false as const, message: ROCKAUTO_NOTE[result.status] };
         } catch (error) {
           const old = error instanceof Error && error.name === "BridgeError" && /unknown operation/i.test(error.message);
@@ -612,7 +612,7 @@ export function StaffQuoteCard({
                     {o.core !== null && <div className="text-xs text-amber-700">核心件押金 {money(o.core)}</div>}
                     <ProductLinks links={optionLinks(quote, o)} />
                     {quote.kind === "labor" && o.partNumber && o.source !== "used" && !o.outOfStock && <CopyOrder text={orderLine(quote, o)} />}
-                    {quote.kind === "labor" && <AddToCart quote={quote} option={o} vehicleKey={vehicleKey} />}
+                    {quote.kind === "labor" && !readOnly && <AddToCart quote={quote} option={o} vehicleKey={vehicleKey} />}
                   </td>
                   <td data-label="数量" className="px-3 py-2 max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:text-xs max-md:before:font-normal max-md:before:text-ink-500 max-md:before:content-[attr(data-label)]">{o.quantity}</td>
                   {showCost && <td data-testid="cost-cell" data-label="采购价" className="px-3 py-2 max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:text-xs max-md:before:font-normal max-md:before:text-ink-500 max-md:before:content-[attr(data-label)] text-right font-medium text-amber-700">{money(quote.kind === "tires" ? o.unitCost : o.costTotal)}</td>}

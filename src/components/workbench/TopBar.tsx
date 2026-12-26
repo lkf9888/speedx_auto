@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { go, type View } from "./route";
+import { go, leaveOk, type View } from "./route";
 
 const TABS: Array<[View, string]> = [
   ["chat", "对话"],
@@ -21,7 +21,7 @@ export function TopBar({ view, status, theme }: { view: View; status: ReactNode;
           key={key}
           type="button"
           aria-current={view === key ? "page" : undefined}
-          onClick={() => go({ view: key, win: "", vin: "", forOrder: "", customer: "", tab: "" })}
+          onClick={() => leaveOk() && go({ view: key, win: "", vin: "", forOrder: "", customer: "", tab: "" })}
           className={`rounded-full px-3 py-1.5 text-sm font-semibold sm:px-5 ${view === key ? "bg-[color:var(--cm-accent)] text-white" : "text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"}`}
         >
           {label}

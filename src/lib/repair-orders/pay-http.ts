@@ -50,7 +50,8 @@ export const cancelPayLink = (): Change => ({ event: { kind: PAY_LINK_EVENT, det
 
 const live = (order: Order, hash: string, now: Date) => {
   const link = currentLink(order, PAY_LINK_EVENT);
-  return !!link && link.hash === hash && Date.parse(link.expires) > now.getTime() && order.status !== "void";
+  // A fleet order collects nothing, whenever it became one.
+  return !!link && link.hash === hash && Date.parse(link.expires) > now.getTime() && order.status !== "void" && !order.fleet;
 };
 
 function payView(order: Order, deps: PayDeps): PayView {

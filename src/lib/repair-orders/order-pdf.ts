@@ -103,7 +103,7 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
   const paid = paidCents(order.payments);
   const balance = totals.total - paid;
   const of = (k: LineKind) => version.doc.lines.filter((l) => l.kind === k).reduce((sum, l) => sum + lineAmount(l), 0);
-  const dated = kind === "estimate" ? version.at : kind === "invoice" ? (order.completedAt ?? now.toISOString()) : (order.payments[order.payments.length - 1]?.receivedAt ?? now.toISOString());
+  const dated = kind === "estimate" ? version.at : kind === "invoice" ? ((order.status === "completed" || order.status === "closed" ? order.completedAt : null) ?? now.toISOString()) : (order.payments[order.payments.length - 1]?.receivedAt ?? now.toISOString());
 
   const logo = document.createElement("img");
   logo.src = shop.logo || logoUrl;

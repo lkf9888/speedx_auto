@@ -40,7 +40,10 @@ export async function handleDocSettings(request: Request, deps: DocSettingsDeps 
     if (request.method !== "PUT") return json({ error: "method" }, 405);
     if (user.role !== "owner") return json({ error: "forbidden", message: "只有老板账号能改单据设置" }, 403);
     if (!kv) return json({ error: "config", message: "设置需要先配置 Cloudflare KV" }, 503);
-    const read = readDocSettings(await request.json().catch(() => null));
+    const body = (await request.json().catch(() => null)) as unknown;
+    // A broken or empty request must not overwrite the saved header with the defaults.
+    if (!body || typeof body !== "object" || Array.isArray(body) || !("shopName" in body)) return json({ error: "invalid", message: "没收到设置内容" }, 400);
+    const read = readDocSettings(body);
     if ("error" in read) return json({ error: "invalid", message: read.error }, 400);
     await kv.put(KEY, JSON.stringify(read.settings));
     deps.log({ action: "documents", by: user.email });

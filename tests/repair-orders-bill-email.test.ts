@@ -19,7 +19,10 @@ async function setup(over: Partial<OrdersDeps> = {}) {
   const created = await handleOrders(post({ header: { customerName: "Pat", customerPhone: "6045550101", vehicle: "2018 Civic" }, doc: doc(), source: "quote" }), deps);
   const { order } = (await created.json()) as { order: Order };
   const act = async (body: unknown) => {
-    const r = await handleOrder(post(body), order.id, deps);
+    // The desk always says which version of the order it was showing.
+    const fields = body as Record<string, unknown>;
+    const seen = fields.action === "email_bill" && fields.seen === undefined ? { seen: (await store.get(order.id))!.updatedAt } : {};
+    const r = await handleOrder(post({ ...fields, ...seen }), order.id, deps);
     return { code: r.status, ...((await r.json()) as { order?: Order; sent?: boolean; message?: string }) };
   };
   const payPage = async (token: string) => (await handlePay(new Request(`http://x/api/pay/${token}`), token, { store: () => store, shop: () => ({ gstNumber: "" }), clover: () => ({ merchantId: "438Y8ZXCD5ED1" }), now: () => new Date() } as unknown as PayDeps)).status;
@@ -76,5 +79,21 @@ describe("moving an order's status back", () => {
     for (const status of ["approved", "in_progress", "estimate", "in_progress", "completed", "estimate"]) {
       expect(await t.act({ action: "status", status })).toMatchObject({ code: 200, order: { status } });
     }
+  });
+
+  it("refuses to pair an older screen's address and PDF with a changed order", async () => {
+    const t = await setup();
+    const r = await t.act({ action: "email_bill", to: "pat@example.com", payLink: true, seen: "2020-01-01T00:00:00.000Z" });
+    expect(r.code).toBe(409);
+    expect(t.sent).toHaveLength(0);
+    expect(r.order!.events.map((e) => e.kind)).not.toContain("pay_link");
+  });
+
+  it("closes the pay page once the order becomes a fleet one", async () => {
+    const t = await setup();
+    await t.act({ action: "email_bill", to: "pat@example.com", payLink: true });
+    const token = tokenIn(t.sent[0]!.text);
+    await t.store.change(t.order.id, "staff@speedx.test", () => ({ fleet: { carId: "c1", label: "Car 1" }, event: { kind: "fleet", detail: {} } }));
+    expect(await t.payPage(token)).toBe(404);
   });
 });
