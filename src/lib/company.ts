@@ -25,6 +25,15 @@ export const company = {
   },
 };
 
+/** The repair shop as its estimates and invoices name it (from the shop's own Invoice 1145). */
+export const repairShop = {
+  legalName: "SPEEDX AUTO SERVICE LTD.",
+  addressLine1: company.addressLine1,
+  addressLine2: company.addressLine2,
+  phone: "(778) 859-6675",
+  email: "speedxautocar@gmail.com",
+};
+
 export const whatsappLink = `https://wa.me/${company.whatsappHref}`;
 export const telLink = `tel:${company.phoneHref}`;
 export const mailtoLink = `mailto:${company.email}`;

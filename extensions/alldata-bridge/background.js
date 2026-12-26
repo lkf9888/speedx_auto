@@ -29,7 +29,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.url || !ALLOWED_PAGES.some((page) => page.test(sender.url))) return false;
   const op = OPS[message && message.op];
   // Adding to a cart is only ever asked by the real workbench, not by a localhost dev page.
-  if (op === OPS.cartAdd && !/^https:\/\/repair\.speedxrental\.com\//.test(sender.url)) {
+  if ((op === OPS.cartAdd || op === OPS.rockautoCartAdd) && !/^https:\/\/repair\.speedxrental\.com\//.test(sender.url)) {
     sendResponse({ ok: false, error: { code: "bad_request", message: "not allowed from this page" } });
     return false;
   }
@@ -1039,7 +1039,9 @@ async function rockautoReadPage() {
   while (Date.now() < end && !document.getElementById("frm_partsearch") && listings().length === 0) await sleep(300);
   const recognised = Boolean(document.getElementById("frm_partsearch")) || listings().length > 0;
   // The page's own markup, one block per listing; the tables inside a listing lose their tbody tags so a block stays in one piece.
-  const blocks = [...listings()].slice(0, 40).map((tb) => `<tbody id="${tb.id}">${tb.innerHTML.replace(/<\/?tbody[^>]*>/gi, "")}</tbody>`);
+  // The side cart repeats a part as a listing of its own, without the in-cart field: only the search results count.
+  const found = [...listings()].filter((row) => row.querySelector('[id^="listingoptkeytoqtyincart"]'));
+  const blocks = found.slice(0, 40).map((tb) => `<tbody id="${tb.id}">${tb.innerHTML.replace(/<\/?tbody[^>]*>/gi, "")}</tbody>`);
   return { recognised, html: blocks.join("\n").slice(0, 250000) };
 }
 
@@ -1083,4 +1085,91 @@ async function rockautoSearchNow(args) {
   return { pages };
 }
 
-const OPS = { status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch };
+// ------------------------------------------------------------------ add to cart (RockAuto)
+
+// Runs inside RockAuto's part-search page, in the shop's own Chrome. It presses that listing's own "Add to Cart" and
+// reads back how many the cart now holds. It never opens checkout, never chooses a payment and never places an order.
+async function rockautoAddToCart(args) {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const waitFor = async (fn, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const value = fn();
+      if (value) return value;
+      await sleep(300);
+    }
+    return null;
+  };
+  const key = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const listings = () => [...document.querySelectorAll('tbody[id^="listingcontainer["]')];
+  await waitFor(() => listings().length, 25000);
+  if (!listings().length) return { status: document.getElementById("frm_partsearch") ? "not_found" : "page_changed" };
+  const text = (row, name) => (row.querySelector(name) || {}).textContent;
+  // The side cart repeats a part as a listing of its own, without the in-cart field: only the search results count.
+  const same = listings().filter(
+    (row) => row.querySelector('[id^="listingoptkeytoqtyincart"]') && key(text(row, ".listing-final-manufacturer")) === key(args.brand) && key(text(row, ".listing-final-partnumber")) === key(args.partNumber),
+  );
+  if (same.length !== 1) return { status: same.length ? "page_changed" : "not_found" };
+  const index = (/\[(\d+)\]/.exec(same[0].id) || [])[1];
+  const field = (name) => document.getElementById(`${name}[${index}]`);
+  // How many of this listing the cart holds: RockAuto keeps it, per option, in a hidden field of the listing.
+  const inCart = () => {
+    try {
+      return Object.values(JSON.parse(field("listingoptkeytoqtyincart").value)).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    } catch {
+      return null;
+    }
+  };
+  const qty = field("raquantity");
+  const add = field("addpart");
+  if (!qty || !add) return { status: "no_stock" };
+  const before = inCart();
+  if (before === null) return { status: "page_changed" };
+  const choice = same[0].querySelector('select[id^="optionchoice"]');
+  const option = choice && choice.selectedOptions[0] ? choice.selectedOptions[0].text.replace(/\s*\^$/, "").trim().slice(0, 120) : "";
+  // Already there: adding again could buy it twice.
+  if (before > 0) return { status: "already", inCart: before, option };
+  qty.value = String(args.qty);
+  for (const type of ["input", "change"]) qty.dispatchEvent(new Event(type, { bubbles: true }));
+  add.click();
+  const now = await waitFor(() => inCart() || null, 20000);
+  if (!now) return { status: "not_added", option };
+  await sleep(1500);
+  return { status: "ok", inCart: now, option };
+}
+
+let rockautoCartQueue = Promise.resolve();
+
+function rockautoCartAdd(args) {
+  const run = rockautoCartQueue.then(() => rockautoCartAddNow(args));
+  rockautoCartQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** Adds one listing to the shop's RockAuto cart. Never places an order. */
+async function rockautoCartAddNow(args) {
+  const part = typeof args.partNumber === "string" ? args.partNumber.trim() : "";
+  const brand = typeof args.brand === "string" ? args.brand.trim() : "";
+  const qty = positiveInt(args.qty);
+  if (!/^[A-Za-z0-9][A-Za-z0-9 ._\/-]{1,39}$/.test(part) || !brand || brand.length > 60 || !qty || qty > 20) throw new BridgeError("bad_request", "bad cart request");
+  const tab = await chrome.tabs.create({ url: `https://www.rockauto.com/en/partsearch/?partnum=${encodeURIComponent(part)}`, active: false });
+  try {
+    try {
+      await waitForLoad(tab.id);
+      const [run] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: rockautoAddToCart, args: [{ partNumber: part, brand, qty }] });
+      const result = run && run.result;
+      if (!result) throw new Error("no answer from the RockAuto page");
+      return result;
+    } catch (error) {
+      throw new BridgeError("rockauto_error", String((error && error.message) || "").slice(0, 160));
+    }
+  } finally {
+    try {
+      await chrome.tabs.remove(tab.id);
+    } catch {
+      // The tab is already gone.
+    }
+  }
+}
+
+const OPS = { status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch, rockautoCartAdd };

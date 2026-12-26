@@ -25,6 +25,7 @@ import {
 import { orderLine } from "@/lib/workbench/links";
 import { supplierLabel, type StaffQuote } from "@/lib/workbench/quote";
 import { taxOn } from "@/lib/workbench/tax";
+import { SendWindow, type Recipient } from "./SendWindow";
 import type { QuoteJob } from "@/lib/repair-orders/from-quote";
 import { TAX } from "@/lib/pricing/rules";
 
@@ -93,14 +94,19 @@ export function orderDraftFromQuotes(quotes: StaffQuote[], tier: PriceTier, cust
  * (cheapest new part first, as the sheet picks), so the order gets the one
  * the customer chose.
  */
-export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder: (draft: OrderDraft) => Promise<void> | void }) {
+export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder, prefer, className = "ml-auto w-full max-w-xl justify-end" }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder: (draft: OrderDraft) => Promise<void> | void; /** The one option ticked for the customer on the card above. */ prefer?: string; className?: string }) {
   const lines = chosenLines(jobsOf(quotes, tier, custom), {});
   const job = lines[0];
   const [pick, setPick] = useState(job?.chosen?.key ?? "");
   const [making, setMaking] = useState(false);
+  const [followed, setFollowed] = useState(prefer);
+  if (followed !== prefer) {
+    setFollowed(prefer);
+    if (prefer) setPick(prefer);
+  }
   if (!job) return null;
   return (
-    <div className="ml-auto flex w-full max-w-xl flex-wrap items-center justify-end gap-2">
+    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       {job.options.length > 1 && (
         <select aria-label="转成工单用哪个选项" value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-[color:var(--cm-accent)] bg-white px-2 py-1 text-xs">
           {job.options.map((o) => (
@@ -140,7 +146,8 @@ export interface OrderDraft {
  * rear rotors as one quote): one option per job, cheapest in stock first, and
  * the grand total at the conversation's price, with a customer copy.
  */
-export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder?: (draft: OrderDraft) => Promise<void> | void }) {
+export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEditPrices, readOnly }: { quotes: StaffQuote[]; tier: PriceTier; custom?: CustomPricing | null; onMakeOrder?: (draft: OrderDraft) => Promise<void> | void; to?: Recipient; onEditPrices?: () => void; /** The shared read-only page. */ readOnly?: boolean }) {
+  const [sending, setSending] = useState(false);
   const jobs = jobsOf(quotes, tier, custom);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
@@ -342,6 +349,11 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
             >
               复制报价给客人
             </button>
+            {!readOnly && (
+              <button type="button" onClick={() => setSending(true)} disabled={priced.length === 0} className={asideBtn}>
+                ✉ 发给客人
+              </button>
+            )}
             {orderRows.length > 0 && (
               <button type="button" data-testid="copy-order-list" onClick={() => void navigator.clipboard.writeText(orderText).then(() => setOrderCopied("done"), () => setOrderCopied("failed"))} className={asideBtn}>
                 复制订货单（内部，含进价）
@@ -353,6 +365,11 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
             <button type="button" onClick={() => void makeImage()} disabled={priced.length === 0 || image === "making"} className={asideBtn}>
               {image === "making" ? "正在生成图片…" : "下载图片报价单"}
             </button>
+            {onEditPrices && (
+              <button type="button" onClick={onEditPrices} className={asideBtn}>
+                ✎ 改价
+              </button>
+            )}
             {onMakeOrder && (
               <button
                 type="button"
@@ -378,9 +395,10 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder }: { quote
           {pdf === "failed" && <p className="text-xs text-amber-300">PDF 生成失败，请再试一次</p>}
           {copied === "done" && <p className="text-xs text-emerald-300">已复制（不含进价）</p>}
           {copied === "failed" && <p className="text-xs text-amber-300">浏览器不允许复制，请手动选择下面的文字</p>}
-          <p className="mt-1 text-[11px] leading-4 text-slate-400">这是要发给客人的报价单；要改价时展开下面的“各项明细”。</p>
+          <p className="mt-1 text-[11px] leading-4 text-slate-400">这是要发给客人的报价单；{onEditPrices ? "点“改价”逐项修改。" : ""}</p>
         </aside>
       </div>
+      {sending && <SendWindow message={{ title: "维修报价", name: to?.name ?? "", phone: to?.phone ?? "", email: to?.email ?? "", text }} onClose={() => setSending(false)} />}
       {copied === "failed" && <pre className="mx-4 my-3 whitespace-pre-wrap rounded-lg bg-ink-50 p-3 text-xs">{text}</pre>}
     </article>
   );

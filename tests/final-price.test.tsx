@@ -105,7 +105,7 @@ describe("quote card", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<StaffQuoteCard quote={quote} onSaveFinal={async () => true} />);
     expect(screen.getByTestId("final-badge")).toHaveTextContent("最终价 · kevin 修改");
-    await userEvent.click(screen.getByRole("button", { name: "复制客户报价" }));
+    await userEvent.click(screen.getByRole("button", { name: "复制报价给客人" }));
     expect(writeText.mock.calls[0][0]).toContain("$520.00");
     // Only the ticked option goes in the PDF.
     await userEvent.click(screen.getByRole("checkbox", { name: /Delinte/ }));

@@ -201,7 +201,7 @@ describe("Wheel Mart in the quotes", () => {
     // Kevin, 2026-11-14: only what's in stock goes on the quote.
     expect(screen.queryByText(/Lanvigator/)).toBeNull();
     expect(screen.getByText(/Delinte/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "复制客户报价" }));
+    await userEvent.click(screen.getByRole("button", { name: "复制报价给客人" }));
     expect(writeText.mock.calls[0][0]).toContain("AW6");
     expect(writeText.mock.calls[0][0]).not.toContain("CATCHFORS");
   });

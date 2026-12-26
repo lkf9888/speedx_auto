@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ACCEPTED_TYPES, attachmentKind, MAX_ATTACHMENTS } from "@/lib/workbench/attachments";
 import { prepareAttachment, type PreparedAttachment } from "@/lib/workbench/prepare-attachment";
 import type { AlldataCreated, AlldataDraft } from "@/lib/workbench/alldata-draft";
@@ -19,19 +19,22 @@ import { describePricing, priceLabel, TIER_LABEL, type PriceTier } from "@/lib/w
 import type { StaffQuote } from "@/lib/workbench/quote";
 import type { AlldataChangeRequest } from "@/lib/workbench/alldata-change";
 import type { GateId, GateReleases } from "@/lib/workbench/alldata-gates";
-import { AlldataDocuments } from "./AlldataDocuments";
 import { ConnectionButton, ConnectionStatus, useConnectionSummary } from "./ConnectionStatus";
-import { HouseRulesPanel } from "./HouseRulesPanel";
-import { StaffPanel } from "./StaffPanel";
 import { CouponPanel } from "./CouponPanel";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { SharePanel } from "./SharePanel";
-import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
+import { MemoryProposalCard } from "./MemoryPanel";
 import { PartsLookup } from "./PartsLookup";
+import { TopBar } from "./TopBar";
+import { SettingsPage } from "./SettingsPage";
+import { Modal } from "./Window";
+import { closeWindow, go, useRoute } from "./route";
+import { CustomerBook } from "./OrderCustomerBox";
 import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
 import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
+import type { OrderLine } from "@/lib/repair-orders/doc";
 import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
@@ -122,29 +125,6 @@ function initialTheme(): Theme {
   }
 }
 
-/** A pop-up over the whole page, so what a button opens is never hidden somewhere off screen. */
-function Modal({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 px-3 pb-3 pt-[8vh] sm:px-8"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-3xl">{children}</div>
-    </div>
-  );
-}
 
 /** The staff repair workbench: one shared, cloud-saved set of conversations for every staff member, like a WhatsApp group. */
 /** Westcan is checked only for quotes this new: opening an old conversation doesn't re-price it. */
@@ -159,6 +139,8 @@ function westcanErrorText(error: unknown): string {
   return "Westcan 结果没保存上，请重试。";
 }
 
+const NO_FILES: PreparedAttachment[] = [];
+
 export function Workbench({ email, isOwner = false }: { email: string; isOwner?: boolean }) {
   const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
@@ -170,37 +152,29 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const [cloud, setCloud] = useState<"loading" | "ok" | "not_configured" | "error">("loading");
   /** My own questions still streaming, by conversation. */
   const [pending, setPending] = useState<Record<string, string>>({});
-  const [input, setInput] = useState("");
-  const [showDocuments, setShowDocuments] = useState(false);
   // Repair orders (Kevin, 2026-12-21): the panel, and the order to open in it.
   const [orderError, setOrderError] = useState("");
-  /** The orders drawer: closed, or open on one order (null id: the list). A new key starts it afresh. */
-  const [ordersDrawer, setOrdersDrawer] = useState<{ id: string | null; key: number } | null>(null);
-  const [showParts, setShowParts] = useState(false);
-  const openOrders = useCallback((id: string | null = null) => setOrdersDrawer((was) => ({ id, key: (was?.key ?? 0) + 1 })), []);
-  const makeOrder = useCallback(async (draft: OrderDraft, conversationId: string | null) => {
-    setOrderError("");
-    try {
-      const response = await fetch("/api/workbench/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ header: { vehicle: draft.vehicle }, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source: conversationId ? `conversation:${conversationId}` : "quote" }),
-      });
-      const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
-      if (!json.order) throw new Error(json.message || "没建成工单");
-      openOrders(json.order.id);
-    } catch (error) {
-      setOrderError(error instanceof Error ? error.message : "没建成工单");
-    }
-  }, [openOrders]);
-  const [showMemory, setShowMemory] = useState(false);
-  const [showStatus, setShowStatus] = useState(false);
-  const [showRules, setShowRules] = useState(false);
-  const [showStaff, setShowStaff] = useState(false);
-  const [showCoupons, setShowCoupons] = useState(false);
+  const route = useRoute();
+  /** Pages stay mounted once opened, so switching tabs keeps what was typed. */
+  const [visited, setVisited] = useState<string[]>([]);
+  if (!visited.includes(route.view)) setVisited([...visited, route.view]);
+  const openOrders = useCallback((id: string | null = null) => go({ view: "orders", order: id ?? "", win: "", vin: "", forOrder: "" }), []);
+  /** Parts chosen for an order, waiting for its editor to take them. */
+  const [incoming, setIncoming] = useState<{ seq: number; orderId: string; line: OrderLine } | null>(null);
+  const nextPart = useRef(0);
+  /** Moves on whenever staff leave the customer page: the open order reads its customer again. */
+  const [booked, setBooked] = useState(0);
+  /** Which replies have their price-by-price detail open. */
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const [lastView, setLastView] = useState(route.view);
+  if (lastView !== route.view) {
+    setLastView(route.view);
+    if (lastView === "customers") setBooked(booked + 1);
+  }
+  /** An order already made from this conversation, when staff press 转成工单 again. */
+  const [twice, setTwice] = useState<{ id: string; draft: OrderDraft; conversationId: string } | null>(null);
   const [followFilter, setFollowFilter] = useState<FollowFilter>("all");
   const [showFollowSummary, setShowFollowSummary] = useState(false);
-  const [showMore, setShowMore] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showFollowUp, setShowFollowUp] = useState(false);
   /** Whether WhatsApp and SMS are set up on the server (asked once). */
@@ -220,7 +194,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   /** The conversation whose title is being edited, and the text typed so far. */
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   /** Files picked for the next message, and a note about files that were refused. */
-  const [files, setFiles] = useState<PreparedAttachment[]>([]);
   const [fileNotice, setFileNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   /** Phones show either the conversation list or one conversation, like WhatsApp. */
@@ -232,6 +205,14 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   // updatedAt 0: only the server's clock says when a conversation changed, so a later change by anyone reloads it.
   const fresh = (id: string): Conversation => ({ id, title: "", vehicle: null, createdBy: email, createdAt: Date.now(), updatedBy: email, updatedAt: 0, turns: [] });
   const currentId = activeId ?? summaries.find((c) => !c.archived)?.id ?? draftId ?? null;
+  // What is half-typed belongs to its conversation, so it can't be sent in another one.
+  const [composer, setComposer] = useState<Record<string, { input?: string; files?: PreparedAttachment[] }>>({});
+  const composerKey = currentId ?? "";
+  const input = composer[composerKey]?.input ?? "";
+  const files = composer[composerKey]?.files ?? NO_FILES;
+  const setInput = (value: string, key = composerKey) => setComposer((all) => ({ ...all, [key]: { ...all[key], input: value } }));
+  const setFiles = (value: PreparedAttachment[] | ((was: PreparedAttachment[]) => PreparedAttachment[]), key = composerKey) =>
+    setComposer((all) => ({ ...all, [key]: { ...all[key], files: typeof value === "function" ? value(all[key]?.files ?? NO_FILES) : value } }));
   const active: Conversation = (currentId && loaded[currentId]) || fresh(currentId ?? "c-none");
   const activePending = currentId ? (pending[currentId] ?? serverPending[currentId]?.status) : undefined;
   const pendingBy = currentId && !pending[currentId] ? serverPending[currentId]?.by : undefined;
@@ -688,6 +669,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
     patchLocal(id, (c) => ({ ...c, title: c.title || (message || attached[0]?.name || "").slice(0, 30), turns: [...c.turns, mine] }));
     setInput("");
     setFiles([]);
+    // A new conversation gets its id here, so clear the box it was typed in as well.
+    if (!currentId) setInput("", id);
     setFileNotice("");
     setPending((p) => ({ ...p, [id]: "thinking" }));
 
@@ -775,6 +758,10 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
         : { id: `local-a-${Date.now()}`, role: "assistant", author: ASSISTANT, text: reply, quotes, drafts, changes, memories, at: Date.now(), ...(priceChoice ? { priceChoice: true } : {}) };
       return { ...c, ...withTier, vehicle: nextVehicle, turns: [...before, mine, answer] };
     });
+    if (failure && !stored) {
+      setInput(message, id);
+      setFiles(attached, id);
+    }
     setPending((p) => {
       const rest = { ...p };
       delete rest[id];
@@ -787,6 +774,38 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     void send(input);
+  }
+
+  async function makeOrder(draft: OrderDraft, conversationId: string | null, again = false) {
+    setOrderError("");
+    setTwice(null);
+    const source = conversationId ? `conversation:${conversationId}` : "quote";
+    try {
+      if (conversationId && !again) {
+        const found = (await (await fetch(`/api/workbench/orders?source=${encodeURIComponent(source)}`)).json().catch(() => ({}))) as { id?: string | null };
+        if (found.id) return setTwice({ id: found.id, draft, conversationId });
+      }
+      const conversation = conversationId ? loaded[conversationId] : null;
+      const visitor = conversation?.website;
+      // Only when the whole conversation is about one VIN: with two cars there is no telling which this quote is for.
+      const vins = new Set(conversation?.turns.flatMap((t) => (t.role === "user" ? (t.text.match(/\b[A-HJ-NPR-Z0-9]{17}\b/gi) ?? []) : [])).map((v) => v.toUpperCase()));
+      const vin = vins.size === 1 ? [...vins][0] : undefined;
+      const header = {
+        vehicle: draft.vehicle,
+        ...(vin ? { vin } : {}),
+        ...(visitor ? { customerName: visitor.name, customerPhone: visitor.phone, customerEmail: visitor.email ?? "" } : {}),
+      };
+      const response = await fetch("/api/workbench/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ header, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source }),
+      });
+      const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
+      if (!json.order) throw new Error(json.message || "没建成工单");
+      openOrders(json.order.id);
+    } catch (error) {
+      setOrderError(error instanceof Error ? error.message : "没建成工单");
+    }
   }
 
   function pickConversation(id: string) {
@@ -821,39 +840,29 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const canSend = !activePending && (input.trim().length > 0 || files.length > 0);
 
   return (
-    <div data-theme={theme} className="wb-root h-dvh bg-[color:var(--wb-outer)] md:p-4 lg:px-10 lg:py-5">
-      <div className="mx-auto flex h-full max-w-[1600px] overflow-hidden bg-[color:var(--wb-panel)] shadow-lg md:rounded-lg">
+    <div data-theme={theme} className="wb-root flex h-dvh flex-col bg-[color:var(--wb-outer)]">
+      <TopBar
+        view={route.view}
+        status={<ConnectionButton open={route.win === "status"} onToggle={() => (route.win === "status" ? closeWindow() : go({ win: "status" }))} down={connection.down} />}
+        theme={
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            aria-label={theme === "dark" ? "切换到白天模式" : "切换到夜间模式"}
+            className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
+          >
+            {theme === "dark" ? "☀" : "☾"}
+          </button>
+        }
+      />
+      <div className="min-h-0 flex-1 md:p-3 lg:px-8">
+      <div className={`${route.view === "chat" ? "flex" : "hidden"} mx-auto h-full max-w-[1600px] overflow-hidden bg-[color:var(--wb-panel)] shadow-lg md:rounded-lg`}>
         <aside
           aria-label="会话"
           className={`${showList ? "flex" : "hidden"} w-full shrink-0 flex-col border-r border-[color:var(--wb-border)] bg-[color:var(--wb-panel)] md:flex md:w-80 lg:w-96`}
         >
           <div className="flex items-center gap-3 bg-[color:var(--wb-header)] px-4 py-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#fff]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/workbench/logo.png" alt="" width={30} height={30} className="h-[30px] w-[30px] object-contain" />
-            </span>
-            <div className="min-w-0 flex-1 leading-tight">
-              <h1 className="truncate text-[0.95rem] font-semibold text-[color:var(--wb-text)]">Fixdesk</h1>
-              <p className="truncate text-xs text-[color:var(--wb-muted)]">{email} · 全店共用，所有员工可见</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              aria-label={theme === "dark" ? "切换到白天模式" : "切换到夜间模式"}
-              title={theme === "dark" ? "白天模式" : "夜间模式"}
-              className="shrink-0 rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
-            >
-              {theme === "dark" ? (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-                </svg>
-              ) : (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-                </svg>
-              )}
-            </button>
+            <p className="min-w-0 flex-1 truncate text-xs text-[color:var(--wb-muted)]">{email} · 全店共用</p>
             <button
               type="button"
               onClick={() => {
@@ -998,114 +1007,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </p>
               )}
               <p className="truncate text-xs text-[color:var(--wb-muted)]">{active.vehicle ? `当前车辆：${active.vehicle.label}` : "输入车型、VIN 或轮胎尺寸，也可以发照片"}</p>
-            </div>
-            <ConnectionButton open={showStatus} onToggle={() => setShowStatus((v) => !v)} down={connection.down} />
-            <div className="hidden shrink-0 items-center gap-1.5 sm:flex sm:gap-2">
-            <button
-              type="button"
-              onClick={() => setShowMemory((v) => !v)}
-              aria-expanded={showMemory}
-              aria-label="Fixdesk 记忆"
-              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-            >
-              记忆
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRules((v) => !v)}
-              aria-expanded={showRules}
-              aria-label="调教对外助手"
-              title="网站维修页 AI 的叮嘱和折扣"
-              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-            >
-              <span className="sm:hidden">调教</span>
-              <span className="hidden sm:inline">调教对外助手</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openOrders()}
-              aria-label="工单"
-              className="shrink-0 rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-2 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 sm:px-3"
-            >
-              🧾 工单
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowParts(true)}
-              aria-label="查询和订购零件"
-              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-            >
-              🔩 <span className="sm:hidden">零件</span>
-              <span className="hidden sm:inline">查询和订购零件</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCoupons((v) => !v)}
-              aria-expanded={showCoupons}
-              aria-label="核销优惠券"
-              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-            >
-              <span className="sm:hidden">优惠券</span>
-              <span className="hidden sm:inline">核销优惠券</span>
-            </button>
-            {isOwner && (
-              <button
-                type="button"
-                onClick={() => setShowStaff((v) => !v)}
-                aria-expanded={showStaff}
-                aria-label="员工账号"
-                className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-              >
-                员工
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowDocuments((v) => !v)}
-              aria-expanded={showDocuments}
-              aria-label="ALLDATA 单据"
-              className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
-            >
-              ALLDATA<span className="hidden sm:inline"> 单据</span>
-            </button>
-            </div>
-            <div className="relative sm:hidden">
-              <button
-                type="button"
-                onClick={() => setShowMore((v) => !v)}
-                aria-expanded={showMore}
-                aria-label="更多"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
-              >
-                ⋯
-              </button>
-              {showMore && <button type="button" tabIndex={-1} aria-hidden className="fixed inset-0 z-30 cursor-default" onClick={() => setShowMore(false)} />}
-              {showMore && (
-                <div role="menu" className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-[color:var(--wb-line)] bg-white py-1 text-sm shadow-xl">
-                  {[
-                    { label: "记忆", run: () => setShowMemory(true) },
-                    { label: "调教对外助手", run: () => setShowRules(true) },
-                    { label: "🧾 工单", run: () => openOrders() },
-                    { label: "🔩 查询和订购零件", run: () => setShowParts(true) },
-                    { label: "核销优惠券", run: () => setShowCoupons(true) },
-                    ...(isOwner ? [{ label: "员工账号", run: () => setShowStaff(true) }] : []),
-                    { label: "ALLDATA 单据", run: () => setShowDocuments(true) },
-                  ].map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setShowMore(false);
-                        item.run();
-                      }}
-                      className="block w-full px-4 py-3 text-left text-[color:var(--wb-text)] hover:bg-slate-100"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             {currentId && active.turns.length > 0 && renaming?.id !== active.id && (
               <>
@@ -1261,12 +1162,13 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   )}
                   {distinctJobs(turn.quotes) > 1 ? (
                     <>
-                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
-                      <details data-testid="quote-details" className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细（{turn.quotes.length} 张，改价时展开）</summary>
+                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} to={active.website} onEditPrices={() => setOpenDetails((was) => ({ ...was, [turn.id]: true }))} />
+                      <details data-testid="quote-details" open={openDetails[turn.id] ?? false} onToggle={(e) => { const open = e.currentTarget.open; setOpenDetails((was) => ({ ...was, [turn.id]: open })); }} className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细和改价（{turn.quotes.length} 张）</summary>
                         <div className="mt-2 space-y-2">
                           {turn.quotes.map((quote) => (
                             <StaffQuoteCard
+                              inSheet
                               key={`${quote.id}-${quote.westcan?.checked ? "w" : ""}${quote.rockauto && !quote.rockauto.pending ? "r" : ""}`}
                               quote={quote}
                               tier={active.priceTier ?? "retail"}
@@ -1285,6 +1187,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   ) : (
                     turn.quotes.map((quote) => (
                       <StaffQuoteCard
+                        to={active.website}
+                        orderButton={turn.quotes.length === 1 ? (prefer) => <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} prefer={prefer} className="ml-auto justify-end" onMakeOrder={(draft) => makeOrder(draft, currentId)} /> : undefined}
                         key={`${quote.id}-${quote.westcan?.checked ? "w" : ""}${quote.rockauto && !quote.rockauto.pending ? "r" : ""}`}
                         quote={quote}
                         tier={active.priceTier ?? "retail"}
@@ -1298,7 +1202,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       />
                     ))
                   )}
-                  {distinctJobs(turn.quotes) === 1 && (
+                  {distinctJobs(turn.quotes) === 1 && turn.quotes.length > 1 && (
                     <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
                   )}
                   {turn.drafts?.map((draft) => (
@@ -1438,12 +1342,57 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           </form>
         </section>
       </div>
-
-      {showMemory && (
-        <Modal label="Fixdesk 记忆" onClose={() => setShowMemory(false)}>
-          <MemoryPanel onClose={() => setShowMemory(false)} />
-        </Modal>
+      {visited.includes("orders") && (
+        <div className={`${route.view === "orders" ? "block" : "hidden"} mx-auto h-full max-w-[1600px]`}>
+          <RepairOrdersPanel
+            embedded
+            openId={route.order || null}
+            me={email}
+            isOwner={isOwner}
+            booked={booked}
+            incoming={incoming}
+            onTaken={() => setIncoming(null)}
+            onSelect={(id) => go({ view: "orders", order: id ?? "" })}
+            onClose={() => go({ view: "chat", order: "" })}
+            onConversation={(id) => {
+              pickConversation(id);
+              go({ view: "chat", order: "" });
+            }}
+            onParts={(vin, orderId) => go({ view: "parts", vin, forOrder: orderId })}
+            onCouponCheck={() => go({ win: "coupons" })}
+          />
+        </div>
       )}
+      {route.view === "settings" && (
+        <div className="mx-auto h-full max-w-[1600px]">
+          <SettingsPage tab={route.tab} isOwner={isOwner} />
+        </div>
+      )}
+      {route.view === "customers" && (
+        <div className="relative mx-auto h-full max-w-[1600px] overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
+          <CustomerBook embedded selected={route.customer} onSelect={(customer) => go({ customer })} onOpenOrder={(id) => openOrders(id)} onClose={() => go({ view: "chat" })} />
+        </div>
+      )}
+      {visited.includes("parts") && (
+        <div className={`${route.view === "parts" ? "block" : "hidden"} mx-auto h-full max-w-[1320px]`}>
+          <PartsLookup
+            key={`${route.forOrder}:${route.vin}`}
+            embedded
+            initialVin={route.vin}
+            onClose={() => go({ view: "chat" })}
+            onAdd={
+              route.forOrder
+                ? (line) => {
+                    setIncoming({ seq: (nextPart.current += 1), orderId: route.forOrder, line });
+                    go({ view: "orders", order: route.forOrder, vin: "", forOrder: "" });
+                  }
+                : undefined
+            }
+          />
+        </div>
+      )}
+      </div>
+
       {showFollowUp && currentId && active.website && (
         <Modal label="回访优惠" onClose={() => setShowFollowUp(false)}>
           <FollowUpPanel
@@ -1462,29 +1411,19 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           />
         </Modal>
       )}
-      {showRules && (
-        <Modal label="调教对外助手" onClose={() => setShowRules(false)}>
-          <HouseRulesPanel onClose={() => setShowRules(false)} />
-        </Modal>
-      )}
       {showFollowSummary && (
         <Modal label="跟进汇总" onClose={() => setShowFollowSummary(false)}>
           <FollowSummaryPanel list={summaries} now={nowMs} onClose={() => setShowFollowSummary(false)} />
         </Modal>
       )}
-      {showCoupons && (
-        <Modal label="核销优惠券" onClose={() => setShowCoupons(false)}>
-          <CouponPanel onClose={() => setShowCoupons(false)} />
+      {route.win === "coupons" && (
+        <Modal label="核销优惠券" onClose={closeWindow}>
+          <CouponPanel onClose={closeWindow} />
         </Modal>
       )}
-      {showStaff && isOwner && (
-        <Modal label="员工账号" onClose={() => setShowStaff(false)}>
-          <StaffPanel onClose={() => setShowStaff(false)} />
-        </Modal>
-      )}
-      {showStatus && (
-        <Modal label="连接状态" onClose={() => setShowStatus(false)}>
-          <ConnectionStatus onClose={() => setShowStatus(false)} onChange={connection.update} />
+      {route.win === "status" && (
+        <Modal label="连接状态" onClose={closeWindow}>
+          <ConnectionStatus onClose={closeWindow} onChange={connection.update} />
         </Modal>
       )}
       {orderError && (
@@ -1495,12 +1434,19 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           </button>
         </p>
       )}
-      {ordersDrawer && <RepairOrdersPanel key={ordersDrawer.key} openId={ordersDrawer.id} me={email} isOwner={isOwner} onClose={() => setOrdersDrawer(null)} />}
-      {showParts && <PartsLookup onClose={() => setShowParts(false)} />}
-      {showDocuments && (
-        <Modal label="ALLDATA 单据" onClose={() => setShowDocuments(false)}>
-          <AlldataDocuments onClose={() => setShowDocuments(false)} />
-        </Modal>
+      {twice && (
+        <p role="alert" className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-full bg-[color:var(--cm-ink)] px-5 py-2.5 text-sm text-white shadow-lg">
+          这个对话已经建过工单
+          <button type="button" onClick={() => (setTwice(null), openOrders(twice.id))} className="font-semibold underline">
+            打开它
+          </button>
+          <button type="button" onClick={() => void makeOrder(twice.draft, twice.conversationId, true)} className="underline">
+            再建一张
+          </button>
+          <button type="button" onClick={() => setTwice(null)} aria-label="取消">
+            ×
+          </button>
+        </p>
       )}
 
       {menu && menuTarget && (

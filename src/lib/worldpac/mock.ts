@@ -195,6 +195,10 @@ export function mockWorldpacApi(): CatalogApi {
         return { models } as T;
       }
       // A VIN decode is not part of the mock: "not recognized" is what the assistant tells the customer.
+      // The local demo's made-up cars (VINs starting DEM) decode to one fixed car so parts can be looked up.
+      if (path.startsWith("vehicle/searchMultiVehicle") && /[?&]vin=DEM[0-9A-Z]{14}(&|$)/.test(path))
+        return { vehicles: [{ baseVehicleID: 900_100, vehicleAttributes: [] }] } as T;
+      if (path.startsWith("vehicle/details")) return { year: 2019, makeDescription: "演示车型", modelDescription: "（虚拟 VIN）" } as T;
       if (path.startsWith("vehicle/searchMultiVehicle")) return { vehicles: [] } as T;
       return refuse(path);
     },

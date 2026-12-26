@@ -1,7 +1,7 @@
 /**
- * Pay links and payment reminders (Kevin, 2026-12-21, phase 2). Only after staff
- * mark the work completed can they make a pay link; they send it themselves with
- * the reminder text. The customer's page opens a Clover checkout for the balance;
+ * Pay links and payment reminders (Kevin, 2026-12-21, phase 2). The reminder, which
+ * says the car is ready, is for completed work; the bill email may carry a link on any
+ * order with money owing (2026-12-26). The customer's page opens a Clover checkout for the balance;
  * Clover's webhook records the payment. Safe for the browser.
  */
 import type { CustomerView } from "./approval";
@@ -36,9 +36,33 @@ export function reminderText(input: { number: number; vehicle: string; balanceCe
   ].join("\n");
 }
 
+/** Clover may report a payment made in the last seconds of a session a little late. */
+const HOLD_GRACE_MS = 2 * 60_000;
+
+type CheckoutEvents = { kind: string; detail: Record<string, unknown> }[];
+
+/** Clover pages opened and not paid that could still take money (or have only just stopped). */
+export function openCheckouts(events: CheckoutEvents, now: Date): { amount: number; href: string; expires: number }[] {
+  const paid = new Set(events.filter((e) => e.kind === "payment").map((e) => e.detail.session));
+  return events
+    .filter((e) => e.kind === CHECKOUT_EVENT && !paid.has(e.detail.session))
+    .map((e) => ({ amount: Number(e.detail.amount) || 0, href: typeof e.detail.href === "string" ? e.detail.href : "", expires: Date.parse(String(e.detail.expires)) }))
+    .filter((c) => c.amount > 0 && c.expires + HOLD_GRACE_MS > now.getTime());
+}
+
+/**
+ * The customer's Clover page cannot be closed from here: until it expires it can still charge
+ * what it showed. The largest amount out there, and when it is safe again.
+ */
+export function openCharge(events: CheckoutEvents, now: Date): { amount: number; until: number } | null {
+  const open = openCheckouts(events, now);
+  return open.length ? { amount: Math.max(...open.map((c) => c.amount)), until: Math.max(...open.map((c) => c.expires)) + HOLD_GRACE_MS } : null;
+}
+
 export function payEventText(kind: string, d: Record<string, unknown>): string | null {
   const money = (v: unknown) => `$${((Number(v) || 0) / 100).toFixed(2)}`;
   if (kind === PAY_LINK_EVENT) return d.hash ? `发了付款链接（待付 ${money(d.balance)}，${PAY_DAYS} 天有效）` : "取消了付款链接";
+  if (kind === "bill_email") return `把账单邮件发给了 ${d.to}${d.link ? "（附付款链接）" : "（不附付款链接）"}`;
   if (kind === CHECKOUT_EVENT) return `客人打开了 Clover 付款页（${money(d.amount)}）`;
   return null;
 }

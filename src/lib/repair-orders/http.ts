@@ -25,6 +25,7 @@ import {
   identityChanged,
   METHOD_LABEL,
   NEXT_STATUS,
+  orderNo,
   PAYMENT_METHODS,
   paidCents,
   readFleet,
@@ -42,7 +43,12 @@ import { currentLink } from "./approval";
 import { cancelApprovalLink, newApprovalLink } from "./approval-http";
 import { cloverConfig } from "./clover";
 import { cancelPayLink, newPayLink } from "./pay-http";
-import { PAY_LINK_EVENT } from "./payment-link";
+import { PAY_LINK_EVENT, openCharge } from "./payment-link";
+import { BASE_URL } from "@/lib/site-routes";
+import { createBillMailer, type BillMailer } from "./bill-mailer";
+import { billEmail, billKind, canAttachPayLink } from "./bill-text";
+import { DEFAULT_DOC_SETTINGS, type DocSettings } from "@/lib/workbench/doc-settings";
+import { loadDocSettings } from "@/lib/workbench/doc-settings-http";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -54,6 +60,10 @@ export interface OrdersDeps {
   now?: () => Date;
   /** Clover is set up, so pay links work; read from the environment when left out. */
   cloverReady?: () => boolean;
+  /** Sends bill emails; read from the environment when left out, null when there is none. */
+  billMailer?: BillMailer | null;
+  /** The shop's header as set under 设置; read from the store when left out. */
+  docSettings?: () => Promise<DocSettings>;
 }
 
 let anthropic: MessagesClient | undefined;
@@ -107,6 +117,8 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
   try {
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      const source = params.get("source");
+      if (source) return json({ id: await s.findBySource(source.slice(0, 200)) });
       const status = params.get("status") ?? "";
       const query: OrderListQuery = {
         search: (params.get("search") ?? "").slice(0, 60),
@@ -162,6 +174,22 @@ function checkCut(order: Order, doc: OrderDoc, user: StaffUser) {
 const needsReason = (order: Order) => order.status === "completed" || order.status === "closed" || paidCents(order.payments) !== 0;
 function cancelLinks(order: Order, approval: boolean, pay: boolean) {
   return [...(approval && currentLink(order) ? [cancelApprovalLink().event] : []), ...(pay && currentLink(order, PAY_LINK_EVENT) ? [cancelPayLink().event] : [])];
+}
+
+/** Refuses whatever would let the customer's open payment page take more than is then owed. */
+function holding(inner: (order: Order) => Change, now: Date) {
+  return (order: Order): Change => {
+    const change = inner(order);
+    const held = openCharge(order.events, now);
+    if (!held) return change;
+    const total = change.version ? totalsOf(change.version.doc).total : current(order).totals.total;
+    const owing = total - paidCents(order.payments) - (change.payment?.amountCents ?? 0);
+    // Money paid on that page lands on this order: it must not become someone else's meanwhile.
+    const moved = change.header !== undefined && identityChanged(order, change.header);
+    if (change.status === "void" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
+      refuse("invalid", `客人的 Clover 付款页还开着（${dollars(held.amount)}），这时改会让客人多付。约 ${Math.ceil((held.until - now.getTime()) / 60_000)} 分钟后失效，再操作。`);
+    return change;
+  };
 }
 
 function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
@@ -241,7 +269,9 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         }
         // Finished and already paid in full: nothing left to collect, so it closes by itself.
         const settled = to === "completed" && order.status !== "closed" && !order.fleet && paidCents(order.payments) > 0 && balanceCents(order) === 0;
-        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } } };
+        // Back to 报价: an approval link from before must not approve it a second time.
+        const also = to === "estimate" ? cancelLinks(order, true, false) : [];
+        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } }, also };
       }
       case "payment": {
         const cents = toCents(Number(body.amount));
@@ -291,6 +321,82 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
   };
 }
 
+const EMAIL = /^[^\s@,;:<>"]+@[^\s@,;:<>"]+\.[^\s@,;:<>"]+$/;
+const MAX_PDF_BASE64 = 5_000_000;
+
+/**
+ * The bill (or receipt) by email, with the PDF the desk made. Staff say each time
+ * whether it carries a Clover pay link; the words are composed here from the saved order.
+ */
+async function emailBill(request: Request, id: string, body: Record<string, unknown>, user: StaffUser, s: OrderStore, deps: OrdersDeps): Promise<Response> {
+  const to = typeof body.to === "string" ? body.to.trim() : "";
+  if (!EMAIL.test(to) || to.length > 200) return json({ error: "invalid", message: "邮箱地址不对" }, 400);
+  if (typeof body.payLink !== "boolean") return json({ error: "invalid", message: "请选要不要附付款链接" }, 400);
+  const raw = typeof body.pdf === "string" ? body.pdf : "";
+  // "JVBERi" is "%PDF-" in base64.
+  if (raw && (raw.length > MAX_PDF_BASE64 || !raw.startsWith("JVBERi"))) return json({ error: "invalid", message: "PDF 附件不对" }, 400);
+  let order = await s.get(id);
+  if (!order) return json({ error: "not_found", message: "没有这张工单" }, 404);
+  if (order.status === "void") return json({ error: "invalid", message: "这张工单已作废" }, 400);
+  if (order.fleet) return json({ error: "invalid", message: "车队内部单不用发账单" }, 400);
+  // The address and the PDF were made from what the desk was showing: never pair them with a newer order.
+  const changedSince = "这张单刚被改过。请核对收件邮箱和内容后再发。";
+  if (body.seen !== order.updatedAt) return json({ error: "conflict", message: changedSince, order, shop: deps.shop() }, 409);
+  const mailer = deps.billMailer === undefined ? createBillMailer() : deps.billMailer;
+  // The local demo sends nothing: it shows what would have gone.
+  const demo = !mailer && process.env.NODE_ENV !== "production" && process.env.REPAIR_ORDERS_DEV_MEMORY === "1";
+  if (!mailer && !demo) return json({ error: "config", message: "发邮件还没接好（服务器要设 SMTP_USER 和 SMTP_PASS）" }, 400);
+
+  let url = "";
+  let linkHash = "";
+  const seen = order.updatedAt;
+  if (body.payLink) {
+    const ready = demo || (deps.cloverReady?.() ?? cloverConfig() !== null);
+    let token = "";
+    order = await s.change(id, user.email, (o): Change => {
+      if (o.updatedAt !== seen) refuse("conflict", changedSince);
+      if (!canAttachPayLink(o)) refuse("invalid", "只有还有欠款的单能附付款链接");
+      if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
+      const made = newPayLink(o, deps.now?.() ?? new Date());
+      token = made.token;
+      linkHash = String(made.change.event?.detail.hash);
+      return made.change;
+    });
+    url = `${demo ? new URL(request.url).origin : BASE_URL}/pay/${token}`;
+  }
+  // A settings read that fails must not stop the bill going out.
+  const settings = await (deps.docSettings ?? loadDocSettings)().catch(() => DEFAULT_DOC_SETTINGS);
+  const { subject, text } = billEmail(order, settings.gstNumber || deps.shop().gstNumber, url, settings);
+  if (mailer) {
+    try {
+      await mailer({ to, subject, text, ...(raw ? { pdf: { name: `${orderNo(order.number)}-${billKind(order)}.pdf`, content: Buffer.from(raw, "base64") } } : {}) });
+    } catch (error) {
+      console.error("repair bill email failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+      // The customer never got the link, so it must not stay live.
+      // Only this attempt's link: a colleague may have sent a newer one meanwhile.
+      if (url)
+        await s
+          .change(id, user.email, (o) => {
+            if (currentLink(o, PAY_LINK_EVENT)?.hash !== linkHash) refuse("conflict", "newer link");
+            return cancelPayLink();
+          })
+          .catch((failure) => {
+            if (!(failure instanceof OrderError && failure.kind === "conflict")) throw failure;
+          });
+      return json({ error: "upstream", message: url ? "邮件没发出去，付款链接已取消，请再试一次" : "邮件没发出去，请再试一次", order: await s.get(id), shop: deps.shop() }, 502);
+    }
+    try {
+      order = await s.change(id, user.email, (): Change => ({ event: { kind: "bill_email", detail: { to, link: !!url } } }));
+    } catch (error) {
+      // The mail is gone: saying it failed would have staff send it twice.
+      console.error("repair bill email not recorded", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+      return json({ order, shop: deps.shop(), sent: true, warning: "邮件已经发出，但没记进工单记录。请不要重发。" });
+    }
+  }
+  deps.log({ action: "email_bill", by: user.email, number: order.number, link: !!url, sent: !!mailer });
+  return json({ order, shop: deps.shop(), sent: !!mailer, ...(mailer ? {} : { preview: { to, subject, text, attached: !!raw } }) });
+}
+
 export async function handleOrder(request: Request, id: string, deps: OrdersDeps = defaultDeps): Promise<Response> {
   const ok = await guard(request, deps);
   if (ok instanceof Response) return ok;
@@ -329,6 +435,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
         },
       });
     }
+    if (body.action === "email_bill") return await emailBill(request, id, body, user, s, deps);
     if (body.action === "pay_link") {
       let link: { token: string; expires: string } | null = null;
       const ready = deps.cloverReady?.() ?? cloverConfig() !== null;
@@ -366,7 +473,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
       deps.log({ action: body.cancel === true ? "approval_link_cancel" : "approval_link", by: user.email, number: order.number, version: order.version });
       return json({ order, shop: deps.shop(), link });
     }
-    const order = await s.change(id, user.email, decide(body.action, body, user));
+    const order = await s.change(id, user.email, holding(decide(body.action, body, user), deps.now?.() ?? new Date()));
     deps.log({ action: body.action, by: user.email, number: order.number, version: order.version, total: current(order).totals.total, paid: paidCents(order.payments) });
     return json({ order, shop: deps.shop() });
   } catch (error) {

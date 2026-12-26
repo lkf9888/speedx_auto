@@ -130,6 +130,36 @@ describe("pay link and payment reminder", () => {
     expect((await customer(token, { action: "checkout" })).status).toBe(409);
   });
 
+  it("holds the amount while the customer's payment page is open", async () => {
+    const { store, order, staffAct, customer, webhook } = await setup();
+    await staffAct({ action: "status", status: "approved" });
+    await staffAct({ action: "status", status: "completed" });
+    const token = (await staffAct({ action: "pay_link" })).link!.token;
+    await customer(token, { action: "checkout" });
+    const due = balanceCents((await store.get(order.id))!);
+
+    const cheaper: OrderDoc = { lines: [makeLine("part", "Brake pads", 2, 4900), makeLine("labor", "Front brakes", 1.5, 12000)] };
+    for (const body of [{ action: "save", baseVersion: 1, doc: cheaper, note: "cheaper" }, { action: "payment", amount: 10, method: "cash" }]) {
+      const r = await staffAct(body);
+      expect(r.status).toBe(400);
+      expect(r.message).toContain("付款页还开着");
+    }
+    // Nor can it become someone else's order.
+    expect((await staffAct({ action: "header", header: { customerName: "Sam", customerPhone: "6045550199" } })).status).toBe(400);
+    const dearer: OrderDoc = { lines: [...doc().lines, makeLine("part", "Rotor", 1, 9000)] };
+    expect((await staffAct({ action: "save", baseVersion: 1, doc: dearer, note: "added" })).status).toBe(200);
+
+    // The new total gets no second page while the first can still be paid.
+    const again = await customer(token, { action: "checkout" });
+    expect(again.status).toBe(409);
+    expect(again.message).toContain("付款页还开着");
+    // Paid: nothing is held any more, and the added line can be taken off again.
+    await webhook({ type: "PAYMENT", status: "APPROVED", id: "PAY123456", data: "sess-1-abcdef" });
+    expect(balanceCents((await store.get(order.id))!)).toBeGreaterThan(0);
+    expect((await store.get(order.id))!.payments[0].amountCents).toBe(due);
+    expect((await staffAct({ action: "payment", amount: 1, method: "cash" })).status).toBe(200);
+  });
+
   it("a new link or a cancel ends the old one", async () => {
     const { staffAct, customer } = await setup();
     await staffAct({ action: "status", status: "approved" });

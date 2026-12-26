@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { bridgeErrorText, callAlldata, CART_URLS, type CartAddResult, type CartSupplier } from "@/lib/workbench/alldata-bridge";
+import { useState, type ReactNode } from "react";
+import { SendWindow, type Recipient } from "./SendWindow";
+import { bridgeErrorText, callAlldata, CART_URLS, ROCKAUTO_CART_URL, type CartAddResult, type CartSupplier, type RockAutoCartResult } from "@/lib/workbench/alldata-bridge";
 import { optionLinks, orderLine, type ProductLink } from "@/lib/workbench/links";
 import { finalCustomerText, priceOption, withFinalPrices } from "@/lib/workbench/final-price";
 import { staffName } from "@/lib/workbench/conversation-types";
@@ -181,12 +182,48 @@ const nexpartCart = (supplier: CartSupplier, name: string, option: StaffQuoteOpt
   />
 );
 
+const ROCKAUTO_NOTE: Record<Exclude<RockAutoCartResult["status"], "ok" | "already">, string> = {
+  not_found: "RockAuto 现在搜不到这个品牌的这个零件号，没有加进购物车。",
+  no_stock: "RockAuto 这一项现在没货，没有加进购物车。",
+  not_added: "点了 Add to Cart，但购物车里没看到，没有确认加成功。请到 RockAuto 购物车看一眼。",
+  page_changed: "RockAuto 页面和预期不一样（可能改版了），没有加进购物车。",
+  bad_request: "零件号或数量不合规，没有加进购物车。",
+};
+
+/** One RockAuto listing into the shop's RockAuto cart, from this Chrome. Staff check out and pay on RockAuto themselves. */
+export function RockAutoCartButton({ brand, partNumber, qty, price }: { brand: string; partNumber: string; qty: number; price: number | null }) {
+  return (
+    <CartButton
+      name="RockAuto"
+      summary={`${brand} #${partNumber} × ${qty}${price !== null ? `，单价 CAD$${price.toFixed(2)}（不含运费）` : ""}`}
+      link={{ href: ROCKAUTO_CART_URL, label: "打开 RockAuto 购物车结账" }}
+      slow="（会在后台打开一个标签页，几秒钟）"
+      run={async () => {
+        try {
+          const result = await callAlldata("rockautoCartAdd", { brand, partNumber, qty }, 60_000);
+          const variant = result.option ? `版本：${result.option}。` : "";
+          if (result.status === "ok") {
+            const short = result.inCart < qty ? `要 ${qty} 件，RockAuto 只加了 ${result.inCart} 件。` : `现在购物车里这项 ${result.inCart} 件。`;
+            return { ok: true as const, message: `已加进 RockAuto 购物车。${short}${variant}运费和付款在购物车里核对，由你自己下单。` };
+          }
+          if (result.status === "already") return { ok: true as const, message: `购物车里这个品牌和零件号已经有 ${result.inCart} 件（可能是另一个版本），没有再加。请到购物车核对。${variant}` };
+          return { ok: false as const, message: ROCKAUTO_NOTE[result.status] };
+        } catch (error) {
+          const old = error instanceof Error && error.name === "BridgeError" && /unknown operation/i.test(error.message);
+          return { ok: false as const, message: old ? "这台电脑的 SPEEDX 扩展版本太旧，请更新到 1.5.0（见扩展的 README），再试。" : bridgeErrorText(error) };
+        }
+      }}
+    />
+  );
+}
+
 /** Where WorldPac's own cart order opens in speedDIAL. */
 const worldpacCartHref = (orderNumber: string) => `https://speeddial.worldpac.com/#/order/${encodeURIComponent(orderNumber)}`;
 
 function AddToCart({ quote, option, vehicleKey }: { quote: StaffQuote; option: StaffQuoteOption; vehicleKey?: string }) {
   if (!option.partNumber || option.outOfStock) return null;
   const total = option.unitCost === null ? null : Math.round(option.unitCost * option.quantity * 100) / 100;
+  if (option.source === "rockauto") return <RockAutoCartButton brand={option.brand} partNumber={option.partNumber} qty={option.quantity} price={option.unitCost} />;
   if (option.source === "westcan" || option.source === "lordco") {
     // A left + right set carries two part numbers: one cart line can't be made from it.
     if (/\+/.test(option.partNumber)) return null;
@@ -314,8 +351,20 @@ export function StaffQuoteCard({
   rockautoError,
   onRetryRockAuto,
   vehicleKey,
+  inSheet = false,
+  readOnly = false,
+  to,
+  orderButton,
 }: {
   quote: StaffQuote;
+  /** Under a combined sheet: the sheet sends and downloads, so the card shows detail and price editing only. */
+  inSheet?: boolean;
+  /** The shared read-only page. */
+  readOnly?: boolean;
+  /** Who the quote goes to, when the chat is a website customer's. */
+  to?: Recipient;
+  /** 转成工单 for a reply with just this card; told the one ticked option, if only one is. */
+  orderButton?: (prefer?: string) => ReactNode;
   /** The conversation's car, so a WorldPac part can be put into the speedDIAL cart. */
   vehicleKey?: string;
   onSaveFinal?: (totals: Totals) => Promise<boolean>;
@@ -332,6 +381,7 @@ export function StaffQuoteCard({
 }) {
   // Every total at the chosen price; agreed (final) prices still win.
   const quote = atTier(stored, tier, custom);
+  const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   const [raw, setRaw] = useState(false);
   /** Options left out of the customer text (unticked); out-of-stock ones start unticked so they aren't copied by accident. */
@@ -514,7 +564,7 @@ export function StaffQuoteCard({
                 return (
                 <tr key={`${o.label}-${i}`} className="border-t border-ink-100 align-top max-md:mx-2 max-md:my-2 max-md:block max-md:rounded-lg max-md:border max-md:px-3 max-md:py-2">
                   <td className="px-3 py-2 max-md:block max-md:px-0">
-                    {visible.length > 1 && (
+                    {visible.length > 1 && !inSheet && (
                       <label className="mb-1 flex items-center gap-1.5 text-[11px] text-ink-500">
                         <input
                           type="checkbox"
@@ -562,7 +612,7 @@ export function StaffQuoteCard({
                     {o.core !== null && <div className="text-xs text-amber-700">核心件押金 {money(o.core)}</div>}
                     <ProductLinks links={optionLinks(quote, o)} />
                     {quote.kind === "labor" && o.partNumber && o.source !== "used" && !o.outOfStock && <CopyOrder text={orderLine(quote, o)} />}
-                    {quote.kind === "labor" && <AddToCart quote={quote} option={o} vehicleKey={vehicleKey} />}
+                    {quote.kind === "labor" && !readOnly && <AddToCart quote={quote} option={o} vehicleKey={vehicleKey} />}
                   </td>
                   <td data-label="数量" className="px-3 py-2 max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:text-xs max-md:before:font-normal max-md:before:text-ink-500 max-md:before:content-[attr(data-label)]">{o.quantity}</td>
                   {showCost && <td data-testid="cost-cell" data-label="采购价" className="px-3 py-2 max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:text-xs max-md:before:font-normal max-md:before:text-ink-500 max-md:before:content-[attr(data-label)] text-right font-medium text-amber-700">{money(quote.kind === "tires" ? o.unitCost : o.costTotal)}</td>}
@@ -626,14 +676,19 @@ export function StaffQuoteCard({
           </>
         ) : (
           <>
+            {!inSheet && (
+            <>
             <button
               type="button"
               onClick={() => void copyForCustomer()}
               disabled={chosen.length === 0}
               className="rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600"
             >
-              {chosen.length === visible.length ? "复制客户报价" : `复制客户报价（${chosen.length} 个选项）`}
+              {chosen.length === visible.length ? "复制报价给客人" : `复制报价给客人（${chosen.length} 个选项）`}
             </button>
+            {!readOnly && <button type="button" onClick={() => setSending(true)} disabled={chosen.length === 0} className="rounded-full border border-ink-900 px-4 py-1.5 text-xs font-semibold text-ink-900 hover:bg-ink-50 disabled:opacity-50">
+              ✉ 发给客人
+            </button>}
             {quote.options.length > 0 && (
               <button
                 type="button"
@@ -657,14 +712,17 @@ export function StaffQuoteCard({
             {image === "failed" && <span className="text-xs text-amber-700">图片生成失败，请再试一次</span>}
             {pdf.state === "ready" && canShare && (
               <button type="button" onClick={() => void sharePdf(pdf.file)} className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
-                发给客人（WhatsApp / 微信）
+                分享 PDF（WhatsApp / 微信）
               </button>
+            )}
+            </>
             )}
             {onSaveFinal && visible.length > 0 && !(stored.westcan && !stored.westcan.checked) && !stored.rockauto?.pending && (
               <button type="button" onClick={startEditing} className="rounded-full border border-amber-400 px-4 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50">
                 ✎ 改价
               </button>
             )}
+            {orderButton?.(visible.length > 1 && chosen.length === 1 ? `${stored.id}:${quote.options.findIndex((_, i) => !left.has(i))}` : undefined)}
           </>
         )}
         {notice && <span className="text-xs text-amber-800">{notice}</span>}
@@ -686,6 +744,8 @@ export function StaffQuoteCard({
       {copied === "failed" && (
         <pre className="mx-4 mb-3 whitespace-pre-wrap rounded-lg bg-ink-50 p-3 text-xs">{textForCustomer}</pre>
       )}
+
+      {sending && <SendWindow message={{ title: "维修报价", name: to?.name ?? "", phone: to?.phone ?? "", email: to?.email ?? "", text: textForCustomer }} onClose={() => setSending(false)} />}
 
       {raw && (
         <div className="space-y-3 border-t border-ink-100 px-4 py-3 text-xs">

@@ -78,9 +78,9 @@ export function SharedConversationView({ shared }: { shared: SharedConversation 
                       <WebsiteEstimateCard card={card} held={turn.held} />
                     </div>
                   ))}
-                  {distinctJobs(turn.quotes) > 1 && <QuoteSheetSummary quotes={turn.quotes} tier={tier} custom={c.pricing} />}
+                  {distinctJobs(turn.quotes) > 1 && <QuoteSheetSummary quotes={turn.quotes} tier={tier} custom={c.pricing} readOnly />}
                   {turn.quotes.map((quote) => (
-                    <StaffQuoteCard key={quote.id} quote={quote} tier={tier} custom={c.pricing} />
+                    <StaffQuoteCard key={quote.id} quote={quote} tier={tier} custom={c.pricing} readOnly inSheet={distinctJobs(turn.quotes) > 1} />
                   ))}
                   {turn.drafts?.map((draft) => (
                     <p key={draft.id} className="ml-auto w-fit rounded-lg bg-white px-3 py-2 text-xs text-ink-600 shadow-sm">

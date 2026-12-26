@@ -1,7 +1,11 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { CART_URLS } from "@/lib/workbench/alldata-bridge";
+import { Fragment, useRef, useState, type FormEvent } from "react";
+import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
+import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, useRockAuto } from "./RockAutoSupplier";
+import { partKey } from "@/lib/rockauto/search";
+import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
+import { PROVINCES } from "@/lib/repair-orders/plate";
 import { Drawer } from "./Drawer";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -101,8 +105,8 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 }
 
 /** 查询和订购零件: VIN → the car → one kind of part → WorldPac prices and stock → the cart. */
-export function PartsLookup({ onClose }: { onClose: () => void }) {
-  const [vin, setVin] = useState("");
+export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (line: OrderLine) => void }) {
+  const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
   const [position, setPosition] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -111,15 +115,48 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   /** Moves on whenever an outstanding answer is no longer about what is on screen. */
   const asked = useRef(0);
+  const [plate, setPlate] = useState("");
+  const [province, setProvince] = useState<string>(PROVINCES[0]);
+  const [plating, setPlating] = useState(false);
+  const [car, setCar] = useState("");
+  const rock = useRockAuto();
+  /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
+  const [number, setNumber] = useState("");
+
+  async function byPlate() {
+    reset();
+    const mine = asked.current;
+    setPlating(true);
+    setCar("");
+    let found: { vin?: string; description?: string; message?: string };
+    try {
+      found = (await (await fetch(`/api/workbench/plate?${new URLSearchParams({ plate: plate.trim(), province })}`)).json()) as typeof found;
+    } catch {
+      found = { message: "网络不通，请稍后再试" };
+    }
+    setPlating(false);
+    if (mine !== asked.current) return;
+    if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
+    setPicked({});
+    setVin(found.vin);
+    setCar(found.description ?? "");
+  }
 
   function reset() {
     asked.current++;
+    setNumber("");
     setAnswer(null);
     setError("");
     setBusy(false);
   }
 
   async function search(part = name, choices = picked) {
+    if (isPartNumber(part)) {
+      reset();
+      setNumber(part.trim().toUpperCase());
+      return rock.lookup([part.trim().toUpperCase()], true);
+    }
+    setNumber("");
     const mine = ++asked.current;
     setBusy(true);
     setError("");
@@ -140,15 +177,22 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
       return setError(next.message ?? "没查到");
     }
     setAnswer(next);
+    // The same search asks RockAuto about the numbers WorldPac came back with.
+    // Without the extension (a phone, say) each row keeps its button instead of four copies of the same error.
+    const numbers = next.parts?.options.map((o) => o.partNumber).filter(Boolean) ?? [];
+    if (numbers.length) void bridgeInstalled().then((ok) => (ok && mine === asked.current ? rock.lookup(numbers) : undefined));
   }
 
-  return (
-    <Drawer label="查询和订购零件" onClose={onClose}>
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <b className="text-base">🔩 查询和订购零件</b>
-        <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
-          ×
-        </button>
+        {onAdd && <span className="mr-auto rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加到工单”</span>}
+        {!embedded && (
+          <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+            ×
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
         <form
@@ -158,6 +202,21 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
           }}
           className="flex flex-wrap items-end gap-2"
         >
+          <div className="flex w-full flex-wrap items-end gap-1">
+            <label className="flex flex-col gap-0.5 text-xs text-ink-600">
+              车牌（没有 VIN 时）
+              <input value={plate} onChange={(e) => (setCar(""), setPlate(e.target.value))} className={`${input} w-32 uppercase`} />
+            </label>
+            <select aria-label="车牌省份" value={province} onChange={(e) => setProvince(e.target.value)} className={input}>
+              {PROVINCES.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+            <button type="button" disabled={plating || !plate.trim()} onClick={() => void byPlate()} className={primary}>
+              {plating ? "查询中…" : "按车牌查"}
+            </button>
+            {car && <span className="pb-1 text-xs text-ink-600">查到：{car}，请对照行驶证</span>}
+          </div>
           <label className="flex flex-col gap-0.5 text-xs text-ink-600">
             VIN
             <input
@@ -172,8 +231,8 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
             />
           </label>
           <label className="flex min-w-40 flex-1 flex-col gap-0.5 text-xs text-ink-600">
-            零件（英文名）
-            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad" className={input} />
+            零件（英文名或零件号）
+            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad 或 WP9345" className={input} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-ink-600">
             位置
@@ -183,7 +242,7 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
               <option value="Rear">后</option>
             </select>
           </label>
-          <button type="submit" disabled={busy || !vin.trim()} className={primary}>
+          <button type="submit" disabled={busy || (!vin.trim() && !isPartNumber(name))} className={primary}>
             {busy ? "查询中…" : "查询"}
           </button>
         </form>
@@ -209,9 +268,15 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         )}
+        {number && (
+          <>
+            <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number], true)} onAdd={onAdd} />
+            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 和英文名。{ROCKAUTO_NOTE}</p>
+          </>
+        )}
         {answer && (
           <>
-            <p className="rounded-lg bg-slate-50 px-3 py-2">
+            <p className="rounded-lg bg-ink-50 px-3 py-2">
               <b>{answer.vehicle}</b>
               {answer.details?.length ? <span className="ml-2 text-ink-600">{answer.details.join(" · ")}</span> : null}
             </p>
@@ -274,8 +339,9 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
-                  {answer.parts.options.map((o) => (
-                    <tr key={`${o.brand}|${o.partNumber}|${o.description}`} className="align-top">
+                  {answer.parts.options.map((o, i, all) => (
+                    <Fragment key={`${o.brand}|${o.partNumber}|${o.description}`}>
+                    <tr className="align-top">
                       <td className="py-2 pr-2">
                         <b>{[o.brand, o.partNumber].filter(Boolean).join(" ")}</b>
                         <span className="block text-xs text-ink-600">{o.description}</span>
@@ -288,21 +354,45 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
                         {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
                       </td>
                       <td className="py-2">
+                        {onAdd && o.partNumber && (
+                          <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
+                            加到工单
+                          </button>
+                        )}
                         {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
                       </td>
                     </tr>
+                    {/* Once per part number, under its first row. */}
+                    {o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i && (
+                      <tr>
+                        <td colSpan={5} className="pb-2">
+                          <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} onAdd={onAdd} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
             )}
+            {!!answer.parts?.options.length && (
+              <p className="text-xs text-ink-500">
+                自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}
+              </p>
+            )}
           </>
         )}
         <p className="border-t border-ink-100 pt-2 text-xs text-ink-500">
-          这里只加购物车，下单请到供应商网站自己提交。其他供应商：
+          这里只加购物车，下单请到供应商网站自己提交。
+          <a href={ROCKAUTO_CART_URL} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
+            打开 RockAuto 购物车结账 ↗
+          </a>
+          <span className="ml-2">供应商网站：</span>
           {[
             ["speedDIAL (WorldPac)", "https://speeddial.worldpac.com/"],
             ["Westcan", CART_URLS.westcan.replace("cart.php", "")],
             ["Lordco", CART_URLS.lordco.replace("cart.php", "")],
+            ["RockAuto", "https://www.rockauto.com/"],
           ].map(([label, href]) => (
             <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
               {label} ↗
@@ -310,6 +400,12 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
           ))}
         </p>
       </div>
+    </>
+  );
+  if (embedded) return <section aria-label="查询和订购零件" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
+  return (
+    <Drawer label="查询和订购零件" onClose={onClose}>
+      {body}
     </Drawer>
   );
 }

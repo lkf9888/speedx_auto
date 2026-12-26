@@ -95,7 +95,16 @@ export interface BridgeOps {
   rockautoSearch: { args: { parts: string[] }; result: { pages: RockAutoPage[] } };
   /** Westcan or Lordco: one part into the seller's Nexpart cart (never an order). */
   cartAdd: { args: { supplier: CartSupplier; partNumber: string; qty: number }; result: CartAddResult };
+  /** One RockAuto listing (maker + part number) into the shop's RockAuto cart (never checkout or an order). */
+  rockautoCartAdd: { args: { brand: string; partNumber: string; qty: number }; result: RockAutoCartResult };
 }
+
+export type RockAutoCartResult =
+  /** `inCart` is what the cart holds now: RockAuto caps it at what it has. `option` is the listing's chosen variant. */
+  | { status: "ok" | "already"; inCart: number; option?: string }
+  | { status: "not_found" | "no_stock" | "not_added" | "page_changed" | "bad_request"; option?: string };
+
+export const ROCKAUTO_CART_URL = "https://www.rockauto.com/en/cart/";
 
 /** What the extension read from RockAuto's search page for one part number: the listing blocks only (the server parses them again). */
 export interface RockAutoPage {
@@ -137,7 +146,7 @@ export const BRIDGE_ERRORS: Record<BridgeErrorCode, string> = {
   bad_request: "请求内容不完整。",
   westcan_not_signed_in: "这台电脑的 Chrome 没登录 Westcan（Nexpart），请先打开 3501660.nexpart.com 登录。",
   westcan_error: "Westcan（Nexpart）没有正常回应。",
-  rockauto_error: "RockAuto 页面没有正常打开，或这个扩展还没拿到 RockAuto 的权限（到 chrome://extensions 刷新扩展并同意权限，扩展要是 1.4.0 或更新）。",
+  rockauto_error: "RockAuto 页面没有正常打开，或这个扩展还没拿到 RockAuto 的权限（到 chrome://extensions 刷新扩展并同意权限，扩展要是 1.5.0 或更新）。",
   nexpart_error: "Nexpart（Westcan / Lordco）页面没有正常回应，或这个扩展还没拿到 Lordco 的新权限（到 chrome://extensions 刷新扩展并同意权限）。",
 };
 
