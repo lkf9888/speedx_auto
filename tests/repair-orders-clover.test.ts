@@ -144,9 +144,15 @@ describe("pay link and payment reminder", () => {
       expect(r.status).toBe(400);
       expect(r.message).toContain("付款页还开着");
     }
+    // Nor can it become someone else's order.
+    expect((await staffAct({ action: "header", header: { customerName: "Sam", customerPhone: "6045550199" } })).status).toBe(400);
     const dearer: OrderDoc = { lines: [...doc().lines, makeLine("part", "Rotor", 1, 9000)] };
     expect((await staffAct({ action: "save", baseVersion: 1, doc: dearer, note: "added" })).status).toBe(200);
 
+    // The new total gets no second page while the first can still be paid.
+    const again = await customer(token, { action: "checkout" });
+    expect(again.status).toBe(409);
+    expect(again.message).toContain("付款页还开着");
     // Paid: nothing is held any more, and the added line can be taken off again.
     await webhook({ type: "PAYMENT", status: "APPROVED", id: "PAY123456", data: "sess-1-abcdef" });
     expect(balanceCents((await store.get(order.id))!)).toBeGreaterThan(0);

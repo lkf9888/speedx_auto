@@ -39,22 +39,24 @@ export function reminderText(input: { number: number; vehicle: string; balanceCe
 /** Clover may report a payment made in the last seconds of a session a little late. */
 const HOLD_GRACE_MS = 2 * 60_000;
 
+type CheckoutEvents = { kind: string; detail: Record<string, unknown> }[];
+
+/** Clover pages opened and not paid that could still take money (or have only just stopped). */
+export function openCheckouts(events: CheckoutEvents, now: Date): { amount: number; href: string; expires: number }[] {
+  const paid = new Set(events.filter((e) => e.kind === "payment").map((e) => e.detail.session));
+  return events
+    .filter((e) => e.kind === CHECKOUT_EVENT && !paid.has(e.detail.session))
+    .map((e) => ({ amount: Number(e.detail.amount) || 0, href: typeof e.detail.href === "string" ? e.detail.href : "", expires: Date.parse(String(e.detail.expires)) }))
+    .filter((c) => c.amount > 0 && c.expires + HOLD_GRACE_MS > now.getTime());
+}
+
 /**
  * The customer's Clover page cannot be closed from here: until it expires it can still charge
- * what it showed. The largest unpaid amount out there, and when it is safe again.
+ * what it showed. The largest amount out there, and when it is safe again.
  */
-export function openCharge(events: { kind: string; detail: Record<string, unknown> }[], now: Date): { amount: number; until: number } | null {
-  const paid = new Set(events.filter((e) => e.kind === "payment").map((e) => e.detail.session));
-  let amount = 0;
-  let until = 0;
-  for (const e of events) {
-    if (e.kind !== CHECKOUT_EVENT || paid.has(e.detail.session)) continue;
-    const ends = Date.parse(String(e.detail.expires)) + HOLD_GRACE_MS;
-    if (!(ends > now.getTime())) continue;
-    amount = Math.max(amount, Number(e.detail.amount) || 0);
-    until = Math.max(until, ends);
-  }
-  return amount > 0 ? { amount, until } : null;
+export function openCharge(events: CheckoutEvents, now: Date): { amount: number; until: number } | null {
+  const open = openCheckouts(events, now);
+  return open.length ? { amount: Math.max(...open.map((c) => c.amount)), until: Math.max(...open.map((c) => c.expires)) + HOLD_GRACE_MS } : null;
 }
 
 export function payEventText(kind: string, d: Record<string, unknown>): string | null {

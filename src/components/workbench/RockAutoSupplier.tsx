@@ -11,8 +11,8 @@ const input = "rounded-md border border-ink-200 px-2 py-1 text-sm";
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 disabled:opacity-40";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
 const PART = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{1,39}$/;
-/** A part number rather than a part's English name: one word with a digit in it. */
-export const isPartNumber = (value: string) => /^(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]{3,39}$/.test(value.trim());
+/** A part number rather than a part's English name: every word of it has a digit ("0 451 103 316", not "O2 sensor"). */
+export const isPartNumber = (value: string) => value.trim().length >= 3 && PART.test(value.trim()) && value.trim().split(/\s+/).every((word) => /\d/.test(word));
 /** How many part numbers one search asks RockAuto about: each is a page in a background tab. */
 export const ROCKAUTO_AUTO = 4;
 export const rockautoPartUrl = (part: string) => `https://www.rockauto.com/en/partsearch/?partnum=${encodeURIComponent(part)}`;
@@ -61,14 +61,14 @@ export interface RockAutoResult {
  */
 export function useRockAuto() {
   const [results, setResults] = useState<Record<string, RockAutoResult>>({});
-  /** Asked and not failed: never opened a second time. */
-  const asked = useRef(new Set<string>());
+  /** Being asked, or answered: a search doesn't open those again unless staff ask for this very number. */
+  const asked = useRef(new Map<string, "busy" | "done">());
 
-  async function lookup(parts: string[]) {
+  async function lookup(parts: string[], again = false) {
     const unique = new Map(parts.map((p) => p.trim()).filter((p) => PART.test(p)).map((p) => [partKey(p), p]));
-    const wanted = [...unique].filter(([key]) => !asked.current.has(key)).slice(0, ROCKAUTO_AUTO);
+    const wanted = [...unique].filter(([key]) => (again ? asked.current.get(key) !== "busy" : !asked.current.has(key))).slice(0, ROCKAUTO_AUTO);
     if (!wanted.length) return;
-    for (const [key] of wanted) asked.current.add(key);
+    for (const [key] of wanted) asked.current.set(key, "busy");
     const put = (answer: (part: string) => RockAutoResult) => setResults((was) => ({ ...was, ...Object.fromEntries(wanted.map(([key, part]) => [key, answer(part)])) }));
     const fail = (error: string, key: string): RockAutoResult => (asked.current.delete(key), { busy: false, rows: null, error });
     put(() => ({ busy: true, rows: null, error: "" }));
@@ -79,6 +79,7 @@ export function useRockAuto() {
         if (!page?.recognised) return fail("RockAuto 页面没有正常打开，请点“在 RockAuto 打开”手动看。", partKey(part));
         // The side cart repeats what is already in it: each maker and number shows once.
         const rows = [...new Map(parseRockAutoSearch(page.html).map((r) => [`${partKey(r.brand)}|${partKey(r.partNumber)}`, r])).values()];
+        asked.current.set(partKey(part), "done");
         return { busy: false, rows: rows.sort((a, b) => a.price - b.price), error: "" };
       });
     } catch (failure) {
@@ -103,7 +104,7 @@ export function RockAutoOffers({ part, result, onLookup, onAdd }: { part: string
             {result.error}
           </span>
         )}
-        {(!result || result.error) && (
+        {!result?.busy && (
           <button type="button" onClick={onLookup} className={btn}>
             {result ? "再查一次" : "查 RockAuto 价"}
           </button>

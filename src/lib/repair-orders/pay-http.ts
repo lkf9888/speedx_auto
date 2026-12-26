@@ -13,7 +13,7 @@ import { currentLink } from "./approval";
 import { customerView } from "./approval-http";
 import { cloverConfig, CloverError, createCheckout, readCloverNotice, verifyCloverSignature, type CheckoutRequest, type CheckoutSession, type CloverConfig } from "./clover";
 import { balanceCents, current, paidCents, type Order, type OrderStatus } from "./order";
-import { CHECKOUT_EVENT, CLOVER_BY, cloverReference, ONLINE_METHOD, PAY_LINK_EVENT, PAY_MS, PAY_TOKEN, type PayView } from "./payment-link";
+import { CHECKOUT_EVENT, CLOVER_BY, cloverReference, ONLINE_METHOD, PAY_LINK_EVENT, PAY_MS, PAY_TOKEN, openCheckouts, type PayView } from "./payment-link";
 import { OrderError, type Change, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
 
@@ -58,16 +58,7 @@ function payView(order: Order, deps: PayDeps): PayView {
   return { ...customerView(order, deps.shop().gstNumber, PAY_LINK_EVENT), paidCents: paidCents(order.payments), balanceCents: balanceCents(order), canPay: deps.clover() !== null };
 }
 
-/** The newest checkout opened for this amount that still has a few minutes left, to reuse. */
-function openCheckout(order: Order, amount: number, now: Date): string | null {
-  for (let i = order.events.length - 1; i >= 0; i--) {
-    const e = order.events[i];
-    if (e.kind !== CHECKOUT_EVENT) continue;
-    const fresh = Date.parse(String(e.detail.expires)) - now.getTime() > 3 * 60_000;
-    return fresh && Number(e.detail.amount) === amount && typeof e.detail.href === "string" ? e.detail.href : null;
-  }
-  return null;
-}
+const BUSY = "上一个付款页还开着。请在那个页面完成付款，或大约 15 分钟后再试。A payment page is already open — please finish there, or try again in about 15 minutes.";
 
 export async function handlePay(request: Request, token: string, deps: PayDeps = defaultDeps): Promise<Response> {
   if (request.method !== "GET" && request.method !== "POST") return json({ error: "method" }, 405);
@@ -85,8 +76,12 @@ export async function handlePay(request: Request, token: string, deps: PayDeps =
     if (!config) return json({ error: "config", message: "线上付款暂时用不了，请联系店里。Online payment is not available right now — please contact the shop." }, 503);
     const amount = balanceCents(order);
     if (amount <= 0) return json({ error: "paid", message: "这张单已经付清了，谢谢！This order is fully paid — thank you!", view: payView(order, deps) }, 409);
-    const reuse = openCheckout(order, amount, deps.now());
-    if (reuse) return json({ href: reuse });
+    // One page at a time: two pages could each take the money.
+    const open = openCheckouts(order.events, deps.now()).at(-1);
+    if (open) {
+      if (open.amount === amount && open.href && open.expires > deps.now().getTime()) return json({ href: open.href });
+      return json({ error: "busy", message: BUSY, view: payView(order, deps) }, 409);
+    }
     const back = `${deps.siteUrl()}/pay/${token}`;
     const session = await deps.checkout(config, {
       name: `SPEEDX AUTO SX-${order.number}`,
@@ -98,12 +93,15 @@ export async function handlePay(request: Request, token: string, deps: PayDeps =
     await store.change(order.id, CLOVER_BY, (o): Change => {
       if (!live(o, hash, deps.now())) throw new OrderError("not_found", GONE.message);
       // Changed while Clover was being asked: never hand out a page for the old amount.
-      if (balanceCents(o) !== amount) throw new OrderError("conflict", "balance changed");
+      if (balanceCents(o) !== amount) throw new OrderError("conflict", "金额刚刚有变动，请刷新页面再付款。The amount has just changed — please reload.");
+      // Pressed twice at once: only the first page is handed out.
+      if (openCheckouts(o.events, deps.now()).length) throw new OrderError("conflict", BUSY);
       return { event: { kind: CHECKOUT_EVENT, detail: { session: session.sessionId, amount, href: session.href, expires: session.expiresAt } } };
     });
     return json({ href: session.href });
   } catch (error) {
     if (error instanceof OrderError && error.kind === "not_found") return json(GONE, 404);
+    if (error instanceof OrderError && error.kind === "conflict") return json({ error: "busy", message: error.message }, 409);
     console.error("[pay] failed", error instanceof CloverError ? `clover ${error.message}` : error instanceof Error ? error.message.slice(0, 200) : "unknown");
     return json({ error: "upstream", message: "付款页暂时打不开，请稍后再试。Please try again in a moment." }, 502);
   }

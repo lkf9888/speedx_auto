@@ -184,7 +184,9 @@ function holding(inner: (order: Order) => Change, now: Date) {
     if (!held) return change;
     const total = change.version ? totalsOf(change.version.doc).total : current(order).totals.total;
     const owing = total - paidCents(order.payments) - (change.payment?.amountCents ?? 0);
-    if (change.status === "void" || change.fleet || owing < held.amount)
+    // Money paid on that page lands on this order: it must not become someone else's meanwhile.
+    const moved = change.header !== undefined && identityChanged(order, change.header);
+    if (change.status === "void" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
       refuse("invalid", `客人的 Clover 付款页还开着（${dollars(held.amount)}），这时改会让客人多付。约 ${Math.ceil((held.until - now.getTime()) / 60_000)} 分钟后失效，再操作。`);
     return change;
   };

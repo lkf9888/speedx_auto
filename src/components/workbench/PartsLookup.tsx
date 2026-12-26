@@ -154,7 +154,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     if (isPartNumber(part)) {
       reset();
       setNumber(part.trim().toUpperCase());
-      return rock.lookup([part.trim().toUpperCase()]);
+      return rock.lookup([part.trim().toUpperCase()], true);
     }
     setNumber("");
     const mine = ++asked.current;
@@ -270,7 +270,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         )}
         {number && (
           <>
-            <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number])} onAdd={onAdd} />
+            <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number], true)} onAdd={onAdd} />
             <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 和英文名。{ROCKAUTO_NOTE}</p>
           </>
         )}
@@ -366,7 +366,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                     {o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i && (
                       <tr>
                         <td colSpan={5} className="pb-2">
-                          <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber])} onAdd={onAdd} />
+                          <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} onAdd={onAdd} />
                         </td>
                       </tr>
                     )}
