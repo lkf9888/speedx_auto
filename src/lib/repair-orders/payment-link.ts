@@ -1,7 +1,7 @@
 /**
- * Pay links and payment reminders (Kevin, 2026-12-21, phase 2). Only after staff
- * mark the work completed can they make a pay link; they send it themselves with
- * the reminder text. The customer's page opens a Clover checkout for the balance;
+ * Pay links and payment reminders (Kevin, 2026-12-21, phase 2). The reminder, which
+ * says the car is ready, is for completed work; the bill email may carry a link on any
+ * order with money owing (2026-12-26). The customer's page opens a Clover checkout for the balance;
  * Clover's webhook records the payment. Safe for the browser.
  */
 import type { CustomerView } from "./approval";

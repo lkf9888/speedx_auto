@@ -1576,7 +1576,7 @@ function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: bool
           )}
         </form>
       )}
-      <p className="text-xs text-ink-500">线上付款用上面的付款链接（完工后可生成）；刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
+      <p className="text-xs text-ink-500">线上付款用上面的付款链接（完工后在这里生成；没完工可在账单邮件里附上）；刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
     </div>
   );
 }
@@ -1883,11 +1883,14 @@ function PayBox({
         <span className="text-ink-600">
           {balance <= 0 ? "已付清" : live ? `付款链接有效到 ${when(live.expires)}，待付 ${dollars(balance)}` : `待付 ${dollars(balance)}，发个 Clover 付款链接给客人`}
         </span>
-        {order.status === "completed" && balance > 0 && (
+        {(live || (order.status === "completed" && balance > 0)) && (
           <span className="ml-auto flex gap-1.5">
-            <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
-              {live ? "重新生成付款链接" : "生成付款链接"}
-            </button>
+            {/* The reminder says the car is ready, so only finished work gets one here. */}
+            {order.status === "completed" && balance > 0 && (
+              <button type="button" disabled={busy || working} onClick={() => void make()} className={btn}>
+                {live ? "重新生成付款链接" : "生成付款链接"}
+              </button>
+            )}
             {live && (
               <button type="button" disabled={busy || working} onClick={() => void make(true)} className={btn}>
                 取消链接

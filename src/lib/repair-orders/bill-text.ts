@@ -22,8 +22,8 @@ export function billKind(order: Order): BillKind {
   return paidCents(order.payments) > 0 && balanceCents(order) <= 0 ? "receipt" : "invoice";
 }
 
-/** A pay link goes only with finished work that still has money owing (Kevin, 2026-12-21). */
-export const canAttachPayLink = (order: Order) => !order.fleet && order.status === "completed" && balanceCents(order) > 0;
+/** The bill email may carry a pay link whenever money is owing, finished or not (Kevin, 2026-12-26). */
+export const canAttachPayLink = (order: Order) => !order.fleet && order.status !== "void" && balanceCents(order) > 0;
 
 export function billEmail(order: Order, gstNumber: string, payUrl: string): { subject: string; text: string } {
   const money = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
@@ -46,7 +46,7 @@ export function billEmail(order: Order, gstNumber: string, payUrl: string): { su
       `PST ${TAX.pstPercent}%: ${money(totals.pst)}`,
       `合计 Total: ${money(totals.total)}`,
       ...(paid ? [`已付 Paid: ${money(paid)}`] : []),
-      ...(billKind(order) === "estimate" ? [] : [`待付 Balance due: ${money(Math.max(0, balanceCents(order)))}`]),
+      ...(billKind(order) === "estimate" && !payUrl ? [] : [`待付 Balance due: ${money(Math.max(0, balanceCents(order)))}`]),
       ...(payUrl ? ["", `在线付款 Pay online (Clover): ${payUrl}`, `链接 ${PAY_DAYS} 天有效 · valid for ${PAY_DAYS} days`] : []),
       "",
       ...(gstNumber ? [`GST # ${gstNumber}`] : []),

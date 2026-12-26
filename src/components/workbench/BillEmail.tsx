@@ -90,7 +90,7 @@ export function BillEmail({ order, gstNumber, to: given, onDone, onClose }: { or
               收件邮箱
               <input value={to} onChange={(e) => setTo(e.target.value)} inputMode="email" className={field} />
             </label>
-            {linkAllowed ? (
+            {linkAllowed && (
               <fieldset className="space-y-1.5 rounded-lg border border-ink-200 p-3">
                 <legend className="px-1 text-xs font-semibold">是否发送付款链接？（待付 {owing}）</legend>
                 <label className="flex items-start gap-2">
@@ -101,9 +101,8 @@ export function BillEmail({ order, gstNumber, to: given, onDone, onClose }: { or
                   <input type="radio" name="paylink" checked={payLink === false} onChange={() => setPayLink(false)} className="mt-1" />
                   <span>只发{label}，不附付款链接</span>
                 </label>
+                {order.status !== "completed" && <p className="text-xs text-ink-500">这张单还没完工，链接收的是当前欠款全额。</p>}
               </fieldset>
-            ) : (
-              balanceCents(order) > 0 && !order.fleet && <p className="text-xs text-ink-500">这张单还没完工，只能发{label}；点“已完工”后才能附付款链接。</p>
             )}
             <details>
               <summary className="cursor-pointer text-xs text-ink-600">看邮件内容（附 PDF）</summary>

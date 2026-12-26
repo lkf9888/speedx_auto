@@ -249,9 +249,7 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         }
         // Finished and already paid in full: nothing left to collect, so it closes by itself.
         const settled = to === "completed" && order.status !== "closed" && !order.fleet && paidCents(order.payments) > 0 && balanceCents(order) === 0;
-        // No longer finished: the bill may change, so a pay link already sent stops working.
-        const reopened = to !== "completed" && to !== "closed";
-        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } }, also: cancelLinks(order, false, reopened) };
+        return { status: settled ? "closed" : to, ...(to === "completed" ? { completed: true } : {}), event: { kind: "status", detail: { from: order.status, to: settled ? "closed" : to } } };
       }
       case "payment": {
         const cents = toCents(Number(body.amount));
@@ -329,7 +327,7 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
     const ready = demo || (deps.cloverReady?.() ?? cloverConfig() !== null);
     let token = "";
     order = await s.change(id, user.email, (o): Change => {
-      if (!canAttachPayLink(o)) refuse("invalid", "只有已完工、还有欠款的单能附付款链接");
+      if (!canAttachPayLink(o)) refuse("invalid", "只有还有欠款的单能附付款链接");
       if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
       const made = newPayLink(o, deps.now?.() ?? new Date());
       token = made.token;

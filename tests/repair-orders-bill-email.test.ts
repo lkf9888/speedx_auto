@@ -41,17 +41,15 @@ describe("emailing the bill", () => {
     expect(r.order!.events.at(-1)).toMatchObject({ kind: "bill_email", detail: { link: false } });
   });
 
-  it("adds a working pay link when asked, only for finished work", async () => {
+  it("adds a working pay link when asked, finished or not", async () => {
     const t = await setup();
-    expect(await t.act({ action: "email_bill", to: "pat@example.com", payLink: true })).toMatchObject({ code: 400 });
-    expect(t.sent).toHaveLength(0);
-    await t.act({ action: "status", status: "completed" });
     expect(await t.act({ action: "email_bill", to: "pat@example.com", payLink: true })).toMatchObject({ code: 200 });
     const token = tokenIn(t.sent[0]!.text);
     expect(await t.payPage(token)).toBe(200);
-    // Back to 报价: the bill may change, so the link stops working.
-    expect(await t.act({ action: "status", status: "estimate" })).toMatchObject({ code: 200 });
-    expect(await t.payPage(token)).toBe(404);
+    // Sent on a 报价: the customer is told what is owing, and moving the work along keeps the link.
+    expect(t.sent[0]!.text).toContain("Balance due");
+    for (const status of ["in_progress", "completed"]) expect(await t.act({ action: "status", status })).toMatchObject({ code: 200 });
+    expect(await t.payPage(token)).toBe(200);
   });
 
   it("refuses a bad address or a missing choice, and cancels the link when sending fails", async () => {
