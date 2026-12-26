@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { CART_URLS } from "@/lib/workbench/alldata-bridge";
+import { RockAutoSupplier } from "./RockAutoSupplier";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
 import { Drawer } from "./Drawer";
@@ -117,6 +118,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [province, setProvince] = useState<string>(PROVINCES[0]);
   const [plating, setPlating] = useState(false);
   const [car, setCar] = useState("");
+  /** A part number sent down to the RockAuto box by a row's “RockAuto 比价”. */
+  const [compare, setCompare] = useState<{ part: string; at: number } | null>(null);
 
   async function byPlate() {
     reset();
@@ -337,6 +340,11 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                           </button>
                         )}
                         {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
+                        {o.partNumber && (
+                          <button type="button" onClick={() => setCompare({ part: o.partNumber, at: Date.now() })} className={`${btn} mt-1 whitespace-nowrap`}>
+                            RockAuto 比价
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -345,12 +353,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             )}
           </>
         )}
+        <RockAutoSupplier compare={compare} onAdd={onAdd} />
         <p className="border-t border-ink-100 pt-2 text-xs text-ink-500">
           这里只加购物车，下单请到供应商网站自己提交。其他供应商：
           {[
             ["speedDIAL (WorldPac)", "https://speeddial.worldpac.com/"],
             ["Westcan", CART_URLS.westcan.replace("cart.php", "")],
             ["Lordco", CART_URLS.lordco.replace("cart.php", "")],
+            ["RockAuto", "https://www.rockauto.com/"],
           ].map(([label, href]) => (
             <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
               {label} ↗

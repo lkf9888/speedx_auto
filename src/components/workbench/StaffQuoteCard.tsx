@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { SendWindow, type Recipient } from "./SendWindow";
-import { bridgeErrorText, callAlldata, CART_URLS, type CartAddResult, type CartSupplier } from "@/lib/workbench/alldata-bridge";
+import { bridgeErrorText, callAlldata, CART_URLS, ROCKAUTO_CART_URL, type CartAddResult, type CartSupplier, type RockAutoCartResult } from "@/lib/workbench/alldata-bridge";
 import { optionLinks, orderLine, type ProductLink } from "@/lib/workbench/links";
 import { finalCustomerText, priceOption, withFinalPrices } from "@/lib/workbench/final-price";
 import { staffName } from "@/lib/workbench/conversation-types";
@@ -182,12 +182,48 @@ const nexpartCart = (supplier: CartSupplier, name: string, option: StaffQuoteOpt
   />
 );
 
+const ROCKAUTO_NOTE: Record<Exclude<RockAutoCartResult["status"], "ok" | "already">, string> = {
+  not_found: "RockAuto 现在搜不到这个品牌的这个零件号，没有加进购物车。",
+  no_stock: "RockAuto 这一项现在没货，没有加进购物车。",
+  not_added: "点了 Add to Cart，但购物车里没看到，没有确认加成功。请到 RockAuto 购物车看一眼。",
+  page_changed: "RockAuto 页面和预期不一样（可能改版了），没有加进购物车。",
+  bad_request: "零件号或数量不合规，没有加进购物车。",
+};
+
+/** One RockAuto listing into the shop's RockAuto cart, from this Chrome. Staff check out and pay on RockAuto themselves. */
+export function RockAutoCartButton({ brand, partNumber, qty, price }: { brand: string; partNumber: string; qty: number; price: number | null }) {
+  return (
+    <CartButton
+      name="RockAuto"
+      summary={`${brand} #${partNumber} × ${qty}${price !== null ? `，单价 CAD$${price.toFixed(2)}（不含运费）` : ""}`}
+      link={{ href: ROCKAUTO_CART_URL, label: "打开 RockAuto 购物车结账" }}
+      slow="（会在后台打开一个标签页，几秒钟）"
+      run={async () => {
+        try {
+          const result = await callAlldata("rockautoCartAdd", { brand, partNumber, qty }, 60_000);
+          const variant = result.option ? `版本：${result.option}。` : "";
+          if (result.status === "ok") {
+            const short = result.inCart < qty ? `要 ${qty} 件，RockAuto 只加了 ${result.inCart} 件。` : `现在购物车里这项 ${result.inCart} 件。`;
+            return { ok: true as const, message: `已加进 RockAuto 购物车。${short}${variant}运费和付款在购物车里核对，由你自己下单。` };
+          }
+          if (result.status === "already") return { ok: true as const, message: `购物车里这项已经有 ${result.inCart} 件，没有再加。${variant}` };
+          return { ok: false as const, message: ROCKAUTO_NOTE[result.status] };
+        } catch (error) {
+          const old = error instanceof Error && error.name === "BridgeError" && /unknown operation/i.test(error.message);
+          return { ok: false as const, message: old ? "这台电脑的 SPEEDX 扩展版本太旧，请更新到 1.5.0（见扩展的 README），再试。" : bridgeErrorText(error) };
+        }
+      }}
+    />
+  );
+}
+
 /** Where WorldPac's own cart order opens in speedDIAL. */
 const worldpacCartHref = (orderNumber: string) => `https://speeddial.worldpac.com/#/order/${encodeURIComponent(orderNumber)}`;
 
 function AddToCart({ quote, option, vehicleKey }: { quote: StaffQuote; option: StaffQuoteOption; vehicleKey?: string }) {
   if (!option.partNumber || option.outOfStock) return null;
   const total = option.unitCost === null ? null : Math.round(option.unitCost * option.quantity * 100) / 100;
+  if (option.source === "rockauto") return <RockAutoCartButton brand={option.brand} partNumber={option.partNumber} qty={option.quantity} price={option.unitCost} />;
   if (option.source === "westcan" || option.source === "lordco") {
     // A left + right set carries two part numbers: one cart line can't be made from it.
     if (/\+/.test(option.partNumber)) return null;
