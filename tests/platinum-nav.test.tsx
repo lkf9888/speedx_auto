@@ -19,7 +19,7 @@ describe("Platinum nav bar", () => {
     expect(html).not.toContain("carwash");
     expect(html).toMatch(/href="\/workbench" aria-current="page"/);
     expect(html.match(/<a /g)).toHaveLength(4);                                   // 首页, 2 modules, 设置
-    expect(html).toMatch(/CAR MANAGER/); expect(html).not.toMatch(/PLATINUM/);
+    expect(html).toMatch(/aria-label="chebot"/); expect(html).not.toMatch(/PLATINUM/);
     expect(html).toMatch(/href="https:\/\/app\.speedxauto\.co\/account"[^>]*>设置<\/a><\/nav>$/);   // 设置 is last
   });
 });

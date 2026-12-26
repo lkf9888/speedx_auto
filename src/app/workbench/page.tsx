@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { PlatinumNav } from "@/components/workbench/PlatinumNav";
 import { Workbench } from "@/components/workbench/Workbench";
+import { carManagerConfig, carManagerEnabled } from "@/lib/workbench/car-manager-auth";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function WorkbenchPage() {
   const user = await signedInStaff(await headers());
   if (!user) {
+    // One sign-in page: /workbench/auth/start takes the browser to chebot and back.
+    if (carManagerEnabled() && carManagerConfig()?.appUrl) redirect("/workbench/auth/start");
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-3 px-6 text-center">
         <h1 className="text-xl font-bold">维修工作台</h1>

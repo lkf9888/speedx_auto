@@ -4,18 +4,21 @@
  * own /auth/start, so switching never asks for another sign-in. Links only — every module still checks access itself.
  */
 const HOME = "https://app.speedxauto.co/";
-const SETTINGS = "https://app.speedxauto.co/account";   // Car Manager 设置 (account and member management), rightmost
+const SETTINGS = "https://app.speedxauto.co/account";   // chebot 设置 (account and member management), rightmost
 const MODULES: ReadonlyArray<readonly [id: string, label: string, href: string]> = [
-  ["repair", "修车助手", "/workbench"],
-  ["photo", "拍照屋", "https://carwash.speedxrental.com/auth/start"],
-  ["gps", "车辆定位", "https://gps.speedxrental.com/auth/start"],
+  ["repair", "维修工作台", "/workbench"],
+  ["photo", "自动拍照屋", "https://carwash.speedxrental.com/auth/start"],
+  ["gps", "GPS 定位", "https://gps.speedxrental.com/auth/start"],
 ];
 
 export function PlatinumNav({ mods }: { mods: readonly string[] }) {
   const link = "whitespace-nowrap border-b-[3px] px-2.5 sm:px-3 pb-[9px] pt-3 no-underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#7aa7c7]";
   return (
-    <nav aria-label="Car Manager 平台" className="flex shrink-0 items-stretch gap-0.5 overflow-x-auto bg-[#1c2430] px-3 text-sm leading-none text-white">
-      <span className="hidden sm:inline self-center whitespace-nowrap border-r border-white/20 pl-0.5 pr-3.5 mr-1 text-xs font-light tracking-[.3em]">CAR MANAGER</span>
+    <nav aria-label="chebot 平台" className="flex shrink-0 items-stretch gap-0.5 overflow-x-auto bg-[#1c2430] px-3 text-sm leading-none text-white">
+      <span role="img" aria-label="chebot" className="hidden sm:flex items-center gap-2 self-center border-r border-white/20 pl-0.5 pr-3.5 mr-1">
+        <svg viewBox="8 0 54 66" width="20" height="24" aria-hidden="true"><path d="M16 8V40M46.7 27.3A18 18 0 1 0 46.7 52.7" fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" /><circle cx="35" cy="40" r="6.5" fill="#a3c7df" /></svg>
+        <span className="text-base font-semibold lowercase tracking-wide">chebot</span>
+      </span>
       <a href={HOME} className={`${link} border-transparent text-[#cfd7de] hover:text-white`}>首页</a>
       {MODULES.filter(([id]) => mods.includes(id)).map(([id, label, href]) => (
         <a

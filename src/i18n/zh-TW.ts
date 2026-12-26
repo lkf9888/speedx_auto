@@ -20,21 +20,6 @@ export const zhTW: Dictionary = {
     cta: "託管我的車",
     staff: {
       label: "員工登入",
-      menuTitle: "內部系統",
-      apps: {
-        carwash: {
-          name: "洗車棚拍照系統",
-          description: "車況存證照片記錄",
-        },
-        gps: {
-          name: "車隊定位",
-          description: "車輛即時位置與歷史軌跡",
-        },
-        repair: {
-          name: "維修工作台",
-          description: "內部報價：進價、毛利與完整零件選項",
-        },
-      },
     },
   },
   rent: {

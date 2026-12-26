@@ -7,9 +7,8 @@ import { useState, type MouseEvent } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
 import { LanguageSwitcher } from "./LanguageSwitcher";
-import { StaffLoginMenu } from "./StaffLoginMenu";
+import { StaffLoginLink } from "./StaffLoginLink";
 import { HOSTING_ESTIMATE_ANCHOR } from "@/lib/host-audience";
-import { staffAppKeys, staffAppUrls } from "@/lib/staff-apps";
 import { rentalSiteRootUrl, siteMode } from "@/lib/site-mode";
 
 export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -79,7 +78,10 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
 
         <div className="flex items-center gap-2">
           <LanguageSwitcher currentLocale={locale} />
-          <StaffLoginMenu dict={dict} />
+          <StaffLoginLink
+            label={dict.nav.staff.label}
+            className="hidden whitespace-nowrap rounded-full border border-ink-100 px-3.5 py-1.5 text-sm font-medium text-ink-600 transition-colors hover:border-ink-200 hover:bg-ink-50 hover:text-ink-900 sm:inline-block"
+          />
           <Link
             href={listCarHref}
             onClick={onListCar}
@@ -128,20 +130,10 @@ export function Nav({ locale, dict }: { locale: Locale; dict: Dictionary }) {
               {dict.nav.cta}
             </Link>
 
-            <p className="mt-3 border-t border-ink-100 px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-400">
-              {dict.nav.staff.menuTitle}
-            </p>
-            {staffAppKeys.map((key) => (
-              <a
-                key={key}
-                href={staffAppUrls[key]}
-                rel="noopener"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2.5 text-sm font-medium text-ink-600 hover:bg-ink-50"
-              >
-                {dict.nav.staff.apps[key].name}
-              </a>
-            ))}
+            <StaffLoginLink
+              label={dict.nav.staff.label}
+              className="mt-3 border-t border-ink-100 px-3 py-3 text-sm font-medium text-ink-600 hover:bg-ink-50"
+            />
           </nav>
         </div>
       )}
