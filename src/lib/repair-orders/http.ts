@@ -47,6 +47,8 @@ import { PAY_LINK_EVENT } from "./payment-link";
 import { BASE_URL } from "@/lib/site-routes";
 import { createBillMailer, type BillMailer } from "./bill-mailer";
 import { billEmail, billKind, canAttachPayLink } from "./bill-text";
+import { DEFAULT_DOC_SETTINGS, type DocSettings } from "@/lib/workbench/doc-settings";
+import { loadDocSettings } from "@/lib/workbench/doc-settings-http";
 
 export interface OrdersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -60,6 +62,8 @@ export interface OrdersDeps {
   cloverReady?: () => boolean;
   /** Sends bill emails; read from the environment when left out, null when there is none. */
   billMailer?: BillMailer | null;
+  /** The shop's header as set under 设置; read from the store when left out. */
+  docSettings?: () => Promise<DocSettings>;
 }
 
 let anthropic: MessagesClient | undefined;
@@ -335,7 +339,9 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
     });
     url = `${demo ? new URL(request.url).origin : BASE_URL}/pay/${token}`;
   }
-  const { subject, text } = billEmail(order, deps.shop().gstNumber, url);
+  // A settings read that fails must not stop the bill going out.
+  const settings = await (deps.docSettings ?? loadDocSettings)().catch(() => DEFAULT_DOC_SETTINGS);
+  const { subject, text } = billEmail(order, settings.gstNumber || deps.shop().gstNumber, url, settings);
   if (mailer) {
     try {
       await mailer({ to, subject, text, ...(raw ? { pdf: { name: `${orderNo(order.number)}-${billKind(order)}.pdf`, content: Buffer.from(raw, "base64") } } : {}) });

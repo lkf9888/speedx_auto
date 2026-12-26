@@ -19,16 +19,14 @@ import { describePricing, priceLabel, TIER_LABEL, type PriceTier } from "@/lib/w
 import type { StaffQuote } from "@/lib/workbench/quote";
 import type { AlldataChangeRequest } from "@/lib/workbench/alldata-change";
 import type { GateId, GateReleases } from "@/lib/workbench/alldata-gates";
-import { AlldataDocuments } from "./AlldataDocuments";
 import { ConnectionButton, ConnectionStatus, useConnectionSummary } from "./ConnectionStatus";
-import { HouseRulesPanel } from "./HouseRulesPanel";
-import { StaffPanel } from "./StaffPanel";
 import { CouponPanel } from "./CouponPanel";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { SharePanel } from "./SharePanel";
-import { MemoryPanel, MemoryProposalCard } from "./MemoryPanel";
+import { MemoryProposalCard } from "./MemoryPanel";
 import { PartsLookup } from "./PartsLookup";
 import { TopBar } from "./TopBar";
+import { SettingsPage } from "./SettingsPage";
 import { Modal } from "./Window";
 import { closeWindow, go, useRoute } from "./route";
 import { CustomerBook } from "./OrderCustomerBox";
@@ -843,7 +841,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
     <div data-theme={theme} className="wb-root flex h-dvh flex-col bg-[color:var(--wb-outer)]">
       <TopBar
         view={route.view}
-        isOwner={isOwner}
         status={<ConnectionButton open={route.win === "status"} onToggle={() => (route.win === "status" ? closeWindow() : go({ win: "status" }))} down={connection.down} />}
         theme={
           <button
@@ -1364,6 +1361,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           />
         </div>
       )}
+      {route.view === "settings" && (
+        <div className="mx-auto h-full max-w-[1600px]">
+          <SettingsPage tab={route.tab} isOwner={isOwner} />
+        </div>
+      )}
       {route.view === "customers" && (
         <div className="relative mx-auto h-full max-w-[1600px] overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
           <CustomerBook embedded selected={route.customer} onSelect={(customer) => go({ customer })} onOpenOrder={(id) => openOrders(id)} onClose={() => go({ view: "chat" })} />
@@ -1389,11 +1391,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       )}
       </div>
 
-      {route.win === "memory" && (
-        <Modal label="Fixdesk 记忆" onClose={closeWindow}>
-          <MemoryPanel onClose={closeWindow} />
-        </Modal>
-      )}
       {showFollowUp && currentId && active.website && (
         <Modal label="回访优惠" onClose={() => setShowFollowUp(false)}>
           <FollowUpPanel
@@ -1412,11 +1409,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           />
         </Modal>
       )}
-      {route.win === "rules" && (
-        <Modal label="调教对外助手" onClose={closeWindow}>
-          <HouseRulesPanel onClose={closeWindow} />
-        </Modal>
-      )}
       {showFollowSummary && (
         <Modal label="跟进汇总" onClose={() => setShowFollowSummary(false)}>
           <FollowSummaryPanel list={summaries} now={nowMs} onClose={() => setShowFollowSummary(false)} />
@@ -1425,11 +1417,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       {route.win === "coupons" && (
         <Modal label="核销优惠券" onClose={closeWindow}>
           <CouponPanel onClose={closeWindow} />
-        </Modal>
-      )}
-      {route.win === "staff" && isOwner && (
-        <Modal label="员工账号" onClose={closeWindow}>
-          <StaffPanel onClose={closeWindow} />
         </Modal>
       )}
       {route.win === "status" && (
@@ -1458,11 +1445,6 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             ×
           </button>
         </p>
-      )}
-      {route.win === "documents" && (
-        <Modal label="ALLDATA 单据" onClose={closeWindow}>
-          <AlldataDocuments onClose={closeWindow} />
-        </Modal>
       )}
 
       {menu && menuTarget && (

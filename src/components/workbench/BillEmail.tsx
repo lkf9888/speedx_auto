@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { DEFAULT_DOC_SETTINGS, type DocSettings } from "@/lib/workbench/doc-settings";
 import { BILL_LABEL, billEmail, billKind, canAttachPayLink } from "@/lib/repair-orders/bill-text";
 import { balanceCents, orderNo, type Order } from "@/lib/repair-orders/order";
 import { Modal } from "./Window";
@@ -36,7 +37,18 @@ export function BillEmail({ order, gstNumber, address = "", to: given, onDone, o
   const [error, setError] = useState("");
   const [result, setResult] = useState<BillAnswer | null>(null);
   const label = BILL_LABEL[billKind(order)].zh;
-  const preview = billEmail(order, gstNumber, payLink ? "［发送时生成的付款链接］" : "");
+  const [shop, setShop] = useState<DocSettings>(DEFAULT_DOC_SETTINGS);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/workbench/settings/documents")
+      .then((r) => r.json())
+      .then((answer: { settings?: DocSettings }) => live && answer.settings && setShop(answer.settings))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const preview = billEmail(order, shop.gstNumber || gstNumber, payLink ? "［发送时生成的付款链接］" : "", shop);
   const owing = `$${(balanceCents(order) / 100).toFixed(2)}`;
 
   async function send() {

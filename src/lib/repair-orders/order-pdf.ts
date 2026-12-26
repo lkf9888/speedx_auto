@@ -7,7 +7,7 @@
  * them. The GST registration number prints when SHOP_GST_NUMBER is set (CRA wants
  * it on invoices of $30 or more).
  */
-import { repairShop } from "@/lib/company";
+import { DEFAULT_DOC_SETTINGS, type DocSettings } from "@/lib/workbench/doc-settings";
 import { pagePdf } from "@/lib/workbench/quote-pdf";
 import { TAX } from "@/lib/pricing/rules";
 import { jobGroups, lineAmount, type LineKind, type OrderLine } from "./doc";
@@ -17,11 +17,6 @@ export type OrderPdfKind = "estimate" | "invoice" | "receipt";
 const TITLE: Record<OrderPdfKind, string> = { estimate: "Estimate", invoice: "Invoice", receipt: "Receipt" };
 const ITEM: Record<LineKind, string> = { part: "Part", labor: "Labor", fee: "Fee", discount: "Discount" };
 const METHOD_EN: Record<string, string> = { cash: "Cash", etransfer: "e-Transfer", card: "Card", stripe: "Online payment", cheque: "Cheque", other: "Other" };
-const WARRANTY =
-  "Parts are covered by a 6-month warranty. Services performed are final unless a new issue arises. If you have any concerns, please reach out to us within 30 days of service completion.";
-const DISCLAIMER =
-  "Disclaimer: We are not responsible for any damages or delays caused by third-party parts, customer-preferred parts, or issues arising from pre-existing vehicle conditions. Our goal is to provide the best service possible, but unforeseen circumstances may arise. We are not liable for any damages that occur to the vehicle while in the shop, including theft or vandalism. Customers are encouraged to remove all valuables from the vehicle before drop-off.";
-
 const INK = "#000000";
 const MUTED = "#6b7280";
 const RULE = "#cccccc";
@@ -94,11 +89,15 @@ function lineRow(line: OrderLine): HTMLElement {
 export interface OrderPdfExtra {
   /** From the customer record: the order itself keeps no address. */
   address?: string;
+  /** 设置 → 工单设置; read from the server when left out. */
+  settings?: DocSettings;
 }
 
 export const invoiceLogoUrl = (host = typeof window === "undefined" ? "" : window.location.hostname) => (/^repair\./i.test(host) ? "/workbench/logo-invoice.png" : "/images/logo-invoice.png");
 
 export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: string, now = new Date(), logoUrl = invoiceLogoUrl(), extra: OrderPdfExtra = {}): HTMLElement {
+  const shop = extra.settings ?? DEFAULT_DOC_SETTINGS;
+  const gst = shop.gstNumber || gstNumber;
   const version = current(order);
   const totals = version.totals;
   const paid = paidCents(order.payments);
@@ -107,12 +106,12 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
   const dated = kind === "estimate" ? version.at : kind === "invoice" ? (order.completedAt ?? now.toISOString()) : (order.payments[order.payments.length - 1]?.receivedAt ?? now.toISOString());
 
   const logo = document.createElement("img");
-  logo.src = logoUrl;
-  Object.assign(logo.style, { width: "150px", height: "40px", objectFit: "contain", display: "block" });
+  logo.src = shop.logo || logoUrl;
+  Object.assign(logo.style, { width: "170px", height: shop.logo ? "64px" : "40px", objectFit: "contain", display: "block" });
   const header = el("div", { display: "flex", alignItems: "flex-start", padding: "0 0 34px" }, undefined, [
     el("div", { width: "260px", lineHeight: "1.45" }, undefined, [
-      el("div", { fontSize: "16px", fontWeight: "700", marginBottom: "4px" }, repairShop.legalName),
-      ...lines([repairShop.addressLine1.toUpperCase(), repairShop.addressLine2.toUpperCase(), `Ph: ${repairShop.phone}`, repairShop.email, !!gstNumber && `GST/HST No. ${gstNumber}`]),
+      el("div", { fontSize: "16px", fontWeight: "700", marginBottom: "4px" }, shop.shopName),
+      ...lines([shop.addressLine1.toUpperCase(), shop.addressLine2.toUpperCase(), !!shop.phone && `Ph: ${shop.phone}`, shop.email, !!gst && `GST/HST No. ${gst}`]),
     ]),
     el("div", { flex: "1", display: "flex", justifyContent: "center", paddingTop: "26px" }, undefined, [logo]),
     el("div", { width: "260px", textAlign: "right", lineHeight: "1.45" }, undefined, [
@@ -143,7 +142,7 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
     ]),
   ]);
 
-  const thanks = el("div", { color: MUTED, padding: "13px 0", borderBottom: `2px solid ${RULE}` }, "Thank you for choosing SpeedX Auto Repair!");
+  const thanks = el("div", { color: MUTED, padding: "13px 0", borderBottom: `2px solid ${RULE}` }, shop.thanks);
 
   const table = el("div", { marginTop: "24px" }, undefined, [
     keep(cells(COLUMNS.map((c) => c.head), { fontSize: "10px", borderBottom: `2px solid ${INK}`, paddingBottom: "4px", marginBottom: "6px" })),
@@ -191,9 +190,9 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
   const footer = el("div", { marginTop: "auto", paddingTop: "24px" }, undefined, [
     el("div", { borderTop: `1px solid ${INK}`, fontSize: "15px", lineHeight: "1.4" }, undefined, [
       ...lines([kind === "estimate" && "This estimate is valid for 30 days. The final price is confirmed after inspection at the shop; we ask before any extra work."]),
-      el("div", {}, WARRANTY),
+      el("div", {}, shop.warranty),
     ]),
-    el("div", { fontSize: "11px", lineHeight: "1.3", marginTop: "12px" }, DISCLAIMER),
+    el("div", { fontSize: "11px", lineHeight: "1.3", marginTop: "12px" }, shop.disclaimer),
     el("div", { display: "flex", marginTop: "12px" }, undefined, [left, right]),
   ]);
   footer.setAttribute("data-foot", "");
@@ -210,6 +209,15 @@ export function orderPdfName(order: Pick<Order, "number">, kind: OrderPdfKind): 
   return `SPEEDX-${TITLE[kind]}-${orderNo(order.number)}.pdf`;
 }
 
+/** The shop's own header and wording; the defaults when they can't be read. */
+async function savedSettings(): Promise<DocSettings> {
+  const answer = (await fetch("/api/workbench/settings/documents")
+    .then((r) => r.json())
+    .catch(() => ({}))) as { settings?: DocSettings };
+  return answer.settings ?? DEFAULT_DOC_SETTINGS;
+}
+
 export async function orderPdf(order: Order, kind: OrderPdfKind, gstNumber: string, extra: OrderPdfExtra = {}): Promise<File> {
-  return pagePdf(buildOrderPage(order, kind, gstNumber, new Date(), invoiceLogoUrl(), extra), orderPdfName(order, kind), { pageNumbers: true });
+  const settings = extra.settings ?? (await savedSettings());
+  return pagePdf(buildOrderPage(order, kind, gstNumber, new Date(), invoiceLogoUrl(), { ...extra, settings }), orderPdfName(order, kind), { pageNumbers: true });
 }

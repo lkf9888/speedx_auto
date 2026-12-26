@@ -3,8 +3,8 @@
  * previews exactly what the server sends. Labor shows its amount only (no hours,
  * no rate) and nothing carries a cost, like the customer's link pages.
  */
-import { company } from "@/lib/company";
 import { TAX } from "@/lib/pricing/rules";
+import { DEFAULT_DOC_SETTINGS } from "@/lib/workbench/doc-settings";
 import { jobGroups, lineAmount } from "./doc";
 import { balanceCents, current, orderNo, paidCents, type Order } from "./order";
 import { PAY_DAYS } from "./payment-link";
@@ -25,14 +25,14 @@ export function billKind(order: Order): BillKind {
 /** The bill email may carry a pay link whenever money is owing, finished or not (Kevin, 2026-12-26). */
 export const canAttachPayLink = (order: Order) => !order.fleet && order.status !== "void" && balanceCents(order) > 0;
 
-export function billEmail(order: Order, gstNumber: string, payUrl: string): { subject: string; text: string } {
+export function billEmail(order: Order, gstNumber: string, payUrl: string, shop: { shopName: string; addressLine1: string; addressLine2: string } = DEFAULT_DOC_SETTINGS): { subject: string; text: string } {
   const money = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
   const label = BILL_LABEL[billKind(order)];
   const { doc, totals } = current(order);
   const paid = paidCents(order.payments);
   const lines = jobGroups(doc).flatMap(({ lines }) => lines.map((l) => `- ${l.description}${l.kind !== "labor" && l.qty !== 1 ? ` × ${l.qty}` : ""}  ${money(lineAmount(l))}`));
   return {
-    subject: `${company.name} ${label.zh} ${label.en} ${orderNo(order.number)}`,
+    subject: `${shop.shopName} ${label.zh} ${label.en} ${orderNo(order.number)}`,
     text: [
       `您好${order.customerName ? ` ${order.customerName}` : ""}，/ Hello,`,
       "",
@@ -50,7 +50,7 @@ export function billEmail(order: Order, gstNumber: string, payUrl: string): { su
       ...(payUrl ? ["", `在线付款 Pay online (Clover): ${payUrl}`, `链接 ${PAY_DAYS} 天有效 · valid for ${PAY_DAYS} days`] : []),
       "",
       ...(gstNumber ? [`GST # ${gstNumber}`] : []),
-      `${company.name} · ${company.addressFull}`,
+      `${shop.shopName} · ${[shop.addressLine1, shop.addressLine2].filter(Boolean).join(", ")}`,
     ].join("\n"),
   };
 }
