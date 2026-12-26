@@ -496,7 +496,7 @@ export function OrderCustomerBox({
 }
 
 /** The customer book: find anyone, correct their details, add or correct their cars. */
-export function CustomerBook({ onClose }: { onClose: () => void }) {
+export function CustomerBook({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const [customer, setCustomer] = useState<CustomerRecord | null>(null);
   const [vehicleId, setVehicleId] = useState("");
   const [all, setAll] = useState<CustomerRecord[] | null>(null);
@@ -515,12 +515,14 @@ export function CustomerBook({ onClose }: { onClose: () => void }) {
     };
   }, [listing]);
   return (
-    <section aria-label="客户记录" className="absolute inset-0 z-10 overflow-y-auto bg-white pb-4">
+    <section aria-label="客户记录" className={`${embedded ? "h-full" : "absolute inset-0 z-10"} overflow-y-auto bg-white pb-4`}>
       <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <h2 className="font-semibold">📇 客户记录{all && ` · ${all.length} 位`}</h2>
-        <button type="button" onClick={onClose} className={btn}>
-          ← 回到工单
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onClose} className={btn}>
+            ← 回到工单
+          </button>
+        )}
       </header>
       {error && (
         <p role="alert" className="px-4 pt-3 text-[color:var(--cm-bad)]">

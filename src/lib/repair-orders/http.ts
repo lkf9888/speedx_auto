@@ -107,6 +107,8 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
   try {
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      const source = params.get("source");
+      if (source) return json({ id: await s.findBySource(source.slice(0, 200)) });
       const status = params.get("status") ?? "";
       const query: OrderListQuery = {
         search: (params.get("search") ?? "").slice(0, 60),

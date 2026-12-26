@@ -158,7 +158,8 @@ export class MemoryOrderStore implements OrderStore {
     return { ...this.record(customer), savedVehicleId: vehicle.id };
   }
 
-  constructor(private now: () => Date = () => new Date()) {}
+  /** `now` is public so the local demo seed can date its orders in the past. */
+  constructor(public now: () => Date = () => new Date()) {}
 
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
     const q = query.search.trim().toLowerCase();

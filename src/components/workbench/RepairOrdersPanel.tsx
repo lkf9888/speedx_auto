@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { Drawer } from "./Drawer";
+import { SendWindow, type Outgoing } from "./SendWindow";
 import { CustomerBook, headerFor, OrderCustomerBox } from "./OrderCustomerBox";
 import {
   applyExemptions,
@@ -185,21 +186,35 @@ function writeDraft(me: string, id: string, draft: Draft | null) {
   }
 }
 
-export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSelect, me = "" }: { onClose: () => void; isOwner: boolean; openId?: string | null; page?: boolean; onSelect?: (id: string | null) => void; me?: string }) {
+/** Where an order can send staff: its conversation, parts for its car, the coupon check; and what parts sends back. */
+export interface OrderLinks {
+  onConversation?: (id: string) => void;
+  onParts?: (vin: string, orderId: string) => void;
+  onCouponCheck?: () => void;
+  incoming?: { seq: number; orderId: string; line: OrderLine } | null;
+  onTaken?: () => void;
+}
+
+export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, embedded = false, onSelect, me = "", booked: bookedOutside = 0, ...links }: { onClose: () => void; isOwner: boolean; openId?: string | null; page?: boolean; embedded?: boolean; onSelect?: (id: string | null) => void; me?: string; booked?: number } & OrderLinks) {
   // The workbench remounts the panel (key) when it asks for another order, so this starts from openId.
   const [selected, setSelected] = useState<string | null>(openId ?? null);
+  const [asked, setAsked] = useState(openId);
+  if (asked !== openId) {
+    setAsked(openId);
+    setSelected(openId ?? null);
+  }
   const select = useCallback((id: string | null) => {
     setSelected(id);
     onSelect?.(id);
   }, [onSelect]);
   useEffect(() => {
-    if (page) return;
+    if (page || embedded) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !selected) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, selected, page]);
+  }, [onClose, selected, page, embedded]);
   /** Moves on when an order is saved, so the list beside it is read again. */
   const [refresh, setRefresh] = useState(0);
   const changed = useCallback(() => setRefresh((n) => n + 1), []);
@@ -212,12 +227,16 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSe
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <b className="mr-auto text-base">🧾 工单</b>
-        <button type="button" onClick={() => setBook(true)} className={btn}>
-          📇 客户记录
-        </button>
-        <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
-          ×
-        </button>
+        {!embedded && (
+          <>
+            <button type="button" onClick={() => setBook(true)} className={btn}>
+              📇 客户记录
+            </button>
+            <button type="button" onClick={onClose} aria-label="关闭工单" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+              ×
+            </button>
+          </>
+        )}
       </div>
       {/* Every order on the left, the open one beside it; a phone shows one at a time. */}
       <div className="relative flex min-h-0 flex-1">
@@ -228,7 +247,7 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSe
         {!wide && (
           <div className={`${selected ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-auto`}>
             {selected ? (
-              <OrderEditor key={selected} booked={booked} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onCreated={select} onChanged={changed} />
+              <OrderEditor key={selected} links={links} booked={booked + bookedOutside} me={me} id={selected} isOwner={isOwner} onBack={() => select(null)} onCreated={select} onChanged={changed} />
             ) : (
               <p className="px-4 py-10 text-center text-ink-500">在左边选一张工单，或点“新建工单”。</p>
             )}
@@ -237,6 +256,7 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, onSe
       </div>
     </>
   );
+  if (embedded) return <section aria-label="工单" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
   if (page)
     return (
       <main className="px-2 py-3 sm:px-6">
@@ -571,7 +591,7 @@ function dropSavedDraft(me: string, id: string, doc: OrderDoc, header: OrderHead
   if (draft && sameDoc(draft.doc, doc) && JSON.stringify(draft.header) === JSON.stringify(header)) writeDraft(me, id, null);
 }
 
-function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: { booked: number; me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
+function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChanged }: { links: OrderLinks; booked: number; me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
   // A save can answer after staff have moved to another order: it must not pull them back.
   const here = useRef(true);
   useEffect(() => {
@@ -689,6 +709,20 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
   }, [me, order, doc, header, stale]);
 
   const totals = useMemo(() => totalsOf(doc), [doc]);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const { incoming, onTaken } = links;
+  const added = useRef(0);
+  useEffect(() => {
+    if (!incoming || incoming.orderId !== id || !order || !header || added.current === incoming.seq) return;
+    if (header.customerId && customer?.id !== header.customerId) return;
+    added.current = incoming.seq;
+    const line = header.customerId && customer ? applyExemptions({ lines: [incoming.line] }, customer).lines[0] : incoming.line;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-off hand-over from the parts page
+    setPast((p) => [...p.slice(-49), { doc, header }]);
+    setDoc({ ...doc, lines: [...doc.lines, line] });
+    setInfo(`已加入零件“${line.description}”，记得保存`);
+    onTaken?.();
+  }, [incoming, onTaken, id, order, header, doc, customer]);
   if (!order || !header) {
     return (
       <div className="px-4 py-6">
@@ -789,8 +823,11 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
   }
   const agentProposal = pendingAgentProposal(order);
 
-  async function save() {
-    if ((docDirty || identityChanged(headerOf(order!), header!)) && needsReason && !note.trim()) return setError("这张单已完工或已收款，请先写这次修改的原因");
+  async function save(): Promise<boolean> {
+    if ((docDirty || identityChanged(headerOf(order!), header!)) && needsReason && !note.trim()) {
+      setError("这张单已完工或已收款，请先写这次修改的原因");
+      return false;
+    }
     setBusy(true);
     setSaving(true);
     try {
@@ -802,13 +839,17 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
       const answer = await call("/api/workbench/orders", { header, doc, note: note.trim(), source: "desk" });
       setBusy(false);
       setSaving(false);
-      if (!answer.order) return setError(answer.message ?? "没建成");
+      if (!answer.order) {
+        setError(answer.message ?? "没建成");
+        return false;
+      }
       if (here.current) writeDraft(me, NEW, null);
       else dropSavedDraft(me, NEW, doc, header!);
       onChanged();
       if (here.current) onCreated(answer.order.id);
-      return;
+      return true;
     }
+    let ok = true;
     // Lines first: if they're refused (a cut that needs the owner, someone else's edit), nothing on screen is lost.
     const edited = header!;
     const base = headerOf(order!);
@@ -817,22 +858,66 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
     // A different customer or car goes with the lines, as one version with its reason.
     if (docDirty || identityChanged(base, edited)) {
       const body = { action: "save", baseVersion: order!.version, doc, note: note.trim() || (needsReason ? "" : "改明细"), ...(headerDirty ? { header: changed } : {}) };
-      if (take(await call(`/api/workbench/orders/${id}`, body), "已保存为新版本")) {
+      ok = take(await call(`/api/workbench/orders/${id}`, body), "已保存为新版本");
+      if (ok) {
         setNote("");
         if (!here.current) dropSavedDraft(me, id, doc, edited);
       }
     } else if (headerDirty) {
-      if (take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存") && !here.current) dropSavedDraft(me, id, doc, edited);
+      ok = take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "已保存");
+      if (ok && !here.current) dropSavedDraft(me, id, doc, edited);
     }
     setBusy(false);
     setSaving(false);
+    return ok;
+  }
+
+  /** Anything that reloads the order saves the work on screen first, or doesn't happen. */
+  async function keptWork(): Promise<boolean> {
+    if (!dirty) return true;
+    if (!window.confirm("还有没保存的修改。先保存，再继续吗？")) return false;
+    return save();
   }
 
   async function act(body: Record<string, unknown>, okText: string) {
-    if (dirty && (body.action === "status" || body.action === "dismiss_proposal" || body.action === "fleet") && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (!(await keptWork())) return;
     setBusy(true);
-    take(await call(`/api/workbench/orders/${id}`, body), okText);
+    const done = take(await call(`/api/workbench/orders/${id}`, body), okText);
     setBusy(false);
+    if (done) followUp(body);
+  }
+
+  /** The conversation this order came from learns what happened, so nobody sets it by hand. */
+  function followUp(body: Record<string, unknown>) {
+    const conversation = order!.source.startsWith("conversation:") ? order!.source.slice("conversation:".length) : "";
+    const follow =
+      body.action === "payment"
+        ? { state: "won", amount: current(order!).totals.subtotal / 100 }
+        : body.action === "status" && body.status === "approved"
+          ? { state: "booked" }
+          : body.action === "status" && body.status === "completed"
+            ? { state: "arrived" }
+            : null;
+    if (!conversation || !follow) return;
+    void fetch(`/api/workbench/conversations/${encodeURIComponent(conversation)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ follow }) }).catch(() => undefined);
+  }
+
+  /** What to tell the customer at this point of the job. */
+  function customerMessage(): Outgoing {
+    const car = order!.vehicle || "您的车";
+    const balance = balanceCents(order!);
+    const total = dollars(current(order!).totals.total);
+    const [title, line] =
+      order!.status === "completed"
+        ? ["取车通知", `${car} 已经修好了，可以来取车。${balance > 0 ? `待付 ${dollars(balance)}。` : ""}`]
+        : order!.status === "closed"
+          ? ["收据", `${car} 的维修款 ${total} 已收到，谢谢！`]
+          : order!.status === "estimate"
+            ? ["报价", `${car} 的维修报价是 ${total}（含税）。同意的话回复我们即可。`]
+            : order!.status === "approved"
+              ? ["进度", `收到您的确认，${car} 的维修我们会尽快安排。`]
+              : ["进度", `${car} 正在施工，修好后通知您。`];
+    return { title, name: order!.customerName, phone: order!.customerPhone, email: order!.customerEmail, text: `${order!.customerName ? `${order!.customerName}，` : ""}您好！\n${line}\n工单号 ${orderNo(order!.number)}\nSPEEDX AUTO · 2980 Number 3 Rd, Richmond` };
   }
 
   async function propose(event: FormEvent) {
@@ -915,6 +1000,25 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
         </div>
       </header>
 
+      {!isNew && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-100 px-4 py-2">
+          {order.source.startsWith("conversation:") && links.onConversation && (
+            <button type="button" onClick={() => links.onConversation!(order.source.slice("conversation:".length))} className={btn}>
+              ← 回到对话
+            </button>
+          )}
+          {links.onParts && !locked && (
+            <button type="button" onClick={() => links.onParts!(header.vin, id)} className={btn}>
+              🔩 给这台车查零件
+            </button>
+          )}
+          <button type="button" onClick={() => setOutgoing(customerMessage())} className={btn}>
+            ✉ 发给客人
+          </button>
+        </div>
+      )}
+      {outgoing && <SendWindow message={outgoing} onClose={() => setOutgoing(null)} />}
+
       {(error || info) && (
         <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-[color:var(--cm-bad-bg)] text-[color:var(--cm-bad)]" : "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]"}`}>
           {error || info}
@@ -940,8 +1044,8 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
       {!isNew && (
         <>
           <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
-          <ApprovalBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
-          <PayBox order={order} busy={busy} dirty={dirty} onAnswer={take} />
+          <ApprovalBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
+          <PayBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
         </>
       )}
 
@@ -1228,6 +1332,13 @@ function OrderEditor({ booked, me, id, isOwner, onBack, onCreated, onChanged }: 
       )}
 
       {tab === "money" && order.fleet && <p className="mx-4 mt-3 rounded-lg bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">车队内部单不用收款，完工后直接结单，成本记在这辆车的账本上。</p>}
+      {tab === "money" && !order.fleet && links.onCouponCheck && (
+        <div className="px-4 pt-3">
+          <button type="button" onClick={links.onCouponCheck} className={btn}>
+            🎟 客人有优惠券？先核销
+          </button>
+        </div>
+      )}
       {tab === "money" && <Payments key={`${balanceCents(order)}:${order.payments.length}`} order={order} isOwner={isOwner} busy={busy} onAct={act} />}
 
       {tab === "history" && (
@@ -1436,7 +1547,7 @@ function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: bool
           )}
         </form>
       )}
-      <p className="text-xs text-ink-500">线上付款（Stripe 链接）下一步做；现在刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
+      <p className="text-xs text-ink-500">线上付款用上面的付款链接（完工后可生成）；刷卡、现金、e-Transfer 在这里记一笔，就能出收据。</p>
     </div>
   );
 }
@@ -1605,12 +1716,14 @@ function approvalUrl(token: string): string {
 function ApprovalBox({
   order,
   busy,
-  dirty,
+  keptWork,
   onAnswer,
+  onSend,
 }: {
   order: Order;
   busy: boolean;
-  dirty: boolean;
+  keptWork: () => Promise<boolean>;
+  onSend: (message: Outgoing) => void;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
   const [made, setMade] = useState({ url: "", hash: "" });
@@ -1625,7 +1738,7 @@ function ApprovalBox({
   if (order.fleet || (order.status !== "estimate" && !answer)) return null;
 
   async function make(cancel = false) {
-    if (dirty && !window.confirm(cancel ? "还有没保存的修改，先不保存就继续吗？" : "还有没保存的修改。客人只会看到已保存的版本，先不保存就发链接吗？")) return;
+    if (!(await keptWork())) return;
     if (cancel && !window.confirm("取消后客人手上的链接就打不开了，确定吗？")) return;
     setWorking(true);
     const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "approval_link", cancel: true } : { action: "approval_link" });
@@ -1675,6 +1788,9 @@ function ApprovalBox({
           <button type="button" onClick={() => void copy()} className={primary}>
             {copied ? "已复制" : "复制"}
           </button>
+          <button type="button" onClick={() => onSend({ title: "批准链接", name: order.customerName, phone: order.customerPhone, email: order.customerEmail, text: `您好！这是您 ${order.vehicle || "爱车"} 的维修报价，请打开链接查看并确认：\n${url}\nSPEEDX AUTO` })} className={btn}>
+            ✉ 发给客人
+          </button>
           <span className="w-full text-ink-500">链接只显示这一次；客人看到的是报价明细和合计（工时只显示金额），看不到电话、VIN 和成本。重新生成后旧链接就失效。</span>
         </div>
       )}
@@ -1689,12 +1805,14 @@ function ApprovalBox({
 function PayBox({
   order,
   busy,
-  dirty,
+  keptWork,
   onAnswer,
+  onSend,
 }: {
   order: Order;
   busy: boolean;
-  dirty: boolean;
+  keptWork: () => Promise<boolean>;
+  onSend: (message: Outgoing) => void;
   onAnswer: (answer: OrderAnswer & { status: number }, ok: string) => boolean;
 }) {
   const [made, setMade] = useState({ url: "", hash: "" });
@@ -1708,10 +1826,9 @@ function PayBox({
   if (order.fleet || order.status === "void" || (order.status !== "completed" && !live)) return null;
   if (balance <= 0 && !live) return null;
   const text = url ? reminderText({ number: order.number, vehicle: order.vehicle, balanceCents: balance, url }) : "";
-  const phone = order.customerPhone.replace(/[^\d+]/g, "");
 
   async function make(cancel = false) {
-    if (dirty && !window.confirm("还有没保存的修改，先不保存就继续吗？")) return;
+    if (!(await keptWork())) return;
     if (cancel && !window.confirm("取消后客人手上的付款链接就打不开了，确定吗？")) return;
     setWorking(true);
     const reply = await call(`/api/workbench/orders/${order.id}`, cancel ? { action: "pay_link", cancel: true } : { action: "pay_link" });
@@ -1757,11 +1874,9 @@ function PayBox({
             <button type="button" onClick={() => void copy()} className={primary}>
               {copied ? "已复制" : "复制提醒"}
             </button>
-            {phone && (
-              <a href={`sms:${phone}?body=${encodeURIComponent(text)}`} className={btn}>
-                用短信发
-              </a>
-            )}
+            <button type="button" onClick={() => onSend({ title: "付款链接", name: order.customerName, phone: order.customerPhone, email: order.customerEmail, text })} className={btn}>
+              ✉ 发给客人
+            </button>
             <span className="text-ink-500">链接只显示这一次。客人付的是打开时的待付金额，在 Clover 页面刷卡；付款成功后会自动记一笔「线上付款」。</span>
           </div>
         </div>

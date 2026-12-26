@@ -107,9 +107,21 @@ const chat = () => within(screen.getByRole("main"));
 const titles = () => screen.getAllByTestId("conversation").map((b) => within(b).getByTestId("conversation-title").textContent);
 
 /** A fresh browser: nothing kept locally. */
+beforeEach(() => window.history.replaceState(null, "", "/workbench"));
+
 function newBrowser() {
   window.localStorage.clear();
+  window.history.replaceState(null, "", "/workbench");
 }
+
+/** The less frequent tools sit under 更多 on the top bar. */
+async function openFromMore(name: string) {
+  await userEvent.click(screen.getByRole("button", { name: /更多/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+/** Closing a window is "back", which the browser does a moment later. */
+const windowGone = () => waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
 describe("shared workbench conversations", () => {
   let server: ReturnType<typeof cloud>;
@@ -123,19 +135,23 @@ describe("shared workbench conversations", () => {
     vi.unstubAllGlobals();
   });
 
-  it("on a phone the tools sit in a ⋯ menu; the staff accounts are there for owners only", async () => {
+  it("has five entries on the top bar; the staff accounts under 更多 are for owners only", async () => {
+    const more = ["核销优惠券", "Fixdesk 记忆", "调教对外助手", "ALLDATA 单据"];
+    const names = () => screen.getAllByRole("menuitem").map((b) => b.textContent);
     const owner = render(<Workbench email="kevin@example.com" isOwner />);
-    await userEvent.click(screen.getByRole("button", { name: "更多" }));
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["记忆", "调教对外助手", "🧾 工单", "🔩 查询和订购零件", "核销优惠券", "员工账号", "ALLDATA 单据"]);
+    const bar = screen.getByRole("navigation", { name: "Fixdesk" });
+    expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(expect.arrayContaining(["对话", "工单", "客户", "零件"]));
+    await userEvent.click(screen.getByRole("button", { name: /更多/ }));
+    expect(names()).toEqual([...more, "员工账号", "导入 ALLDATA 发票"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "员工账号" }));
     expect(screen.getByRole("dialog", { name: "员工账号" })).toBeInTheDocument();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     owner.unmount();
 
+    window.history.replaceState(null, "", "/workbench");
     render(<Workbench email="staff@example.com" />);
-    await userEvent.click(screen.getByRole("button", { name: "更多" }));
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["记忆", "调教对外助手", "🧾 工单", "🔩 查询和订购零件", "核销优惠券", "ALLDATA 单据"]);
-    expect(screen.queryByRole("button", { name: "员工账号" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /更多/ }));
+    expect(names()).toEqual([...more, "导入 ALLDATA 发票"]);
   });
 
   it("keeps each conversation's messages and vehicle apart", async () => {
@@ -312,20 +328,20 @@ describe("shared workbench conversations", () => {
 
   it("opens memory and ALLDATA as pop-up windows, closed by × , Escape or a click outside", async () => {
     render(<Workbench email="a@speedx.test" />);
-    await userEvent.click(screen.getByRole("button", { name: "ALLDATA 单据" }));
+    await openFromMore("ALLDATA 单据");
     const dialog = await screen.findByRole("dialog", { name: "ALLDATA 单据" });
     // Not inside the scrolling chat, where it used to hide above the messages.
     expect(screen.getByRole("main")).not.toContainElement(dialog);
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await windowGone();
 
-    await userEvent.click(screen.getByRole("button", { name: "ALLDATA 单据" }));
+    await openFromMore("ALLDATA 单据");
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "关闭 ALLDATA 单据" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await windowGone();
 
-    await userEvent.click(screen.getByRole("button", { name: "ALLDATA 单据" }));
+    await openFromMore("ALLDATA 单据");
     await userEvent.pointer({ keys: "[MouseLeft]", target: screen.getByRole("dialog") });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await windowGone();
   });
 
   it("switches between day and night mode and remembers the choice", async () => {
@@ -883,7 +899,7 @@ describe("ALLDATA in the workbench", () => {
       const server = cloudWith([]);
       await server.opLog.append({ action: "change", documentId: 900, documentNumber: 1062, detail: { updates: 1, before: 231, after: 236.25 }, gates: ["amount"], ownerAck: true, result: "ok" }, "kevin@example.com");
       render(<Workbench email="staff@example.com" />);
-      await userEvent.click(screen.getByRole("button", { name: "ALLDATA 单据" }));
+      await openFromMore("ALLDATA 单据");
       await userEvent.click(await screen.findByRole("button", { name: "操作日志" }));
       const log = await screen.findByTestId("alldata-log");
       expect(log).toHaveTextContent("kevin · 改单 · #1062 · 成功");
@@ -950,7 +966,7 @@ describe("ALLDATA in the workbench", () => {
       openPdf: { opened: true },
     });
     render(<Workbench email="staff@example.com" />);
-    await userEvent.click(screen.getByRole("button", { name: "ALLDATA 单据" }));
+    await openFromMore("ALLDATA 单据");
     await userEvent.type(screen.getByLabelText("查找单据"), "Test{Enter}");
     const row = await screen.findByTestId("alldata-document");
     expect(row).toHaveTextContent("#954 · 发票");
@@ -1003,7 +1019,7 @@ describe("workbench memory", () => {
 
   it("lists, adds and deletes notes in the memory panel", async () => {
     render(<Workbench email="staff@example.com" />);
-    await userEvent.click(screen.getByRole("button", { name: "Fixdesk 记忆" }));
+    await openFromMore("Fixdesk 记忆");
     expect(await screen.findByText("Toyota 先查 VIN")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("新增记忆"), "BMW 机油用 LL-01{Enter}");
     expect(await screen.findByText("BMW 机油用 LL-01")).toBeInTheDocument();

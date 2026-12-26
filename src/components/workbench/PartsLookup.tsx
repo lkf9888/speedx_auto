@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { CART_URLS } from "@/lib/workbench/alldata-bridge";
+import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { Drawer } from "./Drawer";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -101,8 +102,8 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 }
 
 /** 查询和订购零件: VIN → the car → one kind of part → WorldPac prices and stock → the cart. */
-export function PartsLookup({ onClose }: { onClose: () => void }) {
-  const [vin, setVin] = useState("");
+export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (line: OrderLine) => void }) {
+  const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
   const [position, setPosition] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -142,13 +143,16 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
     setAnswer(next);
   }
 
-  return (
-    <Drawer label="查询和订购零件" onClose={onClose}>
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <b className="text-base">🔩 查询和订购零件</b>
-        <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
-          ×
-        </button>
+        {onAdd && <span className="mr-auto rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加到工单”</span>}
+        {!embedded && (
+          <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+            ×
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
         <form
@@ -288,6 +292,11 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
                         {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
                       </td>
                       <td className="py-2">
+                        {onAdd && o.partNumber && (
+                          <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
+                            加到工单
+                          </button>
+                        )}
                         {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
                       </td>
                     </tr>
@@ -310,6 +319,12 @@ export function PartsLookup({ onClose }: { onClose: () => void }) {
           ))}
         </p>
       </div>
+    </>
+  );
+  if (embedded) return <section aria-label="查询和订购零件" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
+  return (
+    <Drawer label="查询和订购零件" onClose={onClose}>
+      {body}
     </Drawer>
   );
 }
