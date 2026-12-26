@@ -12,7 +12,7 @@ import {
   makeLine,
   newLineId,
   percentDiscountLines,
-  toCents,
+  syncPercent, toCents,
   type DiscountScope,
   type LineKind,
   type OrderDoc,
@@ -137,5 +137,5 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
         break;
     }
   }
-  return { doc: { ...doc, lines } };
+  return { doc: syncPercent({ ...doc, lines }) };
 }

@@ -13,10 +13,10 @@ import pg from "pg";
 import type { Customer, CustomerInput, CustomerRecord, Vehicle, VehicleInput } from "./customers";
 import { phoneKey } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
-import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, OrderVersion, Payment, PaymentMethod } from "./order";
+import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, Shelf, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
-import { OrderError, plateKey, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+import { mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -127,6 +127,9 @@ const customerOf = (r: CustomerRow): Customer => ({
 const vehicleOf = (r: VehicleRow): Vehicle => ({ id: r.id, customerId: r.customer_id, description: r.description, plate: r.plate, vin: r.vin, odometer: r.odometer, active: r.active });
 const likeEscape = (value: string) => `%${value.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
+/** The order's newest shelf event, as `s.kind` (see Shelf in order.ts). */
+const SHELF_JOIN = `LEFT JOIN LATERAL (SELECT e.kind FROM repair_order_event e WHERE e.tenant_id = o.tenant_id AND e.order_id = o.id AND e.kind IN ('archived','deleted','restored') ORDER BY e.id DESC LIMIT 1) s ON true`;
+const SHELF_WHERE = { active: `(s.kind IS NULL OR s.kind = 'restored')`, kept: `s.kind IS DISTINCT FROM 'deleted'`, archived: `s.kind = 'archived'`, deleted: `s.kind = 'deleted'` };
 const fleetOf = (r: Pick<OrderRow, "fleet_car_id" | "fleet_label">): FleetLink | null => (r.fleet_car_id ? { carId: r.fleet_car_id, label: r.fleet_label || r.fleet_car_id } : null);
 
 type Client = pg.PoolClient;
@@ -155,6 +158,8 @@ export class PgOrderStore implements OrderStore {
         broken = true;
       }
       if (error instanceof OrderError) throw error;
+      // A customer or car moved (merge) under a screen that still shows the old link.
+      if ((error as { code?: string }).code === "23503") throw new OrderError("conflict", "客户或车辆记录刚变动过，请刷新后重新选择");
       console.error("repair orders pg failed", error instanceof Error ? error.message.slice(0, 300) : "unknown");
       throw new OrderError("upstream", "工单数据库暂时连不上，请稍后再试");
     } finally {
@@ -240,10 +245,59 @@ export class PgOrderStore implements OrderStore {
     });
   }
 
+  /** Both records, locked in id order; null unless each exists and is active. */
+  private async lockCustomers(c: Client, ids: string[]): Promise<Map<string, Customer> | null> {
+    const { rows } = await c.query<CustomerRow>(`SELECT * FROM repair_customer WHERE id = ANY($1) AND active ORDER BY id FOR UPDATE`, [ids]);
+    return rows.length === ids.length ? new Map(rows.map((r) => [r.id, customerOf(r)])) : null;
+  }
+
+  private async noteRelinked(c: Client, orderIds: string[], detail: Record<string, unknown>, by: string) {
+    for (const id of orderIds) await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,'relinked',$3,$4)`, [this.config.tenantId, id, JSON.stringify(detail), by]);
+  }
+
+  /**
+   * An order's car must be its customer's (008), so the car's orders let go of it
+   * while it changes hands, all in the caller's transaction. Orders keep their
+   * printed name and plate, and their place in the list (updated_at untouched).
+   */
+  private async relink(c: Client, vehicleId: string, from: string, to: string, why: string, by: string) {
+    const orders = (await c.query<{ id: string }>(`UPDATE repair_order SET vehicle_id = NULL WHERE vehicle_id = $1 RETURNING id`, [vehicleId])).rows.map((r) => r.id);
+    await c.query(`UPDATE repair_vehicle SET customer_id = $2, updated_at = now() WHERE id = $1`, [vehicleId, to]);
+    if (orders.length) await c.query(`UPDATE repair_order SET customer_id = $2, vehicle_id = $3 WHERE id = ANY($1)`, [orders, to, vehicleId]);
+    await this.noteRelinked(c, orders, { from, to, why }, by);
+  }
+
+  async moveVehicle(vehicleId: string, toCustomerId: string, by: string): Promise<CustomerRecord | null> {
+    if (!UUID.test(vehicleId) || !UUID.test(toCustomerId)) return null;
+    return this.tx(async (c) => {
+      const from = (await c.query<{ customer_id: string }>(`SELECT customer_id FROM repair_vehicle WHERE id = $1 FOR UPDATE`, [vehicleId])).rows[0]?.customer_id;
+      if (!from || from === toCustomerId || !(await this.lockCustomers(c, [toCustomerId]))) return null;
+      await this.relink(c, vehicleId, from, toCustomerId, "vehicle", by);
+      return this.loadCustomer(c, toCustomerId);
+    });
+  }
+
+  async mergeCustomers(fromId: string, intoId: string, by: string): Promise<CustomerRecord | null> {
+    if (!UUID.test(fromId) || !UUID.test(intoId) || fromId === intoId) return null;
+    return this.tx(async (c) => {
+      const both = await this.lockCustomers(c, [fromId, intoId]);
+      if (!both) return null;
+      const cars = await c.query<{ id: string }>(`SELECT id FROM repair_vehicle WHERE customer_id = $1 ORDER BY id FOR UPDATE`, [fromId]);
+      for (const car of cars.rows) await this.relink(c, car.id, fromId, intoId, "merge", by);
+      // Orders with no saved car.
+      const rest = await c.query<{ id: string }>(`UPDATE repair_order SET customer_id = $2 WHERE customer_id = $1 RETURNING id`, [fromId, intoId]);
+      await this.noteRelinked(c, rest.rows.map((r) => r.id), { from: fromId, to: intoId, why: "merge" }, by);
+      const kept = mergedCustomer(both.get(intoId)!, both.get(fromId)!);
+      await c.query(`UPDATE repair_customer SET name=$2, phone=$3, phone_key=$4, email=$5, address=$6, pst_number=$7, notes=$8, updated_at=now() WHERE id=$1`, [intoId, kept.name, kept.phone, phoneKey(kept.phone), kept.email, kept.address, kept.pstNumber, kept.notes]);
+      await c.query(`UPDATE repair_customer SET active=false, notes=$2, updated_at=now() WHERE id=$1`, [fromId, mergedNote(both.get(fromId)!.notes, kept)]);
+      return this.loadCustomer(c, intoId);
+    });
+  }
+
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
     return this.tx(async (c) => {
       const params: unknown[] = [];
-      const where: string[] = [];
+      const where: string[] = [SHELF_WHERE[shelfWanted(query)]];
       if (query.status === "open") where.push(`o.status IN ('estimate','approved','in_progress','completed')`);
       else if (query.status) {
         params.push(query.status);
@@ -271,9 +325,9 @@ export class PgOrderStore implements OrderStore {
         );
       }
       params.push(Math.min(200, Math.max(1, query.limit)), query.offset ?? 0);
-      const { rows } = await c.query<OrderRow & { paid_cents: string }>(
-        `SELECT o.*, COALESCE((SELECT sum(amount_cents) FROM repair_order_payment p WHERE p.order_id = o.id), 0) AS paid_cents
-           FROM repair_order o ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+      const { rows } = await c.query<OrderRow & { paid_cents: string; shelf: string | null }>(
+        `SELECT o.*, s.kind AS shelf, COALESCE((SELECT sum(amount_cents) FROM repair_order_payment p WHERE p.order_id = o.id), 0) AS paid_cents
+           FROM repair_order o ${SHELF_JOIN} WHERE ${where.join(" AND ")}
           ORDER BY o.updated_at DESC, o.number DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
         params,
       );
@@ -288,6 +342,7 @@ export class PgOrderStore implements OrderStore {
         paidCents: Number(r.paid_cents),
         updatedAt: iso(r.updated_at)!,
         fleet: fleetOf(r),
+        shelf: (r.shelf === "archived" || r.shelf === "deleted" ? r.shelf : "") as Shelf,
       }));
     });
   }
@@ -480,8 +535,8 @@ export class PgOrderStore implements OrderStore {
                 COALESCE(sum(total_cents) FILTER (WHERE status IN ('completed','closed')), 0) AS done,
                 COALESCE(sum(total_cents) FILTER (WHERE status IN ('estimate','approved','in_progress')), 0) AS open,
                 max(updated_at) AS last_at
-           FROM repair_order
-          WHERE fleet_car_id <> '' AND status <> 'void'
+           FROM repair_order o ${SHELF_JOIN}
+          WHERE fleet_car_id <> '' AND status <> 'void' AND ${SHELF_WHERE.kept}
           GROUP BY fleet_car_id
           ORDER BY max(updated_at) DESC
           LIMIT 500`,
@@ -507,11 +562,11 @@ export class PgOrderStore implements OrderStore {
         `SELECT o.source, o.created_at,
                 min(e.created_at) FILTER (WHERE e.id IS NOT NULL) AS first_save,
                 count(e.id) AS edits
-           FROM repair_order o
+           FROM repair_order o ${SHELF_JOIN}
            LEFT JOIN repair_order_event e
              ON e.tenant_id = o.tenant_id AND e.order_id = o.id
             AND e.kind = ANY($2) AND left(e.created_by, length($3)) <> $3
-          WHERE o.created_at >= $1 AND o.status <> 'void' AND o.source NOT LIKE 'alldata:%'
+          WHERE o.created_at >= $1 AND o.status <> 'void' AND o.source NOT LIKE 'alldata:%' AND ${SHELF_WHERE.kept}
           GROUP BY o.id
           ORDER BY o.created_at
           LIMIT 20000`,

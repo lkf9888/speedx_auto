@@ -18,6 +18,10 @@ import {
   lineAmount,
   lineForTotal,
   makeLine,
+  syncPercent,
+  withFlatSubtotal,
+  withoutFlat,
+  FLAT_SOURCE,
   totalsOf,
   type LineKind,
   type OrderDoc,
@@ -33,6 +37,8 @@ import {
   orderNo,
   paidCents,
   PAYMENT_METHODS,
+  SHELF_LABEL,
+  shelfOf,
   STATUS_LABEL,
   type FleetLedgerRow,
   type FleetLink,
@@ -99,6 +105,8 @@ const FILTERS: Array<{ value: string; label: string }> = [
   { value: "open", label: "未结" },
   { value: "", label: "全部" },
   ...(["estimate", "approved", "in_progress", "completed", "closed", "void"] as OrderStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+  { value: "archived", label: SHELF_LABEL.archived },
+  { value: "deleted", label: SHELF_LABEL.deleted },
 ];
 
 const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -233,9 +241,9 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, embe
       </div>
       {/* Every order on the left, the open one beside it; a phone shows one at a time. */}
       <div className="relative flex min-h-0 flex-1">
-        {book && <CustomerBook onClose={() => (setBook(false), setBooked((n) => n + 1))} />}
+        {book && <CustomerBook isOwner={isOwner} onClose={() => (setBook(false), setBooked((n) => n + 1))} />}
         <div className={`${selected && !wide ? "hidden md:block" : "block"} ${wide ? "w-full" : "w-full md:w-80 md:shrink-0 md:border-r md:border-ink-100"} overflow-y-auto`}>
-          <OrderList onOpen={select} selected={selected} refresh={refresh} onWide={setWide} />
+          <OrderList onOpen={select} selected={selected} refresh={refresh} onWide={setWide} isOwner={isOwner} onShelved={(id) => id === selected && select(null)} />
         </div>
         {!wide && (
           <div className={`${selected ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-auto`}>
@@ -263,7 +271,44 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, embe
   );
 }
 
-function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string) => void; selected: string | null; refresh: number; onWide: (wide: boolean) => void }) {
+/** What can be done to an order from the list (right click, or ⋯ on a touch screen). */
+function OrderMenu({ order, x, y, isOwner, onPick, onClose }: { order: OrderSummary; x: number; y: number; isOwner: boolean; onPick: (action: "archive" | "delete" | "restore") => void; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+  const item = "block w-full px-4 py-2 text-left hover:bg-ink-50";
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())} />
+      <div role="menu" aria-label={`${orderNo(order.number)} 操作`} style={{ left: Math.max(8, Math.min(x, window.innerWidth - 176)), top: Math.max(8, Math.min(y, window.innerHeight - 120)) }} className="fixed z-50 w-40 overflow-hidden rounded-lg border border-ink-200 bg-white py-1 text-sm shadow-xl">
+        {order.shelf ? (
+          <button type="button" role="menuitem" autoFocus onClick={() => onPick("restore")} className={item}>
+            恢复到工单列表
+          </button>
+        ) : (
+          <button type="button" role="menuitem" autoFocus onClick={() => onPick("archive")} className={item}>
+            归档
+          </button>
+        )}
+        {isOwner && order.shelf !== "deleted" && (
+          <button type="button" role="menuitem" onClick={() => onPick("delete")} className={`${item} text-[color:var(--cm-bad)]`}>
+            删除
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { onOpen: (id: string) => void; selected: string | null; refresh: number; onWide: (wide: boolean) => void; isOwner: boolean; onShelved: (id: string) => void }) {
+  const [menu, setMenu] = useState<{ order: OrderSummary; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
@@ -333,6 +378,25 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   useEffect(() => {
     if (refresh) reread.current();
   }, [refresh]);
+
+  async function shelve(order: OrderSummary, action: "archive" | "delete" | "restore") {
+    setMenu(null);
+    const owing = order.totalCents - order.paidCents;
+    const warning =
+      action === "delete"
+        ? `删除 ${orderNo(order.number)}？它会移到“回收站”，可以恢复；发给客人的链接会失效。`
+        : action === "archive" && owing > 0 && !order.fleet && order.status !== "void"
+          ? `${orderNo(order.number)} 还欠 ${dollars(owing)}，归档后不在工单列表里。继续吗？`
+          : "";
+    if (warning && !window.confirm(warning)) return;
+    setBusy(true);
+    const answer = await call(`/api/workbench/orders/${order.id}`, { action });
+    setBusy(false);
+    if (!answer.order) return setError(answer.message ?? "没成功，请再试");
+    setError("");
+    onShelved(order.id);
+    void load(search, status, car);
+  }
 
   async function create() {
     // A customer's order is made when it is first saved, so no empty orders pile up.
@@ -431,12 +495,20 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
           {error}
         </p>
       )}
+      {menu && <OrderMenu {...menu} isOwner={isOwner} onClose={closeMenu} onPick={(action) => void shelve(menu.order, action)} />}
       {orders && !aside && (
         <ul className="divide-y divide-ink-100 border-t border-ink-100">
           {orders.length === 0 && <li className="px-4 py-4 text-ink-500">没有工单。报价单上点“转成工单”，或者右上角“新建工单”。</li>}
           {orders.map((o) => (
-            <li key={o.id}>
-              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+            <li
+              key={o.id}
+              className="flex items-stretch"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ order: o, x: e.clientX, y: e.clientY });
+              }}
+            >
+              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                 <span className="min-w-0">
                   <span className="font-semibold">{orderNo(o.number)}</span>
                   <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
@@ -448,6 +520,18 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
                   {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
                 </span>
+              </button>
+              <button
+                type="button"
+                aria-label={`${orderNo(o.number)} 更多操作`}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const box = e.currentTarget.getBoundingClientRect();
+                  setMenu({ order: o, x: box.right - 160, y: box.bottom });
+                }}
+                className="shrink-0 px-2 text-ink-400 hover:bg-slate-50 hover:text-ink-900"
+              >
+                ⋯
               </button>
             </li>
           ))}
@@ -464,12 +548,21 @@ function OrderList({ onOpen, selected, refresh, onWide }: { onOpen: (id: string)
   );
 }
 
+/** A percentage line names itself until staff write their own words. */
+const percentName = (description: string, percent: number): string => (!description || description === "折扣" || /^[\d.]+% 折扣$/.test(description) ? `${percent}% 折扣` : description);
+
 /** One editable line; prices are typed in dollars and kept as text until the field is left. */
 function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine; index: number; onChange: (line: OrderLine) => void; onRemove: () => void; locked: boolean }) {
   // The table remounts a row (key) when its price or quantity changes from outside, so these start from the line.
-  const [price, setPrice] = useState((Math.abs(line.unitCents) / 100).toFixed(2));
+  const shownPrice = line.percent === undefined ? (Math.abs(line.unitCents) / 100).toFixed(2) : String(line.percent);
+  const [price, setPrice] = useState(shownPrice);
   const [qty, setQty] = useState(String(line.qty));
   const commitPrice = () => {
+    if (line.percent !== undefined) {
+      const percent = Math.round(Number(price) * 100) / 100;
+      if (!(percent > 0 && percent <= 100)) return setPrice(shownPrice);
+      return onChange({ ...line, percent, description: percentName(line.description, percent) });
+    }
     const value = Math.round(Math.abs(Number(price)) * 100);
     if (!Number.isFinite(value)) return setPrice((Math.abs(line.unitCents) / 100).toFixed(2));
     onChange({ ...line, unitCents: line.kind === "discount" ? -value : value });
@@ -480,6 +573,16 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
     onChange({ ...line, qty: value });
   };
   const discount = line.kind === "discount";
+  const percent = line.percent !== undefined;
+  /** $ and % say the same discount two ways; switching keeps a sensible starting number. */
+  const setUnit = (unit: string) => {
+    if (unit === "%") onChange({ ...line, percent: 10, qty: 1, description: percentName(line.description, 10) });
+    else {
+      const fixed = { ...line };
+      delete fixed.percent;
+      onChange({ ...fixed, description: /^[\d.]+% 折扣$/.test(line.description) ? "折扣" : line.description });
+    }
+  };
   return (
     <tr data-testid="order-line" className={discount ? "bg-[color:var(--cm-ok-bg)]" : undefined}>
       <td className="px-2 py-1 text-xs text-ink-500">{index + 1}</td>
@@ -490,7 +593,9 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           value={line.kind}
           onChange={(e) => {
             const kind = e.target.value as LineKind;
-            onChange({ ...line, kind, unitCents: kind === "discount" ? -Math.abs(line.unitCents) : Math.abs(line.unitCents) });
+            const next = { ...line, kind, unitCents: kind === "discount" ? -Math.abs(line.unitCents) : Math.abs(line.unitCents) };
+            if (kind !== "discount") delete next.percent;
+            onChange(next);
           }}
           className={`${input} w-[4.5rem]`}
         >
@@ -515,15 +620,25 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
         )}
       </td>
       <td className="px-1 py-1">
-        <input aria-label={`第 ${index + 1} 行${line.kind === "labor" ? "工时" : "数量"}`} disabled={locked} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={commitQty} className={`${input} w-16 text-right`} />
+        <input aria-label={`第 ${index + 1} 行${line.kind === "labor" ? "工时" : "数量"}`} disabled={locked || percent} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={commitQty} className={`${input} w-16 text-right`} />
       </td>
       <td className="px-1 py-1">
         <span className="flex items-center gap-0.5">
           {discount && <span className="text-[color:var(--cm-ok)]">−</span>}
-          <input aria-label={`第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} w-24 text-right`} />
+          {discount && (
+            <select aria-label={`第 ${index + 1} 行折扣方式`} disabled={locked} value={percent ? "%" : "$"} onChange={(e) => setUnit(e.target.value)} className={`${input} px-1`}>
+              <option value="$">$</option>
+              <option value="%">%</option>
+            </select>
+          )}
+          <input aria-label={percent ? `第 ${index + 1} 行折扣百分比` : `第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} ${percent ? "w-16" : "w-24"} text-right`} />
         </span>
       </td>
       <td className="px-1 py-1 text-center">
+        {percent ? (
+          <span className="text-xs text-ink-500">按项目计税</span>
+        ) : (
+          <>
         <label className="mr-1 inline-flex items-center gap-0.5 text-xs">
           <input type="checkbox" disabled={locked} checked={line.gst} onChange={(e) => onChange(setTax(line, { gst: e.target.checked }))} />
           GST
@@ -532,6 +647,8 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           <input type="checkbox" disabled={locked} checked={line.pst} onChange={(e) => onChange(setTax(line, { pst: e.target.checked }))} />
           PST
         </label>
+          </>
+        )}
       </td>
       <td className={`px-2 py-1 text-right tabular-nums ${discount ? "font-semibold text-[color:var(--cm-ok)]" : ""}`}>{dollars(lineAmount(line))}</td>
       <td className="px-1 py-1 text-right">
@@ -545,7 +662,40 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
   );
 }
 
-function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
+/** The subtotal as a button: type an agreed price (一口价) and the discount follows. */
+function AgreedSubtotal({ cents, onAgree }: { cents: number; onAgree: (cents: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    const text = (typed ?? "").replace(/[$,\s]/g, "");
+    setTyped(null);
+    const next = Math.round(Number(text) * 100);
+    if (text && Number.isFinite(next) && next >= 0 && next !== cents) onAgree(next);
+  };
+  if (typed === null)
+    return (
+      <button type="button" aria-label="改小计（一口价）" onClick={() => setTyped((cents / 100).toFixed(2))} className="rounded px-1 tabular-nums underline decoration-dotted underline-offset-4 hover:bg-ink-50">
+        {dollars(cents)} ✎
+      </button>
+    );
+  return (
+    <input
+      aria-label="一口价（税前小计）"
+      autoFocus
+      inputMode="decimal"
+      value={typed}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setTyped(null);
+      }}
+      className={`${input} w-28 text-right`}
+    />
+  );
+}
+
+function TotalsBox({ totals, paid, onAgree }: { totals: Totals; paid?: number; onAgree?: (cents: number) => void }) {
   const row = (label: string, value: string, strong = false) => (
     <p className={`flex justify-between gap-6 ${strong ? "border-t border-ink-300 pt-1 text-base font-bold" : ""}`}>
       <span>{label}</span>
@@ -554,7 +704,16 @@ function TotalsBox({ totals, paid }: { totals: Totals; paid?: number }) {
   );
   return (
     <div className="w-full max-w-xs space-y-0.5 text-sm">
-      {row("小计（税前）", dollars(totals.subtotal))}
+      {onAgree ? (
+        <p className="flex items-center justify-between gap-6">
+          <span>
+            小计（税前）<span className="ml-1 text-xs text-ink-500">可改一口价</span>
+          </span>
+          <AgreedSubtotal cents={totals.subtotal} onAgree={onAgree} />
+        </p>
+      ) : (
+        row("小计（税前）", dollars(totals.subtotal))
+      )}
       {row(`GST ${TAX.gstPercent}%`, dollars(totals.gst))}
       {row(`PST ${TAX.pstPercent}%`, dollars(totals.pst))}
       {row("合计", dollars(totals.total), true)}
@@ -706,7 +865,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const line = header.customerId && customer ? applyExemptions({ lines: [incoming.line] }, customer).lines[0] : incoming.line;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-off hand-over from the parts page
     setPast((p) => [...p.slice(-49), { doc, header }]);
-    setDoc({ ...doc, lines: [...doc.lines, line] });
+    setDoc(syncPercent({ ...doc, lines: [...doc.lines, line] }));
     setInfo(`已加入零件“${line.description}”，记得保存`);
     onTaken?.();
   }, [incoming, onTaken, id, order, header, doc, customer]);
@@ -727,7 +886,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   const docDirty = !sameDoc(doc, saved.doc);
   const headerDirty = JSON.stringify(header) !== JSON.stringify(headerOf(order));
   const dirty = docDirty || headerDirty;
-  const locked = order.status === "void";
+  const shelf = shelfOf(order.events);
+  const locked = order.status === "void" || shelf !== "";
   const paid = paidCents(order.payments);
   const needsReason = order.status === "completed" || order.status === "closed" || paid !== 0;
   const record = customer?.id === header.customerId ? customer : null;
@@ -746,7 +906,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const now = clock();
     if (!typing || typing !== lastTyped.field || now - lastTyped.at > 1500) setPast((p) => [...p.slice(-49), before]);
     setLastTyped({ field: typing, at: now });
-    setDoc(nextDoc);
+    setDoc(syncPercent(nextDoc));
     setHeader(nextHeader);
   }
   function undo() {
@@ -799,7 +959,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const jobs = [...(doc.jobs ?? [])];
     const lines: OrderLine[] = [];
     for (const group of jobGroups(from)) {
-      const copied = group.lines.filter((l) => l.kind !== "discount");
+      const copied = group.lines.filter((l) => l.kind !== "discount" && l.source !== FLAT_SOURCE);
       if (!copied.length) continue;
       const job = { id: newLineId(), title: group.job?.title || `来自 ${label}` };
       jobs.push(job);
@@ -924,11 +1084,25 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   function applyTarget() {
     const cents = Math.round(Number(target) * 100);
     if (!(cents > 0)) return setError("请填客人要付的总价（含税）");
-    const line = lineForTotal(doc, cents, "价格调整（按谈好的总价）");
-    if (!line) return setInfo("已经是这个总价了");
-    change({ ...doc, lines: [...doc.lines, line] });
+    // A second agreed price replaces the first one.
+    const bare = withoutFlat(doc);
+    const line = lineForTotal(bare, cents, "价格调整（按谈好的总价）");
+    const next = line ? { ...bare, lines: [...bare.lines, line] } : bare;
+    if (sameDoc(next, doc)) return setInfo("已经是这个总价了");
+    change(next);
+    setError("");
     setTarget("");
-    setInfo(`已加一行调整，合计 ${dollars(totalsOf({ lines: [...doc.lines, line] }).total)}，记得保存`);
+    setInfo(`已按总价调整，合计 ${dollars(totalsOf(next).total)}，记得保存`);
+  }
+
+  /** 一口价: the subtotal staff typed; one discount (or fee) line makes up the difference. */
+  function agreeSubtotal(cents: number) {
+    if (customerUnknown()) return;
+    const next = withFlatSubtotal(doc, cents);
+    if (!next) return setError("先加零件或工时，才能定一口价");
+    change(next);
+    setError("");
+    setInfo(`小计改为 ${dollars(totalsOf(next).subtotal)}，记得保存`);
   }
 
   async function pdf(kind: OrderPdfKind) {
@@ -967,7 +1141,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           {!isNew && <span className="text-xs text-ink-500">第 {order.version} 版</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {!isNew && NEXT_STATUS[order.status].length > 0 && (
+          {!isNew && !shelf && NEXT_STATUS[order.status].length > 0 && (
             <label className="flex items-center gap-1.5 text-xs text-ink-600">
               状态
               <select
@@ -1022,7 +1196,15 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </p>
       )}
 
-      {stale && (
+      {shelf && (
+        <p className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[color:var(--cm-warn-bg)] px-3 py-2 text-[color:var(--cm-warn)]">
+          {shelf === "archived" ? "这张单已归档，只能查看。" : "这张单在回收站，只能查看。"}
+          <button type="button" disabled={busy} onClick={() => void act({ action: "restore" }, "已恢复到工单列表")} className={btn}>
+            恢复
+          </button>
+        </p>
+      )}
+      {stale && !shelf && (
         <p className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[color:var(--cm-warn-bg)] px-3 py-2 text-[color:var(--cm-warn)]">
           你有没保存的修改，但这张单后来被改过了。
           <button type="button" onClick={() => (change(stale.doc, stale.header), setStale(null))} className={btn}>
@@ -1036,8 +1218,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       {!isNew && (
         <>
           <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
-          <ApprovalBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
-          <PayBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
+          {!shelf && <ApprovalBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />}
+          {!shelf && <PayBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />}
         </>
       )}
 
@@ -1308,7 +1490,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             ) : (
               <span />
             )}
-            <TotalsBox totals={totals} paid={paid} />
+            <TotalsBox totals={totals} paid={paid} onAgree={locked ? undefined : agreeSubtotal} />
           </div>
 
           <div hidden={isNew} className="flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
@@ -1336,7 +1518,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           </button>
         </div>
       )}
-      {tab === "money" && <Payments key={`${balanceCents(order)}:${order.payments.length}`} order={order} isOwner={isOwner} busy={busy} onAct={act} />}
+      {tab === "money" && !shelf && <Payments key={`${balanceCents(order)}:${order.payments.length}`} order={order} isOwner={isOwner} busy={busy} onAct={act} />}
 
       {tab === "history" && (
         <div className="space-y-3 px-4 py-3">
@@ -1369,7 +1551,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           </ul>
         </div>
       )}
-      {!isNew && (
+      {!isNew && !shelf && (
         <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 bg-white px-4 py-2">
           <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={primary}>
             ✉ 发给客人

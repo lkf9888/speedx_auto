@@ -514,8 +514,11 @@ export function CustomerBook({
   selected,
   onSelect,
   onOpenOrder,
+  isOwner = false,
 }: {
   onClose: () => void;
+  /** Merging records and moving cars are the owner's. */
+  isOwner?: boolean;
   embedded?: boolean;
   /** The open customer, "new" for the new-customer form; kept by the caller when "back" should work. */
   selected?: string;
@@ -529,6 +532,10 @@ export function CustomerBook({
   const [error, setError] = useState("");
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState({ customer: "", vehicle: "" });
+  /** Choosing where a car goes, or whom a record merges into; "" for the latter. */
+  const [moving, setMoving] = useState<{ customer: string; vehicle: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState("");
   useEffect(() => {
     let live = true;
     void call("/api/workbench/customers?all=1").then((answer) => {
@@ -559,6 +566,27 @@ export function CustomerBook({
         ["备注", customer.notes],
       ].filter(([, value]) => value)
     : [];
+
+  async function relink(to: CustomerRecord) {
+    const from = customer!;
+    const car = from.vehicles.find((v) => v.id === moving!.vehicle);
+    const exempt = [from.gstExempt && !to.gstExempt && "GST", from.pstExempt && !to.pstExempt && "PST"].filter(Boolean).join("、");
+    const question = car
+      ? `把「${[carName(car), car.plate].filter(Boolean).join(" ")}」从 ${from.name || from.phone} 换到 ${to.name || to.phone} 名下？这辆车的历史工单一起过去，单上印的名字不变。`
+      : `把 ${from.name || from.phone} 合并到 ${to.name || to.phone}？车辆和工单全部过去，空着的联系方式用旧记录补上，旧记录停用。不能一键撤销。${exempt ? `\n注意：旧记录免 ${exempt}，保留的记录不免。` : ""}`;
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setError("");
+    const answer = await call("/api/workbench/customers", car ? { action: "move_vehicle", vehicleId: car.id, toId: to.id } : { action: "merge", fromId: from.id, toId: to.id });
+    const fresh = await call("/api/workbench/customers?all=1");
+    setBusy(false);
+    if (fresh.customers) setAll(fresh.customers);
+    if (!answer.customer) return setError(answer.message ?? "没成功，请再试");
+    setMoving(null);
+    setPicked({ customer: to.id, vehicle: car?.id ?? "" });
+    setDone(car ? "车辆已换到这位客户名下。" : "两条客户记录已合并。");
+    choose(to.id);
+  }
 
   return (
     <section aria-label="客户记录" className={`${embedded ? "h-full" : "absolute inset-0 z-10"} flex flex-col overflow-hidden bg-white`}>
@@ -604,7 +632,27 @@ export function CustomerBook({
                 <button type="button" onClick={() => leaveOk() && choose("")} className={btn}>
                   ← 返回客户列表
                 </button>
+                {isOwner && customer && (
+                  <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: "" }))} className={`${btn} ml-2`}>
+                    合并到其他客户…
+                  </button>
+                )}
+                {done && (
+                  <p role="status" className="mt-2 text-[color:var(--cm-ok)]">
+                    {done}
+                  </p>
+                )}
               </div>
+              {customer && moving?.customer === customer.id && (
+                <CustomerPicker
+                  key={moving.vehicle}
+                  title={moving.vehicle ? "这辆车换到谁名下？" : "合并到哪位客户？（保留选中的那条记录）"}
+                  customers={(all ?? []).filter((c) => c.id !== customer.id)}
+                  busy={busy}
+                  onPick={(to) => void relink(to)}
+                  onCancel={() => setMoving(null)}
+                />
+              )}
               {(customer || open === "new") && (
                 <OrderCustomerBox
                   key={open}
@@ -642,6 +690,11 @@ export function CustomerBook({
                             <span className="block text-xs text-ink-600">车牌 {v.plate || "—"} · VIN {v.vin || "—"}</span>
                             {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
                           </button>
+                          {isOwner && (
+                            <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className="mt-1 text-xs text-ink-600 underline hover:text-ink-900">
+                              换到其他客户名下…
+                            </button>
+                          )}
                         </li>
                       ))}
                       {customer.vehicles.length === 0 && <li className="text-ink-500">还没有车。点“+ 新增一辆车”。</li>}
@@ -655,6 +708,37 @@ export function CustomerBook({
         </div>
       </div>
     </section>
+  );
+}
+
+/** Search the book for the record that a car, or a whole customer, goes to. */
+function CustomerPicker({ title, customers, busy, onPick, onCancel }: { title: string; customers: CustomerRecord[]; busy: boolean; onPick: (customer: CustomerRecord) => void; onCancel: () => void }) {
+  const [find, setFind] = useState("");
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length
+    ? customers.filter((c) => words.every((w) => `${c.name} ${c.phone} ${c.email} ${c.vehicles.map((v) => `${v.plate} ${v.vin} ${v.description}`).join(" ")}`.toLowerCase().includes(w))).slice(0, 8)
+    : [];
+  return (
+    <div role="group" aria-label={title} className="mx-4 mt-3 rounded-lg border border-[color:var(--cm-accent)] p-3">
+      <p className="mb-2 flex items-center justify-between gap-2 font-semibold">
+        {title}
+        <button type="button" onClick={onCancel} className={btn}>
+          取消
+        </button>
+      </p>
+      <input aria-label="找目标客户" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder="姓名、电话、车牌或 VIN" className={`${input} w-full`} />
+      <ul className="mt-2 divide-y divide-ink-100">
+        {words.length > 0 && shown.length === 0 && <li className="py-1 text-ink-500">没有找到。</li>}
+        {shown.map((c) => (
+          <li key={c.id}>
+            <button type="button" disabled={busy} onClick={() => onPick(c)} className="w-full py-1.5 text-left hover:bg-slate-50">
+              <b>{c.name || c.phone}</b>
+              <span className="ml-2 text-xs text-ink-600">{[c.phone, ...c.vehicles.slice(0, 3).map((v) => v.plate || carName(v))].filter(Boolean).join(" · ")}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

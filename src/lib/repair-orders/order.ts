@@ -122,6 +122,22 @@ export function readFleet(raw: unknown): FleetLink | null | { error: string } {
   return { carId, label: label || carId };
 }
 
+/**
+ * Off the desk without being erased (orders are never deleted): 归档 files it,
+ * 删除 puts it in the bin. Kept as events; the newest one says where it is.
+ */
+export type Shelf = "" | "archived" | "deleted";
+export const SHELF_EVENTS = ["archived", "deleted", "restored"] as const;
+export const SHELF_LABEL: Record<Exclude<Shelf, "">, string> = { archived: "已归档", deleted: "回收站" };
+export function shelfOf(events: Array<{ kind: string }>): Shelf {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const kind = events[i].kind;
+    if (kind === "archived" || kind === "deleted") return kind;
+    if (kind === "restored") return "";
+  }
+  return "";
+}
+
 export interface OrderSummary {
   id: string;
   number: number;
@@ -133,6 +149,7 @@ export interface OrderSummary {
   paidCents: number;
   updatedAt: string;
   fleet: FleetLink | null;
+  shelf: Shelf;
 }
 
 export interface Order extends OrderHeader {
