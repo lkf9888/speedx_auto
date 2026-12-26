@@ -7,6 +7,7 @@ import { handleCustomers } from "@/lib/repair-orders/customers-http";
 import { makeLine, needsOwner, priceCut, readDoc, syncPercent, totalsOf, withFlatSubtotal, type OrderDoc } from "@/lib/repair-orders/doc";
 import { handleOrder, handleOrders, type OrdersDeps } from "@/lib/repair-orders/http";
 import { MemoryOrderStore } from "@/lib/repair-orders/store";
+import { applyOps, readOps } from "@/lib/repair-orders/ops";
 import type { Order } from "@/lib/repair-orders/order";
 import { currentLink } from "@/lib/repair-orders/approval";
 import type { StaffUser } from "@/lib/workbench/access";
@@ -52,10 +53,19 @@ describe("percentage discounts", () => {
     expect(readDoc({ lines: [{ ...percentLine(10), percent: 150 }] })).toHaveProperty("error");
     expect(readDoc({ lines: [{ ...makeLine("part", "x", 1, 100), percent: 10 }] })).toHaveProperty("error");
   });
-  it("growing with added work is not a price cut; raising the percentage is", () => {
+  it("counts the dollars it takes off, also when they grow with added work", () => {
     const before = syncPercent({ lines: [...doc().lines, percentLine(10)] });
-    const added = syncPercent({ lines: [...before.lines, makeLine("part", "rotor", 1, 100000)] });
-    expect(priceCut(before, added)).toBe(0);
+    const small = syncPercent({ lines: [...before.lines, makeLine("part", "clip", 1, 1000)] });
+    expect(needsOwner(before, small)).toBe(false);
+    const big = syncPercent({ lines: [...before.lines, makeLine("part", "rotor", 1, 100000)] });
+    expect(priceCut(before, big)).toBe(10000);
+    expect(needsOwner(before, big)).toBe(true);
+    // 100% saved on an empty order can't later swallow the work.
+    const empty = syncPercent({ lines: [percentLine(100)] });
+    expect(needsOwner(empty, syncPercent({ lines: [...empty.lines, makeLine("part", "x", 1, 100000)] }))).toBe(true);
+    // Taking an upward adjustment back out is a cut.
+    const raised = withFlatSubtotal(doc(), 50000)!;
+    expect(needsOwner(raised, withFlatSubtotal(raised, 30000)!)).toBe(true);
     const deeper = syncPercent({ lines: before.lines.map((l) => (l.id === "d1" ? { ...l, percent: 30 } : l)) });
     expect(priceCut(before, deeper)).toBe(6000);
     expect(needsOwner(before, deeper)).toBe(true);
@@ -81,6 +91,14 @@ describe("一口价", () => {
   });
 });
 
+describe("the assistant's agreed amounts", () => {
+  it("land on the number even after it changed the work under a percentage", () => {
+    const d = syncPercent({ lines: [doc().lines[0], percentLine(10)] });
+    const result = applyOps(d, readOps([{ op: "set_unit_price", line: 1, amount: 200 }, { op: "target_subtotal", amount: 150 }]));
+    expect("doc" in result && totalsOf(result.doc).subtotal).toBe(15000);
+  });
+});
+
 describe("归档 and 删除", () => {
   it("takes an order off the list, keeps it read-only, and brings it back", async () => {
     const store = new MemoryOrderStore();
@@ -94,6 +112,13 @@ describe("归档 and 删除", () => {
     }
     expect((await act(store, order.id, { action: "restore" }, staff)).status).toBe(200);
     expect(await listed(store)).toEqual([order.number]);
+  });
+  it("kills the customer's links when archived", async () => {
+    const store = new MemoryOrderStore();
+    const order = await make(store);
+    await act(store, order.id, { action: "approval_link" });
+    await act(store, order.id, { action: "archive" });
+    expect(currentLink((await store.get(order.id))!)).toBeNull();
   });
   it("lets only the owner delete, never an order holding money, and kills its links", async () => {
     const store = new MemoryOrderStore();
@@ -134,6 +159,17 @@ describe("merging customers and moving cars", () => {
     expect((await store.getCustomer(dupe.id))!.vehicles).toEqual([]);
     expect(await store.get(withCar.id)).toMatchObject({ customerId: keep.id, vehicleId, customerName: "David Wang" });
     expect((await store.get(without.id))!.customerId).toBe(dupe.id);
+  });
+  it("stops a moved car's links, waits for an open payment page, and never cuts notes", async () => {
+    const store = new MemoryOrderStore();
+    const { keep, dupe, vehicleId, withCar } = await book(store);
+    await store.change(withCar.id, "a", () => ({ event: { kind: "clover_checkout", detail: { session: "s", amount: 100, expires: new Date(Date.now() + 600_000).toISOString() } } }));
+    await expect(store.moveVehicle(vehicleId, keep.id, "o")).rejects.toThrow("付款页");
+    expect((await store.getCustomer(dupe.id))!.vehicles).toHaveLength(1);
+    await store.saveCustomer({ ...keep, notes: "a".repeat(1500) }, "a", keep.id);
+    await store.saveCustomer({ ...dupe, notes: "b".repeat(1500) }, "a", dupe.id);
+    await expect(store.mergeCustomers(dupe.id, keep.id, "o")).rejects.toThrow("备注");
+    expect((await store.getCustomer(dupe.id))!.vehicles).toHaveLength(1);
   });
   it("merges one record into another: everything moves, blanks are filled, the old one is switched off", async () => {
     const store = new MemoryOrderStore();

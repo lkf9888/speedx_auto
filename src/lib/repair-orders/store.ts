@@ -8,6 +8,8 @@
  * current state to the decision, and writes what it returns in the same
  * transaction, so two staff saving at once can't both win.
  */
+import { currentLink, LINK_EVENT } from "./approval";
+import { openCharge, PAY_LINK_EVENT } from "./payment-link";
 import { phoneKey, type Customer, type CustomerInput, type CustomerRecord, type Vehicle, type VehicleInput } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
 import { metricsRowOf, type MetricsRow } from "./metrics";
@@ -112,12 +114,27 @@ export const matchesStatus = (status: OrderStatus, wanted: OrderListQuery["statu
 export const shelfWanted = (query: OrderListQuery): NonNullable<OrderListQuery["shelf"]> => query.shelf ?? (query.vehicleId ? "kept" : "active");
 export const matchesShelf = (shelf: Shelf, wanted: NonNullable<OrderListQuery["shelf"]>) => (wanted === "active" ? !shelf : wanted === "kept" ? shelf !== "deleted" : shelf === wanted);
 
-/** What a merged record gives the one that stays: only what that one lacks. */
+const MAX_NOTES = 2000;
+
+/** What a merged record gives the one that stays: only what that one lacks. Notes are never cut. */
 export function mergedCustomer(into: Customer, from: Customer): Customer {
-  const notes = [into.notes, from.notes].filter(Boolean).join("\n").slice(0, 2000);
+  const notes = [into.notes, from.notes].filter(Boolean).join("\n");
+  if (notes.length > MAX_NOTES) throw new OrderError("invalid", `两条记录的备注加起来超过 ${MAX_NOTES} 字，请先删减再合并`);
   return { ...into, name: into.name || from.name, phone: into.phone || from.phone, email: into.email || from.email, address: into.address || from.address, pstNumber: into.pstNumber || from.pstNumber, notes };
 }
-export const mergedNote = (notes: string, into: Customer) => [notes, `已合并到 ${into.name || into.phone}（${into.id}）`].filter(Boolean).join("\n").slice(-2000);
+export function mergedNote(notes: string, into: Customer): string {
+  const noted = [notes, `已合并到 ${into.name || into.phone}（${into.id}）`].filter(Boolean).join("\n");
+  return noted.length > MAX_NOTES ? notes : noted;
+}
+
+/**
+ * A car changing hands: refused while one of its orders has a payment page open,
+ * and the links already sent for those orders stop. Returns each order's events to add.
+ */
+export function handover(order: Pick<Order, "events">, now: Date): Array<{ kind: string; detail: Record<string, unknown> }> {
+  if (openCharge(order.events, now)) throw new OrderError("invalid", "这辆车有工单的 Clover 付款页还开着，大约 15 分钟后再转移");
+  return [LINK_EVENT, PAY_LINK_EVENT].filter((kind) => currentLink(order, kind)).map((kind) => ({ kind, detail: { hash: "", cancelled: true } }));
+}
 
 export const matchesFleet = (fleet: FleetLink | null, wanted: OrderListQuery["fleet"]) => !wanted || (wanted === "all" ? fleet !== null : fleet?.carId === wanted);
 
@@ -184,6 +201,9 @@ export class MemoryOrderStore implements OrderStore {
     const vehicle = this.vehicles.get(vehicleId);
     const to = this.customers.get(toCustomerId);
     if (!vehicle || !to?.active || vehicle.customerId === toCustomerId) return null;
+    // Every order is checked before anything moves.
+    const cancels = [...this.orders.values()].filter((o) => o.vehicleId === vehicleId).map((o) => ({ order: o, events: handover(o, this.now()) }));
+    for (const { order, events } of cancels) for (const event of events) order.events.push({ ...event, by, at: this.now().toISOString() });
     this.relink(vehicle, toCustomerId, by, "vehicle");
     return this.record(to);
   }
@@ -202,13 +222,13 @@ export class MemoryOrderStore implements OrderStore {
     const from = this.customers.get(fromId);
     const into = this.customers.get(intoId);
     if (!from?.active || !into?.active || fromId === intoId) return null;
+    const kept = mergedCustomer(into, from);
     for (const vehicle of this.vehicles.values()) if (vehicle.customerId === fromId) this.relink(vehicle, intoId, by, "merge");
     for (const order of this.orders.values()) {
       if (order.customerId !== fromId) continue;
       order.customerId = intoId;
       order.events.push({ kind: "relinked", detail: { from: fromId, to: intoId, why: "merge" }, by, at: this.now().toISOString() });
     }
-    const kept = mergedCustomer(into, from);
     this.customers.set(intoId, kept);
     this.customers.set(fromId, { ...from, active: false, notes: mergedNote(from.notes, kept) });
     return this.record(kept);

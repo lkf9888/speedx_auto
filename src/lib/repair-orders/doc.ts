@@ -254,15 +254,6 @@ export function lineForTotal(doc: OrderDoc, targetCents: number, description = "
   return (under[0] ?? tries.sort((a, b) => a.total - b.total)[0])?.line ?? null;
 }
 
-/** The line that brings the subtotal before tax to an agreed amount ("税前抹零到 800"). */
-export function lineForSubtotal(doc: OrderDoc, targetCents: number, description = "价格调整"): OrderLine | null {
-  const delta = targetCents - totalsOf(doc).subtotal;
-  if (delta === 0) return null;
-  const priced = doc.lines.filter((l) => l.kind !== "discount");
-  const exempted = { gst: priced.some((l) => l.gstExempted), pst: priced.some((l) => l.pstExempted) };
-  return { ...withTax(makeLine(delta < 0 ? "discount" : "fee", description, 1, Math.abs(delta)), priced.some((l) => l.gst), priced.some((l) => l.pst), exempted), source: FLAT_SOURCE };
-}
-
 /** The doc without any earlier agreed-price line. */
 export const withoutFlat = (doc: OrderDoc): OrderDoc => syncPercent({ ...doc, lines: doc.lines.filter((l) => l.source !== FLAT_SOURCE) });
 
@@ -337,12 +328,13 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
   const old = new Map(before.lines.map((l) => [l.id, l]));
   const kept = new Set(after.lines.map((l) => l.id));
   const same = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-  const removed = before.lines.filter((l) => l.kind !== "discount" && !kept.has(l.id));
+  // Price adjustments (一口价) are netted with the discounts below, not matched as work.
+  const removed = before.lines.filter((l) => isPriced(l) && !kept.has(l.id));
   let cut = 0;
   for (const line of after.lines) {
-    if (line.kind === "discount") continue;
+    if (!isPriced(line)) continue;
     const was = old.get(line.id);
-    if (was && was.kind !== "discount") {
+    if (was && isPriced(was)) {
       if (line.unitCents < was.unitCents) cut += Math.round((was.unitCents - line.unitCents) * line.qty);
       continue;
     }
@@ -356,9 +348,8 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
       removed.splice(match, 1);
     }
   }
-  // A percentage growing only because work was added is not a cut: both sides are measured on the new work.
-  const base = pricedBase(after).all;
-  const discounts = (doc: OrderDoc) => doc.lines.filter((l) => l.kind === "discount").reduce((sum, l) => sum + (l.percent === undefined ? -lineAmount(l) : percentOff(base, l.percent)), 0);
+  // Money off: discounts, less any upward adjustment. Taking an adjustment away is a cut like adding a discount.
+  const discounts = (doc: OrderDoc) => doc.lines.filter((l) => !isPriced(l)).reduce((sum, l) => sum - lineAmount(l), 0);
   cut += Math.max(0, discounts(after) - discounts(before));
   return cut;
 }

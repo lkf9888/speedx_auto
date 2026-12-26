@@ -16,7 +16,7 @@ import { totalsOf, type OrderDoc } from "./doc";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, Shelf, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
-import { mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+import { handover, mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -272,6 +272,13 @@ export class PgOrderStore implements OrderStore {
     return this.tx(async (c) => {
       const from = (await c.query<{ customer_id: string }>(`SELECT customer_id FROM repair_vehicle WHERE id = $1 FOR UPDATE`, [vehicleId])).rows[0]?.customer_id;
       if (!from || from === toCustomerId || !(await this.lockCustomers(c, [toCustomerId]))) return null;
+      // Orders are locked so no payment page can open while the car changes hands.
+      const orders = await c.query<{ id: string }>(`SELECT id FROM repair_order WHERE vehicle_id = $1 ORDER BY id FOR UPDATE`, [vehicleId]);
+      for (const { id } of orders.rows) {
+        for (const event of handover((await this.load(c, id, false))!, new Date())) {
+          await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,$3,$4,$5)`, [this.config.tenantId, id, event.kind, JSON.stringify(event.detail), by]);
+        }
+      }
       await this.relink(c, vehicleId, from, toCustomerId, "vehicle", by);
       return this.loadCustomer(c, toCustomerId);
     });

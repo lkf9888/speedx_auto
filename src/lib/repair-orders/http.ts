@@ -189,7 +189,7 @@ function holding(inner: (order: Order) => Change, now: Date) {
     const owing = total - paidCents(order.payments) - (change.payment?.amountCents ?? 0);
     // Money paid on that page lands on this order: it must not become someone else's meanwhile.
     const moved = change.header !== undefined && identityChanged(order, change.header);
-    if (change.status === "void" || change.event.kind === "deleted" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
+    if (change.status === "void" || change.event.kind === "deleted" || change.event.kind === "archived" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
       refuse("invalid", `客人的 Clover 付款页还开着（${dollars(held.amount)}），这时改会让客人多付。约 ${Math.ceil((held.until - now.getTime()) / 60_000)} 分钟后失效，再操作。`);
     return change;
   };
@@ -216,7 +216,7 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
       return { event: { kind: "deleted", detail: {} }, also: cancelLinks(order, true, true) };
     }
     onDesk(order);
-    if (action === "archive") return { event: { kind: "archived", detail: {} } };
+    if (action === "archive") return { event: { kind: "archived", detail: {} }, also: cancelLinks(order, true, true) };
     if (order.status === "void" && action !== "header") refuse("invalid", "这张工单已作废");
     switch (action) {
       case "save": {

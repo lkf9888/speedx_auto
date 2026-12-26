@@ -508,15 +508,15 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
                 setMenu({ order: o, x: e.clientX, y: e.clientY });
               }}
             >
-              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
-                <span className="min-w-0">
+              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-4 pr-1 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+                <span className="min-w-0 flex-1">
                   <span className="font-semibold">{orderNo(o.number)}</span>
                   <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
                   {o.fleet && <span className="ml-2 rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
                   <span className="ml-2 text-xs text-ink-500">{when(o.updatedAt)}</span>
                   <span className="block truncate text-xs text-ink-600">{[o.customerName || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
                 </span>
-                <span className="text-right tabular-nums">
+                <span className="shrink-0 text-right tabular-nums">
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
                   {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
                 </span>
@@ -703,12 +703,10 @@ function TotalsBox({ totals, paid, onAgree }: { totals: Totals; paid?: number; o
     </p>
   );
   return (
-    <div className="w-full max-w-xs space-y-0.5 text-sm">
+    <div className="w-full max-w-xs space-y-0.5 text-sm sm:min-w-[15rem]">
       {onAgree ? (
         <p className="flex items-center justify-between gap-6">
-          <span>
-            小计（税前）<span className="ml-1 text-xs text-ink-500">可改一口价</span>
-          </span>
+          <span className="whitespace-nowrap">小计（税前）</span>
           <AgreedSubtotal cents={totals.subtotal} onAgree={onAgree} />
         </p>
       ) : (
@@ -1470,7 +1468,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
             {!locked ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason ? "修改原因（必填）" : "这次改了什么（选填）"} className={`${input} w-56`} />
                   <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
                     {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}

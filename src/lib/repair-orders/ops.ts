@@ -7,12 +7,14 @@
 import {
   KIND_LABEL,
   LINE_KINDS,
-  lineForSubtotal,
   lineForTotal,
   makeLine,
   newLineId,
   percentDiscountLines,
-  syncPercent, toCents,
+  syncPercent,
+  toCents,
+  withFlatSubtotal,
+  withoutFlat,
   type DiscountScope,
   type LineKind,
   type OrderDoc,
@@ -119,12 +121,19 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
         if (!(op.amount > 0)) return { error: "折扣金额要大于 0" };
         lines.push(makeLine("discount", op.description.trim() || "折扣", 1, toCents(op.amount)));
         break;
-      case "target_total_after_tax":
+      case "target_total_after_tax": {
+        if (!(op.amount > 0)) return { error: "目标金额要大于 0" };
+        // A new agreed price replaces the last one, measured on the percentages as they now stand.
+        const bare = withoutFlat({ ...doc, lines });
+        const line = lineForTotal(bare, toCents(op.amount), op.description.trim() || "价格调整");
+        lines = line ? [...bare.lines, line] : bare.lines;
+        break;
+      }
       case "target_subtotal": {
         if (!(op.amount > 0)) return { error: "目标金额要大于 0" };
-        const make = op.op === "target_total_after_tax" ? lineForTotal : lineForSubtotal;
-        const line = make({ lines }, toCents(op.amount), op.description.trim() || "价格调整");
-        if (line) lines.push(line);
+        const next = withFlatSubtotal({ ...doc, lines }, toCents(op.amount));
+        if (!next) return { error: "先加零件或工时，才能定一口价" };
+        lines = next.lines;
         break;
       }
       case "set_tax":

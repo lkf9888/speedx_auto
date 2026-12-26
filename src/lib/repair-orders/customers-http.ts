@@ -73,7 +73,7 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
     }
     return json({ customer: record });
   } catch (error) {
-    if (error instanceof OrderError) return json({ error: error.kind, message: error.message }, error.kind === "conflict" ? 409 : 502);
+    if (error instanceof OrderError) return json({ error: error.kind, message: error.message }, error.kind === "conflict" ? 409 : error.kind === "invalid" ? 400 : 502);
     console.error("repair customers failed", error instanceof Error ? error.message.slice(0, 300) : "unknown");
     return json({ error: "upstream", message: "出错了，请稍后再试" }, 502);
   }

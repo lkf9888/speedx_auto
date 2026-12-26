@@ -684,8 +684,8 @@ export function CustomerBook({
                     <h3 className="mb-1.5 font-semibold">车辆 · {customer.vehicles.length}</h3>
                     <ul className="grid gap-2 lg:grid-cols-2">
                       {customer.vehicles.map((v) => (
-                        <li key={v.id}>
-                          <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className={`h-full w-full rounded-lg border p-3 text-left ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-100 hover:bg-slate-50"}`}>
+                        <li key={v.id} className="flex flex-col items-start">
+                          <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className={`w-full flex-1 rounded-lg border p-3 text-left ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-100 hover:bg-slate-50"}`}>
                             <b className="block">{v.description || "车型没填"}</b>
                             <span className="block text-xs text-ink-600">车牌 {v.plate || "—"} · VIN {v.vin || "—"}</span>
                             {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
