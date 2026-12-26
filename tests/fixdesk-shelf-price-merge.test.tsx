@@ -115,6 +115,13 @@ describe("an agreed total on work taxed two ways", () => {
     expect(totalsOf(withFlatTotal(first, 50000)!).total).toBeLessThanOrEqual(50000);
     expect(totalsOf(withFlatTotal(first, 50000)!).total).toBeGreaterThan(49997);
   });
+  it("keeps each discount with its own exempted or untaxed work", () => {
+    const part = (description: string, patch: object) => ({ ...makeLine("part", description, 1, 400000), pst: false, ...patch });
+    const off = (patch: object) => ({ ...makeLine("discount", "x", 1, 200000), pst: false, ...patch });
+    const d = { lines: [part("excused", { pstExempted: true }), part("untaxed", {}), off({ pstExempted: true }), off({})] };
+    const flat = withFlatSubtotal(d, 200000)!;
+    expect(flat.lines.filter((l) => l.source === "一口价").map((l) => l.unitCents)).toEqual([-100000, -100000]);
+  });
   it("never ends above the total, with a tax-free discount already on", () => {
     const d = { lines: [makeLine("part", "a", 1, 100000), { ...makeLine("labor", "b", 1, 100000), gst: false, pst: false }, { ...makeLine("discount", "x", 1, 50000), gst: false, pst: false }] };
     const total = totalsOf(withFlatTotal(d, 1000)!).total;

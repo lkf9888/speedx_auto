@@ -280,11 +280,17 @@ function chargedGroups(doc: OrderDoc): TaxGroup[] {
   const gross = work.reduce((sum, g) => sum + g.base, 0);
   const percentOff = -doc.lines.filter((l) => l.percent !== undefined).reduce((sum, l) => sum + lineAmount(l), 0);
   const left = doc.lines.filter((l) => l.kind === "discount" && l.percent === undefined);
-  const charged = work.map((g) => {
-    let base = g.base - Math.round((percentOff * g.base) / gross);
-    for (let i = left.length - 1; i >= 0; i--) if (left[i].gst === g.gst && left[i].pst === g.pst) base += lineAmount(left.splice(i, 1)[0]);
-    return { ...g, base };
-  });
+  const charged = work.map((g) => ({ ...g, base: g.base - Math.round((percentOff * g.base) / gross) }));
+  // A discount goes to the work taxed exactly like it (exemptions included) before work that only taxes alike today.
+  for (const exact of [true, false]) {
+    for (const g of charged) {
+      for (let i = left.length - 1; i >= 0; i--) {
+        const l = left[i];
+        if (l.gst !== g.gst || l.pst !== g.pst || (exact && (!!l.gstExempted !== !!g.gstExempted || !!l.pstExempted !== !!g.pstExempted))) continue;
+        g.base += lineAmount(left.splice(i, 1)[0]);
+      }
+    }
+  }
   const open = charged.filter((g) => g.base > 0);
   // Already discounted to nothing: an amount going back on follows the work itself.
   return open.length ? open : work;
