@@ -19,6 +19,8 @@ export interface BillAnswer {
   warning?: string;
 }
 
+const UNSURE = "没收到发送结果：邮件可能已经发出。先看工单记录里有没有这次发送，再决定要不要重发。";
+
 async function pdfBase64(order: Order, gstNumber: string, address: string): Promise<string> {
   const { orderPdf } = await import("@/lib/repair-orders/order-pdf");
   const bytes = new Uint8Array(await (await orderPdf(order, billKind(order), gstNumber, { address })).arrayBuffer());
@@ -67,17 +69,22 @@ export function BillEmail({ order, gstNumber, address = "", to: given, onDone, o
       });
       answer = { ...((await response.json().catch(() => ({}))) as BillAnswer), status: response.status };
     } catch {
-      answer = { status: 0, message: "网络不通：邮件可能已经发出。先看工单记录里有没有这次发送，再决定要不要重发。" };
+      answer = { status: 0, message: UNSURE };
     }
     setSending(false);
     if (answer.status !== 200) {
-      // Someone changed the order: take the new one, and have the address and the link chosen again.
-      if (answer.status === 409 && answer.order) {
-        setTo(answer.order.customerEmail || "");
-        setPayLink(canAttachPayLink(answer.order) ? null : false);
+      // The server answers with the order when it has moved on (someone changed it, or a failed send cancelled
+      // its link): take it, or the next try is refused as out of date.
+      if (answer.order) {
+        const other = answer.order.customerId !== order.customerId || answer.order.customerEmail !== order.customerEmail;
+        if (other) {
+          setTo(answer.order.customerEmail || "");
+          setPayLink(canAttachPayLink(answer.order) ? null : false);
+        }
         onDone(answer);
       }
-      return setError(answer.message ?? "没发出去");
+      // A gateway error without our message says nothing about whether the mail left.
+      return setError(answer.message ?? (answer.status >= 500 ? UNSURE : "没发出去"));
     }
     setResult(answer);
     onDone(answer);
