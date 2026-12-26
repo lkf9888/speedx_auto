@@ -1083,6 +1083,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     if (!(cents > 0)) return setError("请填客人要付的总价（含税）");
     // A second agreed price replaces the first one.
     const next = withFlatTotal(doc, cents, "价格调整（按谈好的总价）");
+    if (!next) return setError("按现有的折扣和税，这张单降不到这个总价，请先去掉其他折扣");
     if (sameDoc(next, doc)) return setInfo("已经是这个总价了");
     change(next);
     setError("");

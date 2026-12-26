@@ -123,7 +123,9 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
       case "target_total_after_tax": {
         if (!(op.amount > 0)) return { error: "目标金额要大于 0" };
         // A new agreed price replaces the last one, measured on the percentages as they now stand.
-        lines = withFlatTotal({ ...doc, lines }, toCents(op.amount), op.description.trim() || "价格调整").lines;
+        const next = withFlatTotal({ ...doc, lines }, toCents(op.amount), op.description.trim() || "价格调整");
+        if (!next) return { error: "按现有的折扣和税，这张单降不到这个总价，请先去掉其他折扣" };
+        lines = next.lines;
         break;
       }
       case "target_subtotal": {

@@ -274,6 +274,22 @@ function taxGroups(lines: OrderLine[]): TaxGroup[] {
 
 const taxNoteOf = (g: TaxGroup): string => (g.gst && g.pst ? "（含税项目）" : !g.gst && !g.pst ? "（免税项目）" : g.gst ? "（免 PST 项目）" : "（免 GST 项目）");
 
+/** What each tax treatment of the work still charges, after the discounts already on the order. */
+function chargedGroups(doc: OrderDoc): TaxGroup[] {
+  const work = taxGroups(doc.lines.filter(isPriced)).filter((g) => g.base > 0);
+  const gross = work.reduce((sum, g) => sum + g.base, 0);
+  const percentOff = -doc.lines.filter((l) => l.percent !== undefined).reduce((sum, l) => sum + lineAmount(l), 0);
+  const left = doc.lines.filter((l) => l.kind === "discount" && l.percent === undefined);
+  const charged = work.map((g) => {
+    let base = g.base - Math.round((percentOff * g.base) / gross);
+    for (let i = left.length - 1; i >= 0; i--) if (left[i].gst === g.gst && left[i].pst === g.pst) base += lineAmount(left.splice(i, 1)[0]);
+    return { ...g, base };
+  });
+  const open = charged.filter((g) => g.base > 0);
+  // Already discounted to nothing: an amount going back on follows the work itself.
+  return open.length ? open : work;
+}
+
 /**
  * The doc with its subtotal before tax brought to an agreed amount (一口价): a
  * discount (or, upwards, an adjustment fee) shared over the tax treatments of
@@ -284,7 +300,7 @@ export function withFlatSubtotal(doc: OrderDoc, targetCents: number): OrderDoc |
   const bare = withoutFlat(doc);
   const delta = targetCents - totalsOf(bare).subtotal;
   if (delta === 0) return bare;
-  const groups = taxGroups(bare.lines.filter(isPriced)).filter((g) => g.base > 0);
+  const groups = chargedGroups(bare);
   const all = groups.reduce((sum, g) => sum + g.base, 0);
   if (!all) return null;
   const several = groups.length > 1;
@@ -304,9 +320,15 @@ export function withFlatSubtotal(doc: OrderDoc, targetCents: number): OrderDoc |
 /**
  * The doc brought to an agreed total after tax, replacing an earlier agreed
  * price. When the work is taxed more than one way the difference is shared as
- * 一口价 does, so no tax is taken off more than the lines that pay it.
+ * 一口价 does, so no tax is taken off more than the lines that pay it. Null when
+ * the order can't come down to it: never a total above the agreed one.
  */
-export function withFlatTotal(doc: OrderDoc, targetCents: number, description?: string): OrderDoc {
+export function withFlatTotal(doc: OrderDoc, targetCents: number, description?: string): OrderDoc | null {
+  const next = nearestTotal(doc, targetCents, description);
+  return totalsOf(next).total > targetCents ? null : next;
+}
+
+function nearestTotal(doc: OrderDoc, targetCents: number, description?: string): OrderDoc {
   const bare = withoutFlat(doc);
   if (taxGroups(bare.lines.filter(isPriced)).filter((g) => g.base > 0).length < 2) {
     const line = lineForTotal(bare, targetCents, description);
@@ -355,13 +377,15 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
   const old = new Map(before.lines.map((l) => [l.id, l]));
   const kept = new Set(after.lines.map((l) => l.id));
   const same = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const sameItem = (r: OrderLine, line: OrderLine) =>
+    r.kind === line.kind && ((!!r.partNumber && same(r.partNumber) === same(line.partNumber)) || (!!r.description && same(r.description) === same(line.description)));
   // Price adjustments (一口价) are netted with the discounts below, not matched as work.
   const removed = before.lines.filter((l) => isPriced(l) && !kept.has(l.id));
   // Work relabelled as a price adjustment, in place or removed and added back, is still work.
   const lines = after.lines.map((l) => {
     if (l.kind !== "fee" || !isFlat(l)) return l;
     const was = old.get(l.id);
-    const disguised = was ? isPriced(was) : removed.some((r) => r.kind === "fee" && same(r.description) === same(l.description));
+    const disguised = was ? isPriced(was) : removed.some((r) => sameItem(r, l));
     return disguised ? { ...l, source: undefined } : l;
   });
   let cut = 0;
@@ -374,9 +398,7 @@ export function priceCut(before: OrderDoc, after: OrderDoc): number {
     }
     if (was) continue;
     // A new line: is it one of the removed lines put back at a lower price?
-    const match = removed.findIndex(
-      (r) => r.kind === line.kind && ((r.partNumber && same(r.partNumber) === same(line.partNumber)) || (r.description && same(r.description) === same(line.description))),
-    );
+    const match = removed.findIndex((r) => sameItem(r, line));
     if (match >= 0) {
       cut += Math.max(0, lineAmount(removed[match]) - lineAmount(line));
       removed.splice(match, 1);

@@ -100,6 +100,9 @@ describe("no way round the owner through the price-adjustment tag", () => {
     }
     const readded = { lines: [before.lines[0], { ...makeLine("fee", "Shop supplies", 1, 10000), source: "一口价" }] };
     expect(priceCut(before, readded)).toBe(40000);
+    const byPart = { lines: [{ ...before.lines[1], partNumber: "ABC" }] };
+    const renamed = { lines: [{ ...makeLine("fee", "other", 1, 10000, "ABC"), source: "一口价" }] };
+    expect(priceCut(byPart, renamed)).toBe(40000);
   });
 });
 
@@ -108,9 +111,19 @@ describe("an agreed total on work taxed two ways", () => {
     const d = { lines: [makeLine("part", "a", 1, 10000), { ...makeLine("labor", "b", 1, 90000), gst: false, pst: false }] };
     const first = withFlatSubtotal(d, 20000)!;
     expect(totalsOf(first).total).toBe(20240);
-    expect(totalsOf(withFlatTotal(first, 20240)).total).toBe(20240);
-    expect(totalsOf(withFlatTotal(first, 50000)).total).toBeLessThanOrEqual(50000);
-    expect(totalsOf(withFlatTotal(first, 50000)).total).toBeGreaterThan(49997);
+    expect(totalsOf(withFlatTotal(first, 20240)!).total).toBe(20240);
+    expect(totalsOf(withFlatTotal(first, 50000)!).total).toBeLessThanOrEqual(50000);
+    expect(totalsOf(withFlatTotal(first, 50000)!).total).toBeGreaterThan(49997);
+  });
+  it("never ends above the total, with a tax-free discount already on", () => {
+    const d = { lines: [makeLine("part", "a", 1, 100000), { ...makeLine("labor", "b", 1, 100000), gst: false, pst: false }, { ...makeLine("discount", "x", 1, 50000), gst: false, pst: false }] };
+    const total = totalsOf(withFlatTotal(d, 1000)!).total;
+    expect(total).toBeLessThanOrEqual(1000);
+    expect(total).toBeGreaterThan(995);
+    // A taxed discount that matches no work: refused rather than overcharged, or landed at or under.
+    const odd = { lines: [...d.lines.slice(0, 2), { ...makeLine("discount", "y", 1, 50000), pst: false }] };
+    const next = withFlatTotal(odd, 1000);
+    if (next) expect(totalsOf(next).total).toBeLessThanOrEqual(1000);
   });
 });
 
