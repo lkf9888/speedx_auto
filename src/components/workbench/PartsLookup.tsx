@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { CART_URLS } from "@/lib/workbench/alldata-bridge";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
+import { PROVINCES } from "@/lib/repair-orders/plate";
 import { Drawer } from "./Drawer";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -112,6 +113,29 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [busy, setBusy] = useState(false);
   /** Moves on whenever an outstanding answer is no longer about what is on screen. */
   const asked = useRef(0);
+  const [plate, setPlate] = useState("");
+  const [province, setProvince] = useState<string>(PROVINCES[0]);
+  const [plating, setPlating] = useState(false);
+  const [car, setCar] = useState("");
+
+  async function byPlate() {
+    reset();
+    const mine = asked.current;
+    setPlating(true);
+    setCar("");
+    let found: { vin?: string; description?: string; message?: string };
+    try {
+      found = (await (await fetch(`/api/workbench/plate?${new URLSearchParams({ plate: plate.trim(), province })}`)).json()) as typeof found;
+    } catch {
+      found = { message: "网络不通，请稍后再试" };
+    }
+    setPlating(false);
+    if (mine !== asked.current) return;
+    if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
+    setPicked({});
+    setVin(found.vin);
+    setCar(found.description ?? "");
+  }
 
   function reset() {
     asked.current++;
@@ -162,6 +186,21 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           }}
           className="flex flex-wrap items-end gap-2"
         >
+          <div className="flex w-full flex-wrap items-end gap-1">
+            <label className="flex flex-col gap-0.5 text-xs text-ink-600">
+              车牌（没有 VIN 时）
+              <input value={plate} onChange={(e) => (setCar(""), setPlate(e.target.value))} className={`${input} w-32 uppercase`} />
+            </label>
+            <select aria-label="车牌省份" value={province} onChange={(e) => setProvince(e.target.value)} className={input}>
+              {PROVINCES.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+            <button type="button" disabled={plating || !plate.trim()} onClick={() => void byPlate()} className={primary}>
+              {plating ? "查询中…" : "按车牌查"}
+            </button>
+            {car && <span className="pb-1 text-xs text-ink-600">查到：{car}，请对照行驶证</span>}
+          </div>
           <label className="flex flex-col gap-0.5 text-xs text-ink-600">
             VIN
             <input

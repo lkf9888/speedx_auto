@@ -55,7 +55,7 @@ describe("F06: narrowing a tire choice", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<StaffQuoteCard quote={card} />);
     await userEvent.click(screen.getByRole("checkbox", { name: /X-ICE NORTH 4 STUDDED/ }));
-    await userEvent.click(screen.getByRole("button", { name: "复制客户报价（2 个选项）" }));
+    await userEvent.click(screen.getByRole("button", { name: "复制报价给客人（2 个选项）" }));
     const text = writeText.mock.calls[0][0];
     expect(text).toContain("X-ICE SNOW");
     expect(text).not.toContain("STUDDED");

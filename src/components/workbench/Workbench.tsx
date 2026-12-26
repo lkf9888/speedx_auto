@@ -166,6 +166,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const nextPart = useRef(0);
   /** Moves on whenever staff leave the customer page: the open order reads its customer again. */
   const [booked, setBooked] = useState(0);
+  /** Which replies have their price-by-price detail open. */
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
   const [lastView, setLastView] = useState(route.view);
   if (lastView !== route.view) {
     setLastView(route.view);
@@ -1161,12 +1163,13 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   )}
                   {distinctJobs(turn.quotes) > 1 ? (
                     <>
-                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
-                      <details data-testid="quote-details" className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细（{turn.quotes.length} 张，改价时展开）</summary>
+                      <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} to={active.website} onEditPrices={() => setOpenDetails((was) => ({ ...was, [turn.id]: true }))} />
+                      <details data-testid="quote-details" open={openDetails[turn.id] ?? false} onToggle={(e) => { const open = e.currentTarget.open; setOpenDetails((was) => ({ ...was, [turn.id]: open })); }} className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细和改价（{turn.quotes.length} 张）</summary>
                         <div className="mt-2 space-y-2">
                           {turn.quotes.map((quote) => (
                             <StaffQuoteCard
+                              inSheet
                               key={`${quote.id}-${quote.westcan?.checked ? "w" : ""}${quote.rockauto && !quote.rockauto.pending ? "r" : ""}`}
                               quote={quote}
                               tier={active.priceTier ?? "retail"}
@@ -1185,6 +1188,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   ) : (
                     turn.quotes.map((quote) => (
                       <StaffQuoteCard
+                        to={active.website}
+                        orderButton={turn.quotes.length === 1 ? (prefer) => <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} prefer={prefer} className="ml-auto justify-end" onMakeOrder={(draft) => makeOrder(draft, currentId)} /> : undefined}
                         key={`${quote.id}-${quote.westcan?.checked ? "w" : ""}${quote.rockauto && !quote.rockauto.pending ? "r" : ""}`}
                         quote={quote}
                         tier={active.priceTier ?? "retail"}
@@ -1198,7 +1203,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       />
                     ))
                   )}
-                  {distinctJobs(turn.quotes) === 1 && (
+                  {distinctJobs(turn.quotes) === 1 && turn.quotes.length > 1 && (
                     <QuoteOrderButton quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} />
                   )}
                   {turn.drafts?.map((draft) => (

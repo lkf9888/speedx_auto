@@ -1146,10 +1146,22 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               </div>
             </div>
           )}
-          {!locked && !isNew && (
-            <form onSubmit={(e) => void propose(e)} className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
+          {!locked && (
+            <div role="group" aria-label="改价" className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
+              <p className="mb-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价：填谈好的总价，或用一句话说；逐行修改直接改下面的表格</p>
+                <div className="mb-2 flex items-center gap-2">
+                  <label htmlFor="order-target" className="text-xs text-ink-600">
+                    客人谈好总共（含税）$
+                  </label>
+                  <input id="order-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-24 text-right`} />
+                  <button type="button" onClick={applyTarget} disabled={!target} className={btn}>
+                    倒推
+                  </button>
+                </div>
+              {!isNew && (
+            <form onSubmit={(e) => void propose(e)}>
               <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
-                🤖 用一句话改：例如“打九折”“工时减半”“总共 500 含税”“去掉第 2 行”“机油加一瓶 $15”
+                🤖 用一句话改：例如“打九折”“工时减半”“去掉第 2 行”“机油加一瓶 $15”
               </label>
               <div className="mt-2 flex gap-2">
                 <input id="order-ask" value={ask} onChange={(e) => setAsk(e.target.value)} className={`${input} min-w-0 flex-1`} placeholder="要怎么改？" />
@@ -1190,6 +1202,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                 </div>
               )}
             </form>
+              )}
+            </div>
           )}
 
           <div className="overflow-x-auto">
@@ -1282,15 +1296,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
             {!locked ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <label htmlFor="order-target" className="text-xs text-ink-600">
-                    客人谈好总共（含税）$
-                  </label>
-                  <input id="order-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-24 text-right`} />
-                  <button type="button" onClick={applyTarget} disabled={!target} className={btn}>
-                    倒推
-                  </button>
-                </div>
                 <div className="flex items-center gap-2">
                   <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason ? "修改原因（必填）" : "这次改了什么（选填）"} className={`${input} w-56`} />
                   <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>

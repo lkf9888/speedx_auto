@@ -251,6 +251,13 @@ export class ConversationStore {
   async addFollowUp(id: string, by: string, record: FollowUpRecord): Promise<Conversation> {
     return this.change(id, by, (c) => {
       c.followUps = [...(c.followUps ?? []), record].slice(-30);
+      // Sending one is contacting them: nobody has to move the status by hand.
+      if ((c.followStatus?.state ?? "new") === "new") {
+        const entry = { state: "contacted" as const, by, at: this.now() };
+        c.followStatus = entry;
+        c.followLog = [...(c.followLog ?? []), entry].slice(-MAX_FOLLOW_LOG);
+        c.followStage = Math.max(c.followStage ?? 0, stageOf(c.followLog ?? []));
+      }
     });
   }
 

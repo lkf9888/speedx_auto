@@ -3,6 +3,12 @@
 import { useState } from "react";
 import { Modal } from "./Window";
 
+export interface Recipient {
+  name: string;
+  phone: string;
+  email?: string;
+}
+
 export interface Outgoing {
   /** What is being sent: "报价单", "批准链接"… */
   title: string;
