@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "../globals.css";
 
 export const metadata: Metadata = {
-  title: "维修工作台 · SPEEDX AUTO",
+  title: "Fixdesk · SPEEDX AUTO",
   robots: { index: false, follow: false },
 };
 

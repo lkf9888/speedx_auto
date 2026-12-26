@@ -72,13 +72,13 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section aria-label="工作台记忆" className="mx-auto max-w-3xl rounded-lg bg-white text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+    <section aria-label="Fixdesk 记忆" className="mx-auto max-w-3xl rounded-lg bg-white text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
       <header className="flex items-start justify-between gap-2 border-b border-[color:var(--wb-border)] px-4 py-3">
         <div>
-          <h2 className="text-base font-semibold text-[color:var(--wb-text)]">工作台记忆</h2>
+          <h2 className="text-base font-semibold text-[color:var(--wb-text)]">Fixdesk 记忆</h2>
           <p className="text-xs text-[color:var(--wb-muted)]">全店共用。每个会话的 AI 都会遵守这里的每一条；任何员工都可以添加、修改、删除。在对话里说“记住……”也会生成一条待保存的建议。</p>
         </div>
-        <button type="button" onClick={onClose} aria-label="关闭工作台记忆" className="rounded px-2 text-lg text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
+        <button type="button" onClick={onClose} aria-label="关闭 Fixdesk 记忆" className="rounded px-2 text-lg text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
           ×
         </button>
       </header>

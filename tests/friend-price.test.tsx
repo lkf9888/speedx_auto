@@ -90,9 +90,9 @@ describe("the staff quote card", () => {
 describe("the website rules AI", () => {
   it("answers in plain text, without markdown stars", async () => {
     const client = {
-      beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "**朋友价**在工作台里设置。\n## 说明\n请在工作台说“客户是朋友”。" }] }) as never } },
+      beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "**朋友价**在 Fixdesk 里设置。\n## 说明\n请在 Fixdesk 说“客户是朋友”。" }] }) as never } },
     };
     const reply = await askRulesAssistant(client, [], [], "朋友价怎么设", "2026-11-14");
-    expect(reply.text).toBe("朋友价在工作台里设置。\n说明\n请在工作台说“客户是朋友”。");
+    expect(reply.text).toBe("朋友价在 Fixdesk 里设置。\n说明\n请在 Fixdesk 说“客户是朋友”。");
   });
 });

@@ -16,7 +16,7 @@ const ACTION_LABEL: Record<OpAction, string> = {
   failure: "失败",
 };
 const RESULT_LABEL = { ok: "成功", mismatch: "已保存，核对有差异", failed: "失败", uncertain: "结果不确定" } as const;
-const STATE_LABEL = { auto: "员工点一下即可", ask: "需要老板确认", never: "工作台没有入口" } as const;
+const STATE_LABEL = { auto: "员工点一下即可", ask: "需要老板确认", never: "Fixdesk 没有入口" } as const;
 
 const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 

@@ -39,7 +39,7 @@ export function SharedConversationView({ shared }: { shared: SharedConversation 
     <div data-theme="light" className="wb-root min-h-dvh bg-[color:var(--wb-outer)] md:p-4">
       <div className="mx-auto max-w-3xl overflow-hidden bg-[color:var(--wb-bg)] md:rounded-lg md:shadow">
         <header className="border-b border-[color:var(--wb-border)] bg-[color:var(--wb-header)] px-4 py-3">
-          <p className="text-xs text-[color:var(--wb-muted)]">SPEEDX AUTO 维修工作台 · 分享的对话记录（只读）</p>
+          <p className="text-xs text-[color:var(--wb-muted)]">SPEEDX AUTO Fixdesk · 分享的对话记录（只读）</p>
           <h1 className="mt-0.5 text-base font-semibold text-[color:var(--wb-text)]">{c.title || "维修报价"}</h1>
           <p className="text-xs text-[color:var(--wb-muted)]">
             {c.vehicle ? `车辆：${c.vehicle.label} · ` : ""}

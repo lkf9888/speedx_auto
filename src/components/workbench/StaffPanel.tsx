@@ -67,7 +67,7 @@ export function StaffPanel({ onClose }: { onClose: () => void }) {
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">员工账号</h2>
-          <p className="mt-1 text-xs leading-5 text-ink-600">名单里的人用自己的邮箱登录就能用工作台。停用后马上不能用，对话记录还在。</p>
+          <p className="mt-1 text-xs leading-5 text-ink-600">名单里的人用自己的邮箱登录就能用 Fixdesk。停用后马上不能用，对话记录还在。</p>
         </div>
         <button type="button" onClick={onClose} aria-label="关闭" className="shrink-0 whitespace-nowrap rounded-full border border-ink-300 px-3 py-1.5 text-xs font-semibold hover:bg-ink-100">
           关闭
@@ -100,7 +100,7 @@ export function StaffPanel({ onClose }: { onClose: () => void }) {
           添加
         </button>
       </form>
-      <p className="mt-2 text-[11px] leading-4 text-ink-500">新员工第一次登录前，还要在 Cloudflare Access 里允许这个邮箱进入维修工作台（或把策略放宽成邮箱验证码，由这里的名单决定谁能用）。</p>
+      <p className="mt-2 text-[11px] leading-4 text-ink-500">新员工第一次登录前，还要在 Cloudflare Access 里允许这个邮箱进入 Fixdesk（或把策略放宽成邮箱验证码，由这里的名单决定谁能用）。</p>
 
       <ul className="mt-4 divide-y divide-ink-200 rounded-xl border border-ink-200">
         {(data?.owners ?? []).map((owner) => (
