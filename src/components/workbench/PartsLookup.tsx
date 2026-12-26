@@ -276,7 +276,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         )}
         {answer && (
           <>
-            <p className="rounded-lg bg-slate-50 px-3 py-2">
+            <p className="rounded-lg bg-ink-50 px-3 py-2">
               <b>{answer.vehicle}</b>
               {answer.details?.length ? <span className="ml-2 text-ink-600">{answer.details.join(" · ")}</span> : null}
             </p>

@@ -94,7 +94,7 @@ export function useRockAuto() {
 /** RockAuto's answer for one part number, to sit beside the other suppliers'. */
 export function RockAutoOffers({ part, result, onLookup, onAdd }: { part: string; result?: RockAutoResult; onLookup: () => void; onAdd?: (line: OrderLine) => void }) {
   return (
-    <div aria-label={`RockAuto ${part}`} role="group" className="rounded-md bg-slate-50 px-2 py-1">
+    <div aria-label={`RockAuto ${part}`} role="group" className="rounded-md bg-ink-50 px-2 py-1">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <b>RockAuto（邮寄，加币）</b>
         {result?.busy && <span className="text-ink-600">查询中…</span>}
