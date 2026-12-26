@@ -50,8 +50,8 @@ const sessionCookie = (value: string, seconds: number) => `${SESSION_COOKIE}=${v
 
 function denied(env: NodeJS.ProcessEnv, cookies: string[] = [stateCookie("", 0)]): Response {
   const app = env.CAR_MANAGER_APP_URL?.trim();
-  const link = app && /^https:\/\//.test(app) ? `<p><a href="${encodeURI(app)}">回到 Car Manager</a></p>` : "";
-  return html(403, `<h1>不能进入维修工作台</h1><p>登录已失效，或账号没有开通这个模块。请回到 Car Manager，重新点「修车助手」。</p>${link}`, { cookies });
+  const link = app && /^https:\/\//.test(app) ? `<p><a href="${encodeURI(app)}">回到 chebot</a></p>` : "";
+  return html(403, `<h1>不能进入维修工作台</h1><p>登录已失效，或账号没有开通这个模块。请回到 chebot，重新点「维修工作台」。</p>${link}`, { cookies });
 }
 
 /** First leg of the sign-in: put a secret in this browser, then ask the app for a code bound to its hash. */

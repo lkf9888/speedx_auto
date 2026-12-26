@@ -20,21 +20,6 @@ export const zhCN: Dictionary = {
     cta: "托管我的车",
     staff: {
       label: "员工登录",
-      menuTitle: "内部系统",
-      apps: {
-        carwash: {
-          name: "洗车棚拍照系统",
-          description: "车况存证照片记录",
-        },
-        gps: {
-          name: "车队定位",
-          description: "车辆实时位置与历史轨迹",
-        },
-        repair: {
-          name: "维修工作台",
-          description: "内部报价：进价、毛利与完整零件选项",
-        },
-      },
     },
   },
   rent: {
