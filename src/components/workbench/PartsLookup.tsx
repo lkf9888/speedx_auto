@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { CART_URLS } from "@/lib/workbench/alldata-bridge";
-import { RockAutoSupplier } from "./RockAutoSupplier";
+import { Fragment, useRef, useState, type FormEvent } from "react";
+import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
+import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, useRockAuto } from "./RockAutoSupplier";
+import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
 import { Drawer } from "./Drawer";
@@ -118,8 +119,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [province, setProvince] = useState<string>(PROVINCES[0]);
   const [plating, setPlating] = useState(false);
   const [car, setCar] = useState("");
-  /** A part number sent down to the RockAuto box by a row's “RockAuto 比价”. */
-  const [compare, setCompare] = useState<{ part: string; at: number } | null>(null);
+  const rock = useRockAuto();
+  /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
+  const [number, setNumber] = useState("");
 
   async function byPlate() {
     reset();
@@ -142,12 +144,19 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
 
   function reset() {
     asked.current++;
+    setNumber("");
     setAnswer(null);
     setError("");
     setBusy(false);
   }
 
   async function search(part = name, choices = picked) {
+    if (isPartNumber(part)) {
+      reset();
+      setNumber(part.trim().toUpperCase());
+      return rock.lookup([part.trim().toUpperCase()]);
+    }
+    setNumber("");
     const mine = ++asked.current;
     setBusy(true);
     setError("");
@@ -168,6 +177,10 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       return setError(next.message ?? "没查到");
     }
     setAnswer(next);
+    // The same search asks RockAuto about the numbers WorldPac came back with.
+    // Without the extension (a phone, say) each row keeps its button instead of four copies of the same error.
+    const numbers = next.parts?.options.map((o) => o.partNumber).filter(Boolean) ?? [];
+    if (numbers.length) void bridgeInstalled().then((ok) => (ok && mine === asked.current ? rock.lookup(numbers) : undefined));
   }
 
   const body = (
@@ -218,8 +231,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             />
           </label>
           <label className="flex min-w-40 flex-1 flex-col gap-0.5 text-xs text-ink-600">
-            零件（英文名）
-            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad" className={input} />
+            零件（英文名或零件号）
+            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad 或 WP9345" className={input} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-ink-600">
             位置
@@ -229,7 +242,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
               <option value="Rear">后</option>
             </select>
           </label>
-          <button type="submit" disabled={busy || !vin.trim()} className={primary}>
+          <button type="submit" disabled={busy || (!vin.trim() && !isPartNumber(name))} className={primary}>
             {busy ? "查询中…" : "查询"}
           </button>
         </form>
@@ -254,6 +267,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           <p role="alert" className="text-[color:var(--cm-bad)]">
             {error}
           </p>
+        )}
+        {number && (
+          <>
+            <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number])} onAdd={onAdd} />
+            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 和英文名。{ROCKAUTO_NOTE}</p>
+          </>
         )}
         {answer && (
           <>
@@ -320,8 +339,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
-                  {answer.parts.options.map((o) => (
-                    <tr key={`${o.brand}|${o.partNumber}|${o.description}`} className="align-top">
+                  {answer.parts.options.map((o, i, all) => (
+                    <Fragment key={`${o.brand}|${o.partNumber}|${o.description}`}>
+                    <tr className="align-top">
                       <td className="py-2 pr-2">
                         <b>{[o.brand, o.partNumber].filter(Boolean).join(" ")}</b>
                         <span className="block text-xs text-ink-600">{o.description}</span>
@@ -340,22 +360,34 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                           </button>
                         )}
                         {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
-                        {o.partNumber && (
-                          <button type="button" onClick={() => setCompare({ part: o.partNumber, at: Date.now() })} className={`${btn} mt-1 whitespace-nowrap`}>
-                            RockAuto 比价
-                          </button>
-                        )}
                       </td>
                     </tr>
+                    {/* Once per part number, under its first row. */}
+                    {o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i && (
+                      <tr>
+                        <td colSpan={5} className="pb-2">
+                          <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber])} onAdd={onAdd} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
             )}
+            {!!answer.parts?.options.length && (
+              <p className="text-xs text-ink-500">
+                自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}
+              </p>
+            )}
           </>
         )}
-        <RockAutoSupplier compare={compare} onAdd={onAdd} />
         <p className="border-t border-ink-100 pt-2 text-xs text-ink-500">
-          这里只加购物车，下单请到供应商网站自己提交。其他供应商：
+          这里只加购物车，下单请到供应商网站自己提交。
+          <a href={ROCKAUTO_CART_URL} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
+            打开 RockAuto 购物车结账 ↗
+          </a>
+          <span className="ml-2">供应商网站：</span>
           {[
             ["speedDIAL (WorldPac)", "https://speeddial.worldpac.com/"],
             ["Westcan", CART_URLS.westcan.replace("cart.php", "")],

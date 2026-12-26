@@ -36,6 +36,27 @@ export function reminderText(input: { number: number; vehicle: string; balanceCe
   ].join("\n");
 }
 
+/** Clover may report a payment made in the last seconds of a session a little late. */
+const HOLD_GRACE_MS = 2 * 60_000;
+
+/**
+ * The customer's Clover page cannot be closed from here: until it expires it can still charge
+ * what it showed. The largest unpaid amount out there, and when it is safe again.
+ */
+export function openCharge(events: { kind: string; detail: Record<string, unknown> }[], now: Date): { amount: number; until: number } | null {
+  const paid = new Set(events.filter((e) => e.kind === "payment").map((e) => e.detail.session));
+  let amount = 0;
+  let until = 0;
+  for (const e of events) {
+    if (e.kind !== CHECKOUT_EVENT || paid.has(e.detail.session)) continue;
+    const ends = Date.parse(String(e.detail.expires)) + HOLD_GRACE_MS;
+    if (!(ends > now.getTime())) continue;
+    amount = Math.max(amount, Number(e.detail.amount) || 0);
+    until = Math.max(until, ends);
+  }
+  return amount > 0 ? { amount, until } : null;
+}
+
 export function payEventText(kind: string, d: Record<string, unknown>): string | null {
   const money = (v: unknown) => `$${((Number(v) || 0) / 100).toFixed(2)}`;
   if (kind === PAY_LINK_EVENT) return d.hash ? `发了付款链接（待付 ${money(d.balance)}，${PAY_DAYS} 天有效）` : "取消了付款链接";

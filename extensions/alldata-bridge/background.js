@@ -1039,7 +1039,9 @@ async function rockautoReadPage() {
   while (Date.now() < end && !document.getElementById("frm_partsearch") && listings().length === 0) await sleep(300);
   const recognised = Boolean(document.getElementById("frm_partsearch")) || listings().length > 0;
   // The page's own markup, one block per listing; the tables inside a listing lose their tbody tags so a block stays in one piece.
-  const blocks = [...listings()].slice(0, 40).map((tb) => `<tbody id="${tb.id}">${tb.innerHTML.replace(/<\/?tbody[^>]*>/gi, "")}</tbody>`);
+  // The side cart repeats a part as a listing of its own, without the in-cart field: only the search results count.
+  const found = [...listings()].filter((row) => row.querySelector('[id^="listingoptkeytoqtyincart"]'));
+  const blocks = found.slice(0, 40).map((tb) => `<tbody id="${tb.id}">${tb.innerHTML.replace(/<\/?tbody[^>]*>/gi, "")}</tbody>`);
   return { recognised, html: blocks.join("\n").slice(0, 250000) };
 }
 

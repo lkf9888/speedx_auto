@@ -43,7 +43,7 @@ import { currentLink } from "./approval";
 import { cancelApprovalLink, newApprovalLink } from "./approval-http";
 import { cloverConfig } from "./clover";
 import { cancelPayLink, newPayLink } from "./pay-http";
-import { PAY_LINK_EVENT } from "./payment-link";
+import { PAY_LINK_EVENT, openCharge } from "./payment-link";
 import { BASE_URL } from "@/lib/site-routes";
 import { createBillMailer, type BillMailer } from "./bill-mailer";
 import { billEmail, billKind, canAttachPayLink } from "./bill-text";
@@ -174,6 +174,20 @@ function checkCut(order: Order, doc: OrderDoc, user: StaffUser) {
 const needsReason = (order: Order) => order.status === "completed" || order.status === "closed" || paidCents(order.payments) !== 0;
 function cancelLinks(order: Order, approval: boolean, pay: boolean) {
   return [...(approval && currentLink(order) ? [cancelApprovalLink().event] : []), ...(pay && currentLink(order, PAY_LINK_EVENT) ? [cancelPayLink().event] : [])];
+}
+
+/** Refuses whatever would let the customer's open payment page take more than is then owed. */
+function holding(inner: (order: Order) => Change, now: Date) {
+  return (order: Order): Change => {
+    const change = inner(order);
+    const held = openCharge(order.events, now);
+    if (!held) return change;
+    const total = change.version ? totalsOf(change.version.doc).total : current(order).totals.total;
+    const owing = total - paidCents(order.payments) - (change.payment?.amountCents ?? 0);
+    if (change.status === "void" || change.fleet || owing < held.amount)
+      refuse("invalid", `客人的 Clover 付款页还开着（${dollars(held.amount)}），这时改会让客人多付。约 ${Math.ceil((held.until - now.getTime()) / 60_000)} 分钟后失效，再操作。`);
+    return change;
+  };
 }
 
 function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
@@ -457,7 +471,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
       deps.log({ action: body.cancel === true ? "approval_link_cancel" : "approval_link", by: user.email, number: order.number, version: order.version });
       return json({ order, shop: deps.shop(), link });
     }
-    const order = await s.change(id, user.email, decide(body.action, body, user));
+    const order = await s.change(id, user.email, holding(decide(body.action, body, user), deps.now?.() ?? new Date()));
     deps.log({ action: body.action, by: user.email, number: order.number, version: order.version, total: current(order).totals.total, paid: paidCents(order.payments) });
     return json({ order, shop: deps.shop() });
   } catch (error) {

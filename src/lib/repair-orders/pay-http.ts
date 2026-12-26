@@ -97,6 +97,8 @@ export async function handlePay(request: Request, token: string, deps: PayDeps =
     });
     await store.change(order.id, CLOVER_BY, (o): Change => {
       if (!live(o, hash, deps.now())) throw new OrderError("not_found", GONE.message);
+      // Changed while Clover was being asked: never hand out a page for the old amount.
+      if (balanceCents(o) !== amount) throw new OrderError("conflict", "balance changed");
       return { event: { kind: CHECKOUT_EVENT, detail: { session: session.sessionId, amount, href: session.href, expires: session.expiresAt } } };
     });
     return json({ href: session.href });
@@ -159,7 +161,7 @@ export async function handleCloverWebhook(request: Request, deps: WebhookDeps = 
       return {
         payment: { amountCents: amount, method: ONLINE_METHOD, reference, note: "Clover 线上付款", reverses: null, receivedAt: deps.now().toISOString() },
         ...(closes ? { status: "closed" as OrderStatus } : {}),
-        event: { kind: "payment", detail: { amount, method: "Clover 线上付款" } },
+        event: { kind: "payment", detail: { amount, method: "Clover 线上付款", session: notice.sessionId } },
       };
     });
     deps.log({ recorded, number: order.number, total: current(order).totals.total, paid: paidCents(order.payments) });

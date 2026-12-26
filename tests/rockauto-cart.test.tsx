@@ -1,12 +1,14 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RockAutoSupplier } from "@/components/workbench/RockAutoSupplier";
+import { PartsLookup } from "@/components/workbench/PartsLookup";
 
 const bridge = vi.hoisted(() => ({ calls: [] as Array<[string, unknown]>, cart: { status: "ok", inCart: 1 } as Record<string, unknown> }));
+const option = (partNumber: string) => ({ brand: "Wix", partNumber, description: "Oil filter", note: "", cost: 8, list: 14, perCar: 1, stock: 3, local: true, eta: "今天到" });
 
 vi.mock("@/lib/workbench/alldata-bridge", async (original) => ({
   ...(await original<typeof import("@/lib/workbench/alldata-bridge")>()),
+  bridgeInstalled: async () => true,
   callAlldata: async (op: string, args: unknown) => {
     bridge.calls.push([op, args]);
     if (op === "rockautoCartAdd") return bridge.cart;
@@ -24,8 +26,9 @@ beforeEach(() => {
 describe("RockAuto on the parts screen", () => {
   it("lists each maker once, puts the confirmed quantity in the cart and says when RockAuto has fewer", async () => {
     const added: unknown[] = [];
-    render(<RockAutoSupplier compare={null} onAdd={(line) => added.push(line)} />);
-    await userEvent.type(screen.getByLabelText("RockAuto 零件号"), "51356{Enter}");
+    // No VIN: a part number in the one search box is enough.
+    render(<PartsLookup onClose={() => {}} onAdd={(line) => added.push(line)} />);
+    await userEvent.type(screen.getByLabelText("零件（英文名或零件号）"), "51356{Enter}");
     const row = await screen.findByTestId("rockauto-row");
     expect(screen.getAllByTestId("rockauto-row")).toHaveLength(1);
     await userEvent.clear(within(row).getByLabelText("WIX 51356 数量"));
@@ -38,5 +41,16 @@ describe("RockAuto on the parts screen", () => {
     // (7.70 × 2 + 15) × 1.3 ÷ 2 = 19.76 a piece.
     await userEvent.click(within(row).getByRole("button", { name: "加到工单" }));
     expect(added[0]).toMatchObject({ qty: 2, unitCents: 1976, partNumber: "51356" });
+  });
+
+  it("one search asks WorldPac and then RockAuto about the same part numbers", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ vehicle: "Civic", vehicleKey: "k", parts: { name: "Oil Filter", categoryCode: "c", options: [option("51356"), option("51356")] } }));
+    render(<PartsLookup onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText("VIN"), "DEM00000000000001");
+    await userEvent.click(screen.getByRole("button", { name: "Oil Filter" }));
+    const offers = await screen.findByRole("group", { name: "RockAuto 51356" });
+    expect(await within(offers).findByTestId("rockauto-row")).toHaveTextContent("CAD$7.70");
+    expect(bridge.calls).toEqual([["rockautoSearch", { parts: ["51356"] }]]);
+    vi.unstubAllGlobals();
   });
 });
