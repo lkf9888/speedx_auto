@@ -31,6 +31,7 @@ import {
   readFleet,
   readHeader,
   RECORD_ID,
+  shelfOf,
   STATUS_LABEL,
   STATUSES,
   type Order,
@@ -127,6 +128,8 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
         offset: Math.min(100_000, Math.max(0, Math.trunc(Number(params.get("offset"))) || 0)),
         fleet: fleetFilter(params.get("fleet")),
         vehicleId: RECORD_ID.test(params.get("vehicle") ?? "") ? params.get("vehicle")! : undefined,
+        // 已归档 and 回收站 are choices in the same filter as the statuses.
+        shelf: status === "archived" || status === "deleted" ? status : undefined,
       };
       // One extra row tells whether there is another page.
       const rows = await s.list(query);
@@ -186,14 +189,34 @@ function holding(inner: (order: Order) => Change, now: Date) {
     const owing = total - paidCents(order.payments) - (change.payment?.amountCents ?? 0);
     // Money paid on that page lands on this order: it must not become someone else's meanwhile.
     const moved = change.header !== undefined && identityChanged(order, change.header);
-    if (change.status === "void" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
+    if (change.status === "void" || change.event.kind === "deleted" || change.event.kind === "archived" || change.fleet || moved || (owing < held.amount && owing < balanceCents(order)))
       refuse("invalid", `客人的 Clover 付款页还开着（${dollars(held.amount)}），这时改会让客人多付。约 ${Math.ceil((held.until - now.getTime()) / 60_000)} 分钟后失效，再操作。`);
     return change;
   };
 }
 
+/** Archived and binned orders are read-only until someone brings them back. */
+function onDesk(order: Order) {
+  const shelf = shelfOf(order.events);
+  if (shelf) refuse("invalid", shelf === "archived" ? "这张单已归档，先恢复再操作" : "这张单在回收站，先恢复再操作");
+}
+
 function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
   return (order: Order): Change => {
+    const shelf = shelfOf(order.events);
+    if (action === "restore") {
+      if (!shelf) refuse("invalid", "这张单没有归档或删除");
+      return { event: { kind: "restored", detail: { from: shelf } } };
+    }
+    if (action === "delete") {
+      if (shelf === "deleted") refuse("invalid", "这张单已经在回收站");
+      if (!isOwner(user)) refuse("forbidden", "只有老板账号能删除工单");
+      if (paidCents(order.payments) !== 0) refuse("invalid", "这张单还有收款，不能删除；可以归档，或先退款");
+      // Links already with the customer stop working.
+      return { event: { kind: "deleted", detail: {} }, also: cancelLinks(order, true, true) };
+    }
+    onDesk(order);
+    if (action === "archive") return { event: { kind: "archived", detail: {} }, also: cancelLinks(order, true, true) };
     if (order.status === "void" && action !== "header") refuse("invalid", "这张工单已作废");
     switch (action) {
       case "save": {
@@ -338,6 +361,7 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
   let order = await s.get(id);
   if (!order) return json({ error: "not_found", message: "没有这张工单" }, 404);
   if (order.status === "void") return json({ error: "invalid", message: "这张工单已作废" }, 400);
+  if (shelfOf(order.events)) return json({ error: "invalid", message: "这张单已归档或在回收站，先恢复再发" }, 400);
   if (order.fleet) return json({ error: "invalid", message: "车队内部单不用发账单" }, 400);
   // The address and the PDF were made from what the desk was showing: never pair them with a newer order.
   const changedSince = "这张单刚被改过。请核对收件邮箱和内容后再发。";
@@ -355,6 +379,7 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
     let token = "";
     order = await s.change(id, user.email, (o): Change => {
       if (o.updatedAt !== seen) refuse("conflict", changedSince);
+      onDesk(o);
       if (!canAttachPayLink(o)) refuse("invalid", "只有还有欠款的单能附付款链接");
       if (!ready) refuse("config", "Clover 线上收款还没接好（服务器要设 CLOVER_MERCHANT_ID 和 CLOVER_PRIVATE_KEY）");
       const made = newPayLink(o, deps.now?.() ?? new Date());
@@ -444,6 +469,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
           if (!currentLink(o, PAY_LINK_EVENT)) refuse("invalid", "这张单没有在用的付款链接");
           return cancelPayLink();
         }
+        onDesk(o);
         if (o.fleet) refuse("invalid", "车队内部单不用收款");
         // Kevin, 2026-12-21: payment reminders only after staff confirm the work is done.
         if (o.status !== "completed") refuse("invalid", "先点「已完工」确认修好了，才能给客人发付款提醒");
@@ -463,6 +489,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
           if (!currentLink(o)) refuse("invalid", "这张单没有在用的批准链接");
           return cancelApprovalLink();
         }
+        onDesk(o);
         if (o.fleet) refuse("invalid", "车队内部单不用客人批准");
         if (o.status !== "estimate") refuse("invalid", "只有「报价」状态的单可以发客人批准链接");
         if (!current(o).doc.lines.length) refuse("invalid", "报价还是空的，先加明细");

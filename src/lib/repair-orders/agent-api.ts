@@ -18,7 +18,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { withoutContacts } from "@/lib/workbench/data-tools";
 import { AGENT_PREFIX, PROPOSAL_EVENT, pendingAgentProposal } from "./agent-proposal";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, totalsOf } from "./doc";
-import { current, paidCents, readHeader, STATUSES, type Order, type OrderHeader } from "./order";
+import { current, paidCents, readHeader, shelfOf, STATUSES, type Order, type OrderHeader } from "./order";
 import { OrderError, type OrderListQuery, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
 
@@ -158,6 +158,7 @@ export async function handleAgentOrder(request: Request, id: string, deps: Agent
     const by = `${AGENT_PREFIX}${agent}`;
     const order = await store.change(id, by, (o) => {
       if (o.status === "void") throw new OrderError("invalid", "这张工单已作废");
+      if (shelfOf(o.events)) throw new OrderError("invalid", "这张工单已归档或已删除");
       if (Number(body.baseVersion) !== o.version) throw new OrderError("conflict", "工单刚被改过，请重新读取后再提");
       const parsed = readDoc(body.doc);
       if ("error" in parsed) throw new OrderError("invalid", parsed.error);

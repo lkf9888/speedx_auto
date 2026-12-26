@@ -5,6 +5,7 @@
  *   GET  ?all=1              the customer book
  *   POST {id?, customer?, vehicleId?, vehicle?}
  *        create or update a customer, a vehicle of theirs, or both at once
+ *   POST {action:"merge", fromId, toId} | {action:"move_vehicle", vehicleId, toId}   owner only
  */
 import type { StaffUser } from "@/lib/workbench/access";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
@@ -41,6 +42,15 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
     }
     if (request.method !== "POST") return json({ error: "method" }, 405);
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (body && (body.action === "merge" || body.action === "move_vehicle")) {
+      if (user.role !== "owner") return json({ error: "forbidden", message: "只有老板账号能合并客户或转移车辆" }, 403);
+      const text = (v: unknown) => (typeof v === "string" ? v : "");
+      const to = text(body.toId);
+      const record = body.action === "merge" ? await store.mergeCustomers(text(body.fromId), to, user.email) : await store.moveVehicle(text(body.vehicleId), to, user.email);
+      if (!record) return missing();
+      console.info("repair customers", JSON.stringify({ action: body.action, by: user.email, to, from: text(body.fromId) || undefined, vehicle: text(body.vehicleId) || undefined }));
+      return json({ customer: record });
+    }
     if (!body || typeof body !== "object" || (!body.customer && !body.vehicle)) return json({ error: "invalid" }, 400);
     let id = typeof body.id === "string" ? body.id : "";
     // Both are checked before either is written, so a bad vehicle doesn't leave a half-made customer.
@@ -63,7 +73,7 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
     }
     return json({ customer: record });
   } catch (error) {
-    if (error instanceof OrderError) return json({ error: error.kind, message: error.message }, 502);
+    if (error instanceof OrderError) return json({ error: error.kind, message: error.message }, error.kind === "conflict" ? 409 : error.kind === "invalid" ? 400 : 502);
     console.error("repair customers failed", error instanceof Error ? error.message.slice(0, 300) : "unknown");
     return json({ error: "upstream", message: "出错了，请稍后再试" }, 502);
   }

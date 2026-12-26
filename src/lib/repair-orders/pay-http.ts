@@ -12,7 +12,7 @@ import { BASE_URL } from "@/lib/site-routes";
 import { currentLink } from "./approval";
 import { customerView } from "./approval-http";
 import { cloverConfig, CloverError, createCheckout, readCloverNotice, verifyCloverSignature, type CheckoutRequest, type CheckoutSession, type CloverConfig } from "./clover";
-import { balanceCents, current, paidCents, type Order, type OrderStatus } from "./order";
+import { balanceCents, current, paidCents, type Order, type OrderStatus, shelfOf } from "./order";
 import { CHECKOUT_EVENT, CLOVER_BY, cloverReference, ONLINE_METHOD, PAY_LINK_EVENT, PAY_MS, PAY_TOKEN, openCheckouts, type PayView } from "./payment-link";
 import { OrderError, type Change, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
@@ -160,6 +160,8 @@ export async function handleCloverWebhook(request: Request, deps: WebhookDeps = 
         payment: { amountCents: amount, method: ONLINE_METHOD, reference, note: "Clover 线上付款", reverses: null, receivedAt: deps.now().toISOString() },
         ...(closes ? { status: "closed" as OrderStatus } : {}),
         event: { kind: "payment", detail: { amount, method: "Clover 线上付款", session: notice.sessionId } },
+        // Money that arrives late brings a filed or binned order back into view.
+        ...(shelfOf(o.events) ? { also: [{ kind: "restored", detail: { from: shelfOf(o.events), why: "payment" } }] } : {}),
       };
     });
     deps.log({ recorded, number: order.number, total: current(order).totals.total, paid: paidCents(order.payments) });

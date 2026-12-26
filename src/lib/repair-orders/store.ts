@@ -8,10 +8,12 @@
  * current state to the decision, and writes what it returns in the same
  * transaction, so two staff saving at once can't both win.
  */
+import { currentLink, LINK_EVENT } from "./approval";
+import { openCharge, PAY_LINK_EVENT } from "./payment-link";
 import { phoneKey, type Customer, type CustomerInput, type CustomerRecord, type Vehicle, type VehicleInput } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
 import { metricsRowOf, type MetricsRow } from "./metrics";
-import { fleetLedgerOf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
+import { fleetLedgerOf, shelfOf, type Shelf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
 
 export interface NewOrder {
   header: OrderHeader;
@@ -67,6 +69,8 @@ export interface OrderListQuery {
   fleet?: string;
   /** Only this saved vehicle's orders (its history). */
   vehicleId?: string;
+  /** Which shelf: "active" (the default), "kept" (with archived ones: history), "archived" or "deleted". */
+  shelf?: "active" | "kept" | "archived" | "deleted";
 }
 
 export interface OrderStore {
@@ -78,6 +82,13 @@ export interface OrderStore {
   /** Creates (no id) or updates; null when there is no such customer. */
   saveCustomer(input: CustomerInput, by: string, id?: string): Promise<CustomerRecord | null>;
   saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<CustomerRecord | null>;
+  /** The car and its orders go to another active customer; their record afterwards, or null when either is gone. */
+  moveVehicle(vehicleId: string, toCustomerId: string, by: string): Promise<CustomerRecord | null>;
+  /**
+   * One person under two records: every car and order of `fromId` moves to `intoId`, its blank contact
+   * details are filled from the old one, and the old record is switched off. Orders keep their printed text.
+   */
+  mergeCustomers(fromId: string, intoId: string, by: string): Promise<CustomerRecord | null>;
   list(query: OrderListQuery): Promise<OrderSummary[]>;
   get(id: string): Promise<Order | null>;
   create(input: NewOrder, by: string): Promise<Order>;
@@ -100,6 +111,31 @@ const OPEN: OrderStatus[] = ["estimate", "approved", "in_progress", "completed"]
 export const plateKey = (plate: string) => plate.toLowerCase().replace(/[\s-]/g, "");
 
 export const matchesStatus = (status: OrderStatus, wanted: OrderListQuery["status"]) => !wanted || (wanted === "open" ? OPEN.includes(status) : status === wanted);
+export const shelfWanted = (query: OrderListQuery): NonNullable<OrderListQuery["shelf"]> => query.shelf ?? (query.vehicleId ? "kept" : "active");
+export const matchesShelf = (shelf: Shelf, wanted: NonNullable<OrderListQuery["shelf"]>) => (wanted === "active" ? !shelf : wanted === "kept" ? shelf !== "deleted" : shelf === wanted);
+
+const MAX_NOTES = 2000;
+
+/** What a merged record gives the one that stays: only what that one lacks. Notes are never cut. */
+export function mergedCustomer(into: Customer, from: Customer): Customer {
+  const notes = [into.notes, from.notes].filter(Boolean).join("\n");
+  if (notes.length > MAX_NOTES) throw new OrderError("invalid", `两条记录的备注加起来超过 ${MAX_NOTES} 字，请先删减再合并`);
+  return { ...into, name: into.name || from.name, phone: into.phone || from.phone, email: into.email || from.email, address: into.address || from.address, pstNumber: into.pstNumber || from.pstNumber, notes };
+}
+export function mergedNote(notes: string, into: Customer): string {
+  const noted = [notes, `已合并到 ${into.name || into.phone}（${into.id}）`].filter(Boolean).join("\n");
+  return noted.length > MAX_NOTES ? notes : noted;
+}
+
+/**
+ * A car changing hands: refused while one of its orders has a payment page open,
+ * and the links already sent for those orders stop. Returns each order's events to add.
+ */
+export function handover(order: Pick<Order, "events">, now: Date): Array<{ kind: string; detail: Record<string, unknown> }> {
+  if (openCharge(order.events, now)) throw new OrderError("invalid", "这辆车有工单的 Clover 付款页还开着，大约 15 分钟后再转移");
+  return [LINK_EVENT, PAY_LINK_EVENT].filter((kind) => currentLink(order, kind)).map((kind) => ({ kind, detail: { hash: "", cancelled: true } }));
+}
+
 export const matchesFleet = (fleet: FleetLink | null, wanted: OrderListQuery["fleet"]) => !wanted || (wanted === "all" ? fleet !== null : fleet?.carId === wanted);
 
 /** Tests and local development only. */
@@ -161,11 +197,48 @@ export class MemoryOrderStore implements OrderStore {
   /** `now` is public so the local demo seed can date its orders in the past. */
   constructor(public now: () => Date = () => new Date()) {}
 
+  async moveVehicle(vehicleId: string, toCustomerId: string, by: string): Promise<CustomerRecord | null> {
+    const vehicle = this.vehicles.get(vehicleId);
+    const to = this.customers.get(toCustomerId);
+    if (!vehicle || !to?.active || vehicle.customerId === toCustomerId) return null;
+    // Every order is checked before anything moves.
+    const cancels = [...this.orders.values()].filter((o) => o.vehicleId === vehicleId).map((o) => ({ order: o, events: handover(o, this.now()) }));
+    for (const { order, events } of cancels) for (const event of events) order.events.push({ ...event, by, at: this.now().toISOString() });
+    this.relink(vehicle, toCustomerId, by, "vehicle");
+    return this.record(to);
+  }
+
+  private relink(vehicle: Vehicle, to: string, by: string, why: string) {
+    const from = vehicle.customerId;
+    vehicle.customerId = to;
+    for (const order of this.orders.values()) {
+      if (order.vehicleId !== vehicle.id) continue;
+      order.customerId = to;
+      order.events.push({ kind: "relinked", detail: { from, to, why }, by, at: this.now().toISOString() });
+    }
+  }
+
+  async mergeCustomers(fromId: string, intoId: string, by: string): Promise<CustomerRecord | null> {
+    const from = this.customers.get(fromId);
+    const into = this.customers.get(intoId);
+    if (!from?.active || !into?.active || fromId === intoId) return null;
+    const kept = mergedCustomer(into, from);
+    for (const vehicle of this.vehicles.values()) if (vehicle.customerId === fromId) this.relink(vehicle, intoId, by, "merge");
+    for (const order of this.orders.values()) {
+      if (order.customerId !== fromId) continue;
+      order.customerId = intoId;
+      order.events.push({ kind: "relinked", detail: { from: fromId, to: intoId, why: "merge" }, by, at: this.now().toISOString() });
+    }
+    this.customers.set(intoId, kept);
+    this.customers.set(fromId, { ...from, active: false, notes: mergedNote(from.notes, kept) });
+    return this.record(kept);
+  }
+
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
     const q = query.search.trim().toLowerCase();
     const bare = plateKey(q);
     return [...this.orders.values()]
-      .filter((o) => matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet) && (!query.vehicleId || o.vehicleId === query.vehicleId))
+      .filter((o) => matchesShelf(shelfOf(o.events), shelfWanted(query)) && matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet) && (!query.vehicleId || o.vehicleId === query.vehicleId))
       .filter((o) => !q || [String(o.number), o.customerName, o.customerPhone, o.plate, o.vehicle, o.vin].some((v) => v.toLowerCase().includes(q)) || (bare.length >= 3 && plateKey(o.plate).includes(bare)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number)
       .slice(query.offset ?? 0, (query.offset ?? 0) + query.limit)
@@ -180,6 +253,7 @@ export class MemoryOrderStore implements OrderStore {
         paidCents: o.payments.reduce((s, p) => s + p.amountCents, 0),
         updatedAt: o.updatedAt,
         fleet: o.fleet,
+        shelf: shelfOf(o.events),
       }));
   }
 
@@ -255,7 +329,7 @@ export class MemoryOrderStore implements OrderStore {
   }
 
   async fleetLedger(): Promise<FleetLedgerRow[]> {
-    return fleetLedgerOf(await this.list({ search: "", status: "", limit: Number.MAX_SAFE_INTEGER, fleet: "all" }));
+    return fleetLedgerOf(await this.list({ search: "", status: "", limit: Number.MAX_SAFE_INTEGER, fleet: "all", shelf: "kept" }));
   }
 
   async orderForEvent(kind: string, field: string, value: string): Promise<string | null> {
@@ -264,6 +338,6 @@ export class MemoryOrderStore implements OrderStore {
   }
 
   async metricsRows(since: string): Promise<MetricsRow[]> {
-    return [...this.orders.values()].filter((o) => o.status !== "void" && o.createdAt >= since && !o.source.startsWith("alldata:")).map(metricsRowOf);
+    return [...this.orders.values()].filter((o) => o.status !== "void" && shelfOf(o.events) !== "deleted" && o.createdAt >= since && !o.source.startsWith("alldata:")).map(metricsRowOf);
   }
 }

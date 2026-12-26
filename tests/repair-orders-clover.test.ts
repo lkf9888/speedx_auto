@@ -1,3 +1,4 @@
+import { shelfOf } from "@/lib/repair-orders/order";
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { cloverConfig, createCheckout, readCloverNotice, verifyCloverSignature, type CloverConfig, type FetchLike } from "@/lib/repair-orders/clover";
@@ -158,6 +159,18 @@ describe("pay link and payment reminder", () => {
     expect(balanceCents((await store.get(order.id))!)).toBeGreaterThan(0);
     expect((await store.get(order.id))!.payments[0].amountCents).toBe(due);
     expect((await staffAct({ action: "payment", amount: 1, method: "cash" })).status).toBe(200);
+  });
+
+  it("a payment that arrives late brings a binned order back", async () => {
+    const { store, order, staffAct, customer, webhook } = await setup();
+    await staffAct({ action: "status", status: "completed" });
+    await customer((await staffAct({ action: "pay_link" })).link!.token, { action: "checkout" });
+    // Binned after the page had lapsed, before Clover's notice got here.
+    await store.change(order.id, "o", () => ({ event: { kind: "deleted", detail: {} } }));
+    await webhook({ type: "PAYMENT", status: "APPROVED", id: "PAY123456", data: "sess-1-abcdef" });
+    const saved = (await store.get(order.id))!;
+    expect(saved.payments).toHaveLength(1);
+    expect(shelfOf(saved.events)).toBe("");
   });
 
   it("a new link or a cancel ends the old one", async () => {
