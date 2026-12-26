@@ -91,7 +91,7 @@ export function AlldataDraftCard({ draft, onCreated }: { draft: AlldataDraft; on
     setChecks(null);
     setTaxNote("");
     try {
-      const shopNote = [draft.note, `工作台 ${draft.id}`].filter(Boolean).join(" · ");
+      const shopNote = [draft.note, `Fixdesk ${draft.id}`].filter(Boolean).join(" · ");
       const args = {
         customerId: pick === "none" ? null : pick.customerId,
         customerVehicleId: pick === "none" ? null : pick.customerVehicleId,
@@ -288,7 +288,7 @@ export function AlldataDraftCard({ draft, onCreated }: { draft: AlldataDraft; on
                 <input type="radio" name={`pst-${draft.id}`} checked={pst === "exempt"} disabled={busy !== null} onChange={() => setPst("exempt")} />不收（如公司客户有 PST#）
               </label>
             </fieldset>
-            <p className="text-xs text-ink-500">草稿只存在 ALLDATA 里，不发给客人、不收款、不占单号；建好后会读回来逐项核对。工作台不改 ALLDATA 的税设置：如果这里选了“收 PST”而 ALLDATA 没收，核对会标出来，请在 ALLDATA 里处理。</p>
+            <p className="text-xs text-ink-500">草稿只存在 ALLDATA 里，不发给客人、不收款、不占单号；建好后会读回来逐项核对。Fixdesk 不改 ALLDATA 的税设置：如果这里选了“收 PST”而 ALLDATA 没收，核对会标出来，请在 ALLDATA 里处理。</p>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -313,7 +313,7 @@ export function AlldataDraftCard({ draft, onCreated }: { draft: AlldataDraft; on
         {uncertain && !created && (
           <div className="space-y-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900">
             <p className="font-semibold">不确定 ALLDATA 里有没有建出来。先不要再建。</p>
-            <p>请到“ALLDATA 单据”里按备注里的 “工作台 {draft.id}” 搜一下；搜到了就用那张，不要重复创建。</p>
+            <p>请到“ALLDATA 单据”里按备注里的 “Fixdesk {draft.id}” 搜一下；搜到了就用那张，不要重复创建。</p>
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={uncertainAck} onChange={(e) => setUncertainAck(e.target.checked)} />
               我已经搜过，确实没有建出来

@@ -227,7 +227,7 @@ export function FollowUpPanel({ conversation, onClose, onChanged }: { conversati
                       记一次电话回访
                     </button>
                   </div>
-                  <p className="text-[11px] leading-4 text-[color:var(--wb-muted)]">在手机上打开工作台点“Google Messages 发”，短信已填好，按发送即可；在电脑上可以复制后到 messages.google.com 粘贴。</p>
+                  <p className="text-[11px] leading-4 text-[color:var(--wb-muted)]">在手机上打开 Fixdesk 点“Google Messages 发”，短信已填好，按发送即可；在电脑上可以复制后到 messages.google.com 粘贴。</p>
                 </>
               )}
             </div>

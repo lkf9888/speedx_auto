@@ -496,7 +496,7 @@ describe("ALLDATA in the workbench", () => {
         mileageIn: 82000,
         technician: "Jason",
         serviceWriter: "Kevin",
-        shopNote: "工作台 D-1",
+        shopNote: "Fixdesk D-1",
         lines: [
           { lineTypeId: 5, description: "Front brake pads", partNumber: "ACT2076", quantityOrHours: 1, priceRate: 129.99, cost: 78.86, total: 129.99, taxable: true },
           { lineTypeId: 6, description: "Replace front pads", partNumber: "", quantityOrHours: 1.3, priceRate: 120, cost: 156, total: 156, taxable: true },
@@ -548,7 +548,7 @@ describe("ALLDATA in the workbench", () => {
         mileageIn: 82000,
         technician: "Jason",
         serviceWriter: "Kevin",
-        shopNote: "工作台 D-1",
+        shopNote: "Fixdesk D-1",
         lines: [
           { lineTypeId: 5, description: "Front brake pads", partNumber: "ACT2076", quantityOrHours: 1, priceRate: 129.99, cost: 78.86, total: 129.99, taxable: true },
           { lineTypeId: 6, description: "Replace front pads", partNumber: "", quantityOrHours: 1.3, priceRate: 120, cost: 156, total: 156, taxable: true },
@@ -572,7 +572,7 @@ describe("ALLDATA in the workbench", () => {
     expect(within(card).getByText(/已在 ALLDATA 建好草稿（Draft）/)).toBeInTheDocument();
     expect(requests.map((r) => r.op)).toEqual(expect.arrayContaining(["createDraft", "readDocument"]));
     expect(requests.some((r) => r.op === "createEstimate")).toBe(false);
-    expect(requests.find((r) => r.op === "createDraft")!.args).toMatchObject({ customerId: 55, customerVehicleId: 901, mileageIn: 82000, shopNote: "工作台 D-1" });
+    expect(requests.find((r) => r.op === "createDraft")!.args).toMatchObject({ customerId: 55, customerVehicleId: 901, mileageIn: 82000, shopNote: "Fixdesk D-1" });
     // A draft has no PDF yet.
     expect(within(card).queryByRole("button", { name: "打开 PDF（打印 / 下载）" })).not.toBeInTheDocument();
   });
@@ -586,7 +586,7 @@ describe("ALLDATA in the workbench", () => {
     await userEvent.click(within(card).getByRole("radio", { name: /不收/ }));
     await userEvent.click(within(card).getByRole("button", { name: "在 ALLDATA 创建草稿并核对" }));
     expect(await within(card).findByText(/不确定 ALLDATA 里有没有建出来/)).toBeInTheDocument();
-    expect(within(card).getByText(/工作台 D-1/)).toBeInTheDocument();
+    expect(within(card).getByText(/Fixdesk D-1/)).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "在 ALLDATA 创建草稿并核对" })).toBeDisabled();
     expect(within(card).getByRole("button", { name: "在 ALLDATA 创建估价单" })).toBeDisabled();
     expect(requests.filter((r) => r.op === "createDraft")).toHaveLength(1);
@@ -608,7 +608,7 @@ describe("ALLDATA in the workbench", () => {
         mileageIn: 82000,
         technician: "Jason",
         serviceWriter: "Kevin",
-        shopNote: "工作台 D-1",
+        shopNote: "Fixdesk D-1",
         lines: [
           { lineTypeId: 5, description: "Front brake pads", partNumber: "ACT2076", quantityOrHours: 1, priceRate: 78.86, cost: 78.86, total: 78.86, taxable: true },
           { lineTypeId: 6, description: "Replace front pads", partNumber: "", quantityOrHours: 1.3, priceRate: 120, cost: 156, total: 156, taxable: true },
@@ -1003,7 +1003,7 @@ describe("workbench memory", () => {
 
   it("lists, adds and deletes notes in the memory panel", async () => {
     render(<Workbench email="staff@example.com" />);
-    await userEvent.click(screen.getByRole("button", { name: "工作台记忆" }));
+    await userEvent.click(screen.getByRole("button", { name: "Fixdesk 记忆" }));
     expect(await screen.findByText("Toyota 先查 VIN")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("新增记忆"), "BMW 机油用 LL-01{Enter}");
     expect(await screen.findByText("BMW 机油用 LL-01")).toBeInTheDocument();

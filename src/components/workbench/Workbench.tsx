@@ -795,7 +795,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   }
 
   if (!hydrated) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-500">正在打开工作台…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-500">正在打开 Fixdesk…</div>;
   }
 
   const listed: ConversationSummary[] = [
@@ -833,7 +833,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               <img src="/workbench/logo.png" alt="" width={30} height={30} className="h-[30px] w-[30px] object-contain" />
             </span>
             <div className="min-w-0 flex-1 leading-tight">
-              <h1 className="truncate text-[0.95rem] font-semibold text-[color:var(--wb-text)]">SPEEDX 维修工作台</h1>
+              <h1 className="truncate text-[0.95rem] font-semibold text-[color:var(--wb-text)]">Fixdesk</h1>
               <p className="truncate text-xs text-[color:var(--wb-muted)]">{email} · 全店共用，所有员工可见</p>
             </div>
             <button
@@ -1005,7 +1005,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               type="button"
               onClick={() => setShowMemory((v) => !v)}
               aria-expanded={showMemory}
-              aria-label="工作台记忆"
+              aria-label="Fixdesk 记忆"
               className="shrink-0 rounded-full border border-[color:var(--wb-line)] bg-white px-2 py-1.5 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] sm:px-3"
             >
               记忆
@@ -1440,7 +1440,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       </div>
 
       {showMemory && (
-        <Modal label="工作台记忆" onClose={() => setShowMemory(false)}>
+        <Modal label="Fixdesk 记忆" onClose={() => setShowMemory(false)}>
           <MemoryPanel onClose={() => setShowMemory(false)} />
         </Modal>
       )}

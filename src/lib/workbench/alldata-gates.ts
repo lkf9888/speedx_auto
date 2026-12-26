@@ -48,10 +48,10 @@ export const ACTION_POLICY: readonly ActionPolicy[] = [
   { id: "change_customer", label: "更换单据上的客户", state: "ask", gate: "customer", note: "老板勾确认；老板可对本次对话放开。" },
   { id: "convert_estimate", label: "草稿转估价单（领取单号）", state: "ask", note: "卡上二次确认；不可放开。" },
   { id: "convert_invoice", label: "转发票（不可撤销）", state: "ask", note: "必须输入“开发票”，并绑定当前版本；不可放开。" },
-  { id: "send_customer", label: "向客户发送发票、收据（邮件、短信、打印）", state: "never", note: "工作台没有入口。" },
-  { id: "payment", label: "收款、记录付款、退款", state: "never", note: "工作台没有入口；本店也不在 ALLDATA 里收款。" },
-  { id: "void_delete", label: "作废、删除单据", state: "never", note: "工作台没有入口（TEST 单清理由人确认后手动处理）。" },
-  { id: "sent_or_paid_edit", label: "改已付款的单据", state: "never", note: "发票只读，工作台拒绝。" },
+  { id: "send_customer", label: "向客户发送发票、收据（邮件、短信、打印）", state: "never", note: "Fixdesk 没有入口。" },
+  { id: "payment", label: "收款、记录付款、退款", state: "never", note: "Fixdesk 没有入口；本店也不在 ALLDATA 里收款。" },
+  { id: "void_delete", label: "作废、删除单据", state: "never", note: "Fixdesk 没有入口（TEST 单清理由人确认后手动处理）。" },
+  { id: "sent_or_paid_edit", label: "改已付款的单据", state: "never", note: "发票只读，Fixdesk 拒绝。" },
 ];
 
 /** Whether a gate that would ask is covered by the release stored with the conversation. */

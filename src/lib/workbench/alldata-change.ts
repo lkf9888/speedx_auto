@@ -364,7 +364,7 @@ export function planChange(doc: AlldataReadback, ops: ChangeOp[], taxes: Taxes |
         continue;
       }
       if (!base.editable || base.datalineId === null) {
-        problems.push(`${n} 是目录零件、套餐或备注，工作台不能改，请在 ALLDATA 里改。`);
+        problems.push(`${n} 是目录零件、套餐或备注，Fixdesk 不能改，请在 ALLDATA 里改。`);
         continue;
       }
       const target = lines[found.index];

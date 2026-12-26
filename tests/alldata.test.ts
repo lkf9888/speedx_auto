@@ -160,7 +160,7 @@ describe("ALLDATA extension", () => {
       if (call.path === "/ADAG/shopmgr/documents/444/state") return { status: 200, json: { documentId: 444, state: "Estimate", estimateNumber: 954 } };
       return { status: 404, json: null };
     };
-    const reply = await ask("createEstimate", { customerId: 55, customerVehicleId: 901, mileageIn: 82000, shopNote: "工作台 D-1", datalines: DATALINES });
+    const reply = await ask("createEstimate", { customerId: 55, customerVehicleId: 901, mileageIn: 82000, shopNote: "Fixdesk D-1", datalines: DATALINES });
     expect(reply.result).toEqual({ documentId: 444, estimateNumber: 954, customerAttached: true, markupSaved: true });
     const post = alldata.calls.find((c) => c.method === "POST")!;
     expect(post.path).toBe("/ADAG/shopmgr/documents?is_draft=true");
@@ -168,7 +168,7 @@ describe("ALLDATA extension", () => {
     expect(body.customer).toMatchObject({ customerId: 55 });
     expect(body.customer).not.toHaveProperty("vehicles");
     expect(body.vehicleInformation).toMatchObject({ customerVehicleId: 901, vin: "4T1B11HK0KU000000", acesVehicleId: "123", updateMasterRecord: false, odometerCode: "KM" });
-    expect(body).toMatchObject({ mileageIn: "82000", technicianId: 270227, serviceWriterId: 276708, shopNote: "工作台 D-1" });
+    expect(body).toMatchObject({ mileageIn: "82000", technicianId: 270227, serviceWriterId: 276708, shopNote: "Fixdesk D-1" });
     const state = alldata.calls.find((c) => c.path.endsWith("/state"))!;
     expect(state).toMatchObject({ method: "PUT", body: "estimate", contentType: "text/plain" });
   });
@@ -254,14 +254,14 @@ const READBACK: AlldataReadback = {
   mileageIn: 12345,
   technician: "Jason",
   serviceWriter: "Kevin",
-  shopNote: "TEST 工作台 D-T",
+  shopNote: "TEST Fixdesk D-T",
   lines: [
     { datalineId: 1, lineTypeId: 5, description: "TEST part", partNumber: "TEST-001", quantityOrHours: 2, priceRate: 10, cost: 6, markupAmount: 4, total: 20, taxable: true },
     { datalineId: 2, lineTypeId: 6, description: "TEST labor", partNumber: "", quantityOrHours: 1.5, priceRate: 120, cost: 180, markupAmount: 0, total: 180, taxable: true },
   ],
   totals: { parts: 20, labor: 180, flatFee: 0, discount: 0, subTotal: 200, gst: 10, pst: 0, hst: 0, tax: 10, total: 210 },
 };
-const OPTIONS = { shopNote: "TEST 工作台 D-T", mileage: 12345, customerAttached: false, chargePst: false };
+const OPTIONS = { shopNote: "TEST Fixdesk D-T", mileage: 12345, customerAttached: false, chargePst: false };
 
 describe("ALLDATA draft readback", () => {
   it("expects GST on taxable lines, plus PST only when asked", () => {

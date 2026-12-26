@@ -157,7 +157,7 @@ const WORLDPAC_CART_NOTE: Record<string, string> = {
   just_added: "这个零件两分钟内刚加过，请先到 speedDIAL 购物车看一眼，免得加两遍。",
   failed: "speedDIAL 没有接受这次加购物车，或加完后读回来对不上。请到 speedDIAL 购物车看一眼再决定要不要重试。",
   bad_request: "零件、数量或车型不完整，没有加进购物车。",
-  unauthorized: "登录已失效，请刷新工作台重新登录。",
+  unauthorized: "登录已失效，请刷新 Fixdesk 重新登录。",
   upstream: "speedDIAL 暂时没有回应，请稍后再试。",
 };
 

@@ -255,7 +255,7 @@ export function defaultChecks(env: NodeJS.ProcessEnv = process.env): StatusCheck
     {
       id: "kv",
       name: "Cloudflare KV",
-      purpose: "工作台会话和记忆的云端存储",
+      purpose: "Fixdesk 会话和记忆的云端存储",
       run: async () => {
         const kv = cloudflareKv(env);
         if (!kv) return notConfigured("服务器没有设置 KV");
@@ -266,13 +266,13 @@ export function defaultChecks(env: NodeJS.ProcessEnv = process.env): StatusCheck
     {
       id: "anthropic",
       name: "Anthropic Claude",
-      purpose: "AI 回复（网站和工作台）",
+      purpose: "AI 回复（网站和 Fixdesk）",
       run: async () => {
         const key = env.ANTHROPIC_API_KEY?.trim();
         if (!key) return notConfigured("服务器没有设置 API key");
         const models = [...new Set([PUBLIC_MODEL, WORKBENCH_MODEL])];
         await Promise.all(models.map((model) => anthropicModel(model, key)));
-        return ok(`网站 ${PUBLIC_MODEL}，工作台 ${WORKBENCH_MODEL}`);
+        return ok(`网站 ${PUBLIC_MODEL}，Fixdesk ${WORKBENCH_MODEL}`);
       },
     },
     {

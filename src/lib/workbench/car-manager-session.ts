@@ -40,7 +40,7 @@ export interface SessionDeps extends CarManagerDeps {
 const html = (status: number, body: string, extra: { refresh?: string; cookies?: string[] } = {}) => {
   const headers = new Headers({ "content-type": "text/html; charset=utf-8", ...HEADERS });
   for (const c of extra.cookies ?? []) headers.append("set-cookie", c);
-  return new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>维修工作台</title>${extra.refresh ? `<meta http-equiv="refresh" content="0;url=${extra.refresh}">` : ""}</head><body style="font-family:system-ui;max-width:28rem;margin:20vh auto;padding:0 1.5rem;text-align:center">${body}</body></html>`, {
+  return new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixdesk</title>${extra.refresh ? `<meta http-equiv="refresh" content="0;url=${extra.refresh}">` : ""}</head><body style="font-family:system-ui;max-width:28rem;margin:20vh auto;padding:0 1.5rem;text-align:center">${body}</body></html>`, {
     status,
     headers,
   });
@@ -51,7 +51,7 @@ const sessionCookie = (value: string, seconds: number) => `${SESSION_COOKIE}=${v
 function denied(env: NodeJS.ProcessEnv, cookies: string[] = [stateCookie("", 0)]): Response {
   const app = env.CAR_MANAGER_APP_URL?.trim();
   const link = app && /^https:\/\//.test(app) ? `<p><a href="${encodeURI(app)}">回到 chebot</a></p>` : "";
-  return html(403, `<h1>不能进入维修工作台</h1><p>登录已失效，或账号没有开通这个模块。请回到 chebot，重新点「维修工作台」。</p>${link}`, { cookies });
+  return html(403, `<h1>不能进入 Fixdesk</h1><p>登录已失效，或账号没有开通这个模块。请回到 chebot，重新点「Fixdesk」。</p>${link}`, { cookies });
 }
 
 /** First leg of the sign-in: put a secret in this browser, then ask the app for a code bound to its hash. */
@@ -86,7 +86,7 @@ export async function handleExchange(request: Request, deps: SessionDeps = {}): 
     // Never set a cookie that would not work: the token passes the same checks as any request, including the live re-check.
     if (!(await verifyCarManagerToken(body.access, env, deps))) return denied(env);
     const seconds = typeof body.expiresIn === "number" && body.expiresIn > 0 ? Math.min(MAX_COOKIE_SECONDS, Math.trunc(body.expiresIn)) : MAX_COOKIE_SECONDS;
-    return html(200, "<p>正在进入维修工作台…</p><p><a href=\"/workbench\">没有自动跳转？点这里</a></p>", { cookies: [sessionCookie(body.access, seconds), stateCookie("", 0)], refresh: "/workbench" });
+    return html(200, "<p>正在进入 Fixdesk…</p><p><a href=\"/workbench\">没有自动跳转？点这里</a></p>", { cookies: [sessionCookie(body.access, seconds), stateCookie("", 0)], refresh: "/workbench" });
   } catch (error) {
     console.error("car manager exchange failed", redactSecrets((error as Error).message));
     return denied(env);

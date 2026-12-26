@@ -6,7 +6,7 @@
 const HOME = "https://app.speedxauto.co/";
 const SETTINGS = "https://app.speedxauto.co/account";   // chebot 设置 (account and member management), rightmost
 const MODULES: ReadonlyArray<readonly [id: string, label: string, href: string]> = [
-  ["repair", "维修工作台", "/workbench"],
+  ["repair", "Fixdesk", "/workbench"],
   ["photo", "自动拍照屋", "https://carwash.speedxrental.com/auth/start"],
   ["gps", "GPS 定位", "https://gps.speedxrental.com/auth/start"],
 ];
