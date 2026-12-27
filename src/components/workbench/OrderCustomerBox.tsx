@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { leaveOk } from "./route";
-import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
+import { phoneKey, type CustomerRecord, type Vehicle } from "@/lib/repair-orders/customers";
 import { dollars } from "@/lib/repair-orders/doc";
-import { orderNo, STATUS_LABEL, type OrderHeader, type OrderSummary } from "@/lib/repair-orders/order";
+import { orderNo, readHeader, STATUS_LABEL, type OrderHeader, type OrderSummary } from "@/lib/repair-orders/order";
 import { PROVINCES } from "@/lib/repair-orders/plate";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -49,6 +49,14 @@ export function headerFor(header: OrderHeader, customer: CustomerRecord, vehicle
 }
 
 const bare = (value: string) => value.replace(/[\s-]/g, "").toUpperCase();
+/** Every word typed is in the record; or, typed as a phone number, the digits are in theirs. */
+const inBookSearch = (c: CustomerRecord, find: string) => {
+  const q = find.trim().toLowerCase();
+  const digits = phoneKey(q);
+  if (/^[\d\s()+.-]+$/.test(q) && digits.length >= 3 && phoneKey(c.phone).includes(digits)) return true;
+  const hay = `${c.name} ${c.phone} ${c.email} ${c.vehicles.map((v) => `${v.plate} ${v.vin} ${v.description}`).join(" ")}`.toLowerCase();
+  return q.split(/\s+/).filter(Boolean).every((w) => hay.includes(w) || (!!bare(w) && c.vehicles.some((v) => bare(v.plate).includes(bare(w)))));
+};
 const carName = (v: Vehicle) => [v.description, v.plate].filter(Boolean).join(" · ") || v.vin;
 /** Cars whose plate or VIN contains what was typed (3 characters or more). */
 const carsMatching = (cars: Vehicle[], typed: string) => {
@@ -152,6 +160,21 @@ export function OrderCustomerBox({
   /** Staff tried to add a car; the one already saved that looks like what is typed now. */
   const [warned, setWarned] = useState(false);
 
+  /** Records that already have the phone or email typed into the new-customer form. */
+  const [dupes, setDupes] = useState<{ of: string; found: CustomerRecord[] } | null>(null);
+  const contact = `${phoneKey(form.phone)}|${form.email.trim().toLowerCase()}`;
+
+  async function alreadyThere(): Promise<CustomerRecord[] | null> {
+    const phone = phoneKey(form.phone);
+    const email = form.email.trim().toLowerCase();
+    const asked = [phone.length >= 7 ? phone : "", email.includes("@") ? email : ""].filter(Boolean);
+    const answers = await Promise.all(asked.map((q) => call(`/api/workbench/customers?search=${encodeURIComponent(q)}`)));
+    // A failed look is not "nobody has it".
+    if (answers.some((a) => !a.customers)) return null;
+    const all = answers.flatMap((a) => a.customers ?? []).filter((c) => (phone.length >= 7 && phoneKey(c.phone) === phone) || (!!email && c.email.toLowerCase() === email));
+    return [...new Map(all.map((c) => [c.id, c])).values()].slice(0, 5);
+  }
+
   const twin = warned && customer ? sameCarAs(customer.vehicles, form.plate, form.vin) : undefined;
 
   async function run(q: string) {
@@ -241,6 +264,17 @@ export function OrderCustomerBox({
     const clickedOn = identity;
     dropLookup();
     setBusy(true);
+    if (mode === "new" && !addAnyway) {
+      const found = await alreadyThere();
+      if (!found) {
+        setBusy(false);
+        return setError("没查成有没有重复记录，请再点一次保存");
+      }
+      if (found.length) {
+        setBusy(false);
+        return setDupes({ of: contact, found });
+      }
+    }
     const hasCar = !!(form.description.trim() || form.plate.trim() || form.vin.trim());
     const car = { description: form.description, plate: form.plate, vin: form.vin, odometer: mode === "fix" ? vehicle?.odometer : "" };
     const person = {
@@ -480,6 +514,19 @@ export function OrderCustomerBox({
               </button>
             </p>
           )}
+          {mode === "new" && dupes?.of === contact && (
+            <div role="alert" className="space-y-1 text-[color:var(--cm-warn)]">
+              <p>电话或邮箱已经有记录，是不是这位？</p>
+              {dupes.found.map((c) => (
+                <button key={c.id} type="button" onClick={() => (setDupes(null), pick(c, c.vehicles.length === 1 ? c.vehicles[0] : null))} className={`${btn} mr-2`}>
+                  用 {[c.name, c.phone, c.email].filter(Boolean).join(" · ")}
+                </button>
+              ))}
+              <button type="button" disabled={busy} onClick={() => (setDupes(null), void save(true))} className={btn}>
+                仍然新建
+              </button>
+            </div>
+          )}
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
               {busy ? "保存中…" : mode === "fix" || mode === "car" ? "存车辆" : "存客户资料"}
@@ -551,10 +598,7 @@ export function CustomerBook({
   const customer = all?.find((c) => c.id === open) ?? null;
   const chosen = picked.customer === open ? picked.vehicle : "";
   const vehicleId = customer?.vehicles.find((v) => v.id === chosen)?.id ?? (customer?.vehicles.length === 1 ? customer.vehicles[0].id : "");
-  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (all ?? []).filter((c) =>
-    words.every((w) => `${c.name} ${c.phone} ${c.email} ${c.vehicles.map((v) => `${v.plate} ${v.vin} ${v.description}`).join(" ")}`.toLowerCase().includes(w) || (bare(w) && c.vehicles.some((v) => bare(v.plate).includes(bare(w))))),
-  );
+  const shown = (all ?? []).filter((c) => inBookSearch(c, find));
   const facts = customer
     ? [
         ["电话", customer.phone],
@@ -567,9 +611,43 @@ export function CustomerBook({
       ].filter(([, value]) => value)
     : [];
 
+  /** A new estimate with this customer and car already on it. */
+  async function newOrder(car: Vehicle | null) {
+    if (!leaveOk()) return;
+    setBusy(true);
+    setError("");
+    const header = headerFor(readHeader({}), customer!, car);
+    const answer = (await call("/api/workbench/orders", { header, doc: { lines: [] }, note: "从客户页开单", source: "desk" })) as Answer & { order?: { id: string } };
+    setBusy(false);
+    if (!answer.order) return setError(answer.message ?? "没建成工单，请再试");
+    onOpenOrder!(answer.order.id);
+  }
+
+  async function remove(car: Vehicle | null) {
+    const from = customer!;
+    const question = car
+      ? `删除车辆「${carName(car)}」？历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。`
+      : `删除客户 ${from.name || from.phone}？名下车辆一起从列表里消失，历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。`;
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setError("");
+    setDone("");
+    const answer = await call("/api/workbench/customers", car ? { action: "delete_vehicle", id: from.id, vehicleId: car.id } : { action: "delete", id: from.id });
+    setBusy(false);
+    const record = answer.customer;
+    if (!record) return setError(answer.message ?? "没删成功，请再试");
+    // The car being moved may be the one just deleted: never let that turn into a merge.
+    setMoving(null);
+    setAll((was) => (was ?? []).flatMap((c) => (c.id !== record.id ? [c] : car ? [record] : [])));
+    setPicked({ customer: "", vehicle: "" });
+    setDone(car ? "车辆已删除。" : "客户已删除。");
+    if (!car) choose("");
+  }
+
   async function relink(to: CustomerRecord) {
     const from = customer!;
     const car = from.vehicles.find((v) => v.id === moving!.vehicle);
+    if (moving!.vehicle && !car) return setMoving(null);
     const exempt = [from.gstExempt && !to.gstExempt && "GST", from.pstExempt && !to.pstExempt && "PST"].filter(Boolean).join("、");
     const question = car
       ? `把「${[carName(car), car.plate].filter(Boolean).join(" ")}」从 ${from.name || from.phone} 换到 ${to.name || to.phone} 名下？这辆车的历史工单一起过去，单上印的名字不变。`
@@ -615,7 +693,7 @@ export function CustomerBook({
             {all && shown.length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
             {shown.map((c) => (
               <li key={c.id}>
-                <button type="button" aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+                <button type="button" disabled={busy} aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                   <b className="block">{c.name || c.phone}</b>
                   <span className="text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : `${c.vehicles.length} 辆车`].filter(Boolean).join(" · ")}</span>
                 </button>
@@ -625,17 +703,27 @@ export function CustomerBook({
         </div>
         <div className={`${open ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-y-auto pb-4`}>
           {!open ? (
-            <p className="px-4 py-10 text-center text-ink-500">在左边选一位客户，查看资料、车辆和工单。</p>
+            <p role={done ? "status" : undefined} className="px-4 py-10 text-center text-ink-500">{done || "在左边选一位客户，查看资料、车辆和工单。"}</p>
           ) : (
             <>
               <div className="px-4 pt-3">
                 <button type="button" onClick={() => leaveOk() && choose("")} className={btn}>
                   ← 返回客户列表
                 </button>
-                {isOwner && customer && (
-                  <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: "" }))} className={`${btn} ml-2`}>
-                    合并到其他客户…
+                {customer && onOpenOrder && (
+                  <button type="button" disabled={busy} onClick={() => void newOrder(customer.vehicles.find((v) => v.id === vehicleId) ?? null)} className={`${primary} ml-2`}>
+                    开新工单
                   </button>
+                )}
+                {isOwner && customer && (
+                  <>
+                    <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: "" }))} className={`${btn} ml-2`}>
+                      合并到其他客户…
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void remove(null)} className={`${btn} ml-2 text-[color:var(--cm-bad)]`}>
+                      删除客户
+                    </button>
+                  </>
                 )}
                 {done && (
                   <p role="status" className="mt-2 text-[color:var(--cm-ok)]">
@@ -675,7 +763,18 @@ export function CustomerBook({
                     {facts.map(([name, value]) => (
                       <div key={name}>
                         <dt className="text-xs text-ink-500">{name}</dt>
-                        <dd className="break-words">{value}</dd>
+                        <dd className="break-words">
+                          {name === "电话" ? (
+                            <>
+                              <a href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`} className="underline">{value}</a>
+                              <a href={`sms:${customer.phone.replace(/[^\d+]/g, "")}`} className="ml-3 text-xs underline">发短信</a>
+                            </>
+                          ) : name === "邮箱" ? (
+                            <a href={`mailto:${customer.email}`} className="underline">{value}</a>
+                          ) : (
+                            value
+                          )}
+                        </dd>
                       </div>
                     ))}
                     {facts.length === 0 && <p className="text-ink-500">还没有联系方式。点“改客户资料”补上。</p>}
@@ -690,11 +789,23 @@ export function CustomerBook({
                             <span className="block text-xs text-ink-600">车牌 {v.plate || "—"} · VIN {v.vin || "—"}</span>
                             {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
                           </button>
-                          {isOwner && (
-                            <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className="mt-1 text-xs text-ink-600 underline hover:text-ink-900">
-                              换到其他客户名下…
-                            </button>
-                          )}
+                          <span className="mt-1 flex flex-wrap gap-3 text-xs">
+                            {onOpenOrder && (
+                              <button type="button" disabled={busy} onClick={() => void newOrder(v)} className="font-semibold underline">
+                                给这辆车开单
+                              </button>
+                            )}
+                            {isOwner && (
+                              <>
+                                <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className="text-ink-600 underline hover:text-ink-900">
+                                  换到其他客户名下…
+                                </button>
+                                <button type="button" disabled={busy} onClick={() => void remove(v)} className="text-[color:var(--cm-bad)] underline">
+                                  删除车辆
+                                </button>
+                              </>
+                            )}
+                          </span>
                         </li>
                       ))}
                       {customer.vehicles.length === 0 && <li className="text-ink-500">还没有车。点“+ 新增一辆车”。</li>}
@@ -715,9 +826,7 @@ export function CustomerBook({
 function CustomerPicker({ title, customers, busy, onPick, onCancel }: { title: string; customers: CustomerRecord[]; busy: boolean; onPick: (customer: CustomerRecord) => void; onCancel: () => void }) {
   const [find, setFind] = useState("");
   const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = words.length
-    ? customers.filter((c) => words.every((w) => `${c.name} ${c.phone} ${c.email} ${c.vehicles.map((v) => `${v.plate} ${v.vin} ${v.description}`).join(" ")}`.toLowerCase().includes(w))).slice(0, 8)
-    : [];
+  const shown = words.length ? customers.filter((c) => inBookSearch(c, find)).slice(0, 8) : [];
   return (
     <div role="group" aria-label={title} className="mx-4 mt-3 rounded-lg border border-[color:var(--cm-accent)] p-3">
       <p className="mb-2 flex items-center justify-between gap-2 font-semibold">

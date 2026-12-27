@@ -569,7 +569,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   }
 
   async function removeConversation(id: string) {
-    if (!window.confirm("删除这个会话？所有员工都会看不到它。")) return;
+    if (!window.confirm("删除这个会话？所有员工都会看不到它。30 天内老板可以在「设置 → 删除记录」里恢复。")) return;
     const response = await fetch(`/api/workbench/conversations/${id}`, { method: "DELETE" }).catch(() => null);
     if (response?.ok || response?.status === 404) {
       setSummaries((list) => list.filter((c) => c.id !== id));

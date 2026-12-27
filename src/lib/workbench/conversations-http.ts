@@ -5,6 +5,7 @@
 import type { StaffUser } from "./access";
 import { signedInStaff } from "./staff-roster";
 import { ConversationError, getConversationStore, type ConversationStore } from "./conversations";
+import { getTrashStore, type TrashStore } from "./trash";
 import { isGateId } from "./alldata-gates";
 import { parseFollowInput } from "./follow-status";
 import { echoToServerLog, getOpLogStore, type OpLogStore } from "./alldata-oplog";
@@ -17,6 +18,8 @@ export interface ConversationDeps {
   log: (entry: Record<string, unknown>) => void;
   /** The ALLDATA operation log (the owner's releases are written to it); defaults to the real one. */
   opLog?: () => OpLogStore | null;
+  /** 删除记录; the shared one when left out, null for none. */
+  trash?: TrashStore | null;
 }
 
 const defaultDeps: ConversationDeps = {
@@ -73,7 +76,8 @@ export async function handleConversation(request: Request, id: string, deps: Con
       return conversation ? json({ conversation, pending: store.pending.get(id) ?? null }) : json({ error: "not_found" }, 404);
     }
     if (request.method === "DELETE") {
-      await store.remove(id);
+      const trash = deps.trash === undefined ? getTrashStore() : deps.trash;
+      await store.remove(id, trash ? (c) => trash.add({ kind: "chat", id, label: c.title || c.website?.name || c.website?.phone || "未命名会话", by: user.email, data: c }) : undefined);
       deps.log({ action: "delete", email: user.email, id });
       return json({ ok: true });
     }

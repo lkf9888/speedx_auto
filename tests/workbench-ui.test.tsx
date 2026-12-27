@@ -140,7 +140,7 @@ describe("shared workbench conversations", () => {
     const bar = screen.getByRole("navigation", { name: "Fixdesk" });
     expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(expect.arrayContaining(["对话", "工单", "客户", "零件", "设置"]));
     await userEvent.click(within(bar).getByRole("button", { name: "设置" }));
-    expect(names()).toEqual([...shared, "员工账号"]);
+    expect(names()).toEqual([...shared, "员工账号", "删除记录"]);
     expect(screen.getByRole("link", { name: /导入 ALLDATA 发票/ })).toHaveAttribute("href", "/workbench/import");
     owner.unmount();
 

@@ -8,6 +8,7 @@ import { MemoryPanel } from "./MemoryPanel";
 import { OrderSettings } from "./OrderSettings";
 import { go, leaveOk } from "./route";
 import { StaffPanel } from "./StaffPanel";
+import { TrashPanel } from "./TrashPanel";
 
 const SECTIONS: Array<{ key: string; label: string; hint: string; owner?: boolean }> = [
   { key: "documents-print", label: "工单设置", hint: "收据上的店铺信息、条款和 logo" },
@@ -16,6 +17,7 @@ const SECTIONS: Array<{ key: string; label: string; hint: string; owner?: boolea
   { key: "rules", label: "调教对外助手", hint: "网站报价助手的规则" },
   { key: "documents", label: "ALLDATA 单据", hint: "查历史单据、打开 PDF" },
   { key: "staff", label: "员工账号", hint: "添加、停用员工", owner: true },
+  { key: "trash", label: "删除记录", hint: "30 天内可恢复", owner: true },
 ];
 
 /** 设置: sections on the left, the chosen one on the right; a narrow screen shows one side at a time. */
@@ -60,6 +62,7 @@ export function SettingsPage({ tab, isOwner }: { tab: string; isOwner: boolean }
             {open === "rules" && <HouseRulesPanel onClose={back} />}
             {open === "documents" && <AlldataDocuments onClose={back} />}
             {open === "staff" && <StaffPanel onClose={back} />}
+            {open === "trash" && <TrashPanel />}
           </div>
         )}
       </div>
