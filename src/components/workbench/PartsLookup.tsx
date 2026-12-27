@@ -5,6 +5,7 @@ import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
 import { PartNameInput } from "./PartNameInput";
 import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
 import { TireLookup } from "./TireLookup";
+import { UsedPartLookup } from "./UsedPartLookup";
 import { nexpartCart } from "./StaffQuoteCard";
 import { PARTS } from "@/lib/pricing/rules";
 import { readPartName, withPosition, type PartPosition } from "@/lib/workbench/part-names";
@@ -143,9 +144,9 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 
 /** 查询和订购零件: VIN or year/make/model → the car → one kind of part → WorldPac prices and stock → the cart. */
 export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (...lines: OrderLine[]) => void }) {
-  /** Parts and tires are searched apart; both stay mounted, so switching keeps what was found. */
-  const [tab, setTab] = useState<"parts" | "tires">("parts");
-  const [tiresOpened, setTiresOpened] = useState(false);
+  /** New parts, used parts and tires are searched apart; a tab stays mounted once opened, so switching keeps what was found. */
+  const [tab, setTab] = useState<"parts" | "used" | "tires">("parts");
+  const [opened, setOpened] = useState({ used: false, tires: false });
   const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -461,11 +462,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         <div role="tablist" aria-label="查询类型" className="ml-2 mr-auto flex gap-1">
           {(
             [
-              ["parts", "零件查询"],
+              ["parts", "新零件查询"],
+              ["used", "二手零件查询"],
               ["tires", "轮胎查询"],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => (setTab(id), id === "tires" && setTiresOpened(true))} className={tab === id ? primary : btn}>
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => (setTab(id), id !== "parts" && setOpened((was) => ({ ...was, [id]: true })))} className={tab === id ? primary : btn}>
               {label}
             </button>
           ))}
@@ -707,8 +709,11 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           ))}
         </p>
       </div>
+      <div hidden={tab !== "used"} className={tab === "used" ? "flex min-h-0 flex-1 flex-col" : ""}>
+        {opened.used && <UsedPartLookup car={answer?.vehicle ?? ""} onAdd={onAdd} />}
+      </div>
       <div hidden={tab !== "tires"} className={tab === "tires" ? "flex min-h-0 flex-1 flex-col" : ""}>
-        {tiresOpened && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={onAdd} />}
+        {opened.tires && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={onAdd} />}
       </div>
     </>
   );
