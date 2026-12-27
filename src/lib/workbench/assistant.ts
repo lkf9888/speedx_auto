@@ -27,6 +27,9 @@ import {
 import { westcanLookup } from "@/lib/westcan/nexpart";
 import { checkRockAuto } from "./rockauto";
 import { checkWestcanOnServer } from "./westcan-server";
+import { nexpartCategory } from "./westcan";
+
+export { nexpartCategory };
 import { buildUsedQuote } from "./used-part";
 import { FLAT_PRICES } from "@/lib/repair-chat/flat-price";
 import { dtTireConfigured, getDtTireClient, type DtTireClient } from "@/lib/dt-tire/client";
@@ -598,19 +601,6 @@ const quoteOutcome = (quote: StaffQuote, othersUnchecked = false) => ({
   isError: false,
   events: [{ type: "quote", quote } as WorkbenchEvent],
 });
-
-/**
- * The part category Nexpart should be asked for. WorldPac's own category code isn't always the ACES part type
- * (a Porsche rotor is N1000 while its parts say ACES 1896); the parts WorldPac returned carry the ACES id, so it wins.
- */
-export function nexpartCategory(quote: Pick<StaffQuote, "options">, partCategory: string | undefined): string | undefined {
-  // Only parts of the job's own category count: a rotor job's list can also carry pads (ACES 1684).
-  const aces = quote.options
-    .filter((o) => !partCategory || o.fields?.categoryCode === partCategory)
-    .map((o) => Number(o.fields?.acaPartTerminologyID))
-    .find((n) => Number.isInteger(n) && n > 0);
-  return aces ? `N${aces}` : partCategory;
-}
 
 /** Nothing local at WorldPac, Westcan or Lordco: RockAuto is asked last, for the part numbers WorldPac listed (Kevin, 2026-11-20). */
 async function withWestcan(

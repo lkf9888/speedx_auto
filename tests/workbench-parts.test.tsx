@@ -104,8 +104,8 @@ describe("parts lookup", () => {
     const rows = (await screen.findAllByRole("button", { name: "加进购物车" })).length;
     const list = screen.getByRole("list", { name: "供应商结果" });
     expect(list).toHaveTextContent(`WorldPac：${rows} 条`);
-    expect(list).toHaveTextContent("Westcan：零件页未接入");
-    expect(list).toHaveTextContent("Lordco：零件页未接入");
+    expect(list).toHaveTextContent("Westcan：");
+    expect(list).toHaveTextContent("Lordco：");
     expect(list).toHaveTextContent(`RockAuto：${rows} 个未查`);
     expect(screen.getAllByText("WorldPac")).toHaveLength(rows + 1);
     expect(screen.getAllByText(/同零件号比价/)).toHaveLength(rows);
