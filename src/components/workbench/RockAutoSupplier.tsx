@@ -6,6 +6,7 @@ import { makeLine, type OrderLine } from "@/lib/repair-orders/doc";
 import { parseRockAutoSearch, partKey, type RockAutoRow } from "@/lib/rockauto/search";
 import { bridgeErrorText, callAlldata } from "@/lib/workbench/alldata-bridge";
 import { RockAutoCartButton } from "./StaffQuoteCard";
+import { SupplierBadge } from "./PartsTable";
 
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm";
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 disabled:opacity-40";
@@ -20,10 +21,26 @@ export const rockautoPartUrl = (part: string) => `https://www.rockauto.com/en/pa
 /** What the customer pays per piece: (RockAuto price × quantity + the shipping estimate) × the outside-supplier markup. */
 const sellCents = (price: number, qty: number) => Math.round(((price * qty + PARTS.rockautoShippingEstimate) * PARTS.otherSupplierMarkup * 100) / qty);
 
-function Row({ row, onAdd }: { row: RockAutoRow; onAdd?: (line: OrderLine) => void }) {
+/** Quantity, add to the order and add to the cart for one RockAuto listing. */
+export function RockAutoActions({ row, onAdd }: { row: RockAutoRow; onAdd?: (line: OrderLine) => void }) {
   const [qty, setQty] = useState("1");
   const count = Number(qty);
   const valid = Number.isInteger(count) && count >= 1 && count <= 20;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <input aria-label={`${row.brand} ${row.partNumber} 数量`} value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value)} className={`${input} w-12 text-center`} />
+      {onAdd && valid && (
+        <button type="button" onClick={() => onAdd(makeLine("part", [row.brand, row.description || row.category].filter(Boolean).join(" "), count, sellCents(row.price, count), row.partNumber))} className={`${primary} whitespace-nowrap`}>
+          加到工单
+        </button>
+      )}
+      {/* A new quantity is a new confirmation. */}
+      {valid && <RockAutoCartButton key={count} brand={row.brand} partNumber={row.partNumber} qty={count} price={row.price} />}
+    </div>
+  );
+}
+
+function Row({ row, onAdd }: { row: RockAutoRow; onAdd?: (line: OrderLine) => void }) {
   return (
     <li data-testid="rockauto-row" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 py-1">
       <span className="mr-auto">
@@ -36,14 +53,7 @@ function Row({ row, onAdd }: { row: RockAutoRow; onAdd?: (line: OrderLine) => vo
         CAD${row.price.toFixed(2)}
         {row.core > 0 && <span className="ml-1 text-xs text-ink-500">押金 ${row.core.toFixed(2)}</span>}
       </span>
-      <input aria-label={`${row.brand} ${row.partNumber} 数量`} value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value)} className={`${input} w-12 text-center`} />
-      {onAdd && valid && (
-        <button type="button" onClick={() => onAdd(makeLine("part", [row.brand, row.description || row.category].filter(Boolean).join(" "), count, sellCents(row.price, count), row.partNumber))} className={`${primary} whitespace-nowrap`}>
-          加到工单
-        </button>
-      )}
-      {/* A new quantity is a new confirmation. */}
-      {valid && <RockAutoCartButton key={count} brand={row.brand} partNumber={row.partNumber} qty={count} price={row.price} />}
+      <RockAutoActions row={row} onAdd={onAdd} />
     </li>
   );
 }
@@ -91,13 +101,28 @@ export function useRockAuto() {
   return { results, lookup };
 }
 
-/** One part number's RockAuto answer in a few words, for a folded line. */
-export function rockAutoSummary(result?: RockAutoResult): string {
-  if (!result) return "未查";
-  if (result.busy) return "查询中…";
-  if (result.error) return "查询失败";
-  if (!result.rows?.length) return "无匹配";
-  return `${result.rows.length} 个结果，CAD$${Math.min(...result.rows.map((r) => r.price)).toFixed(2)} 起`;
+/** Under a part that has this number: how RockAuto did with it (what it found is in the list itself). */
+export function RockAutoNumber({ part, result, onLookup }: { part: string; result?: RockAutoResult; onLookup: () => void }) {
+  return (
+    <span aria-label={`RockAuto ${part}`} role="group" className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-500">
+      {result?.busy && <span>RockAuto 查询中…</span>}
+      {result?.rows?.length === 0 && <span>RockAuto 没有这个零件号的现货</span>}
+      {!!result?.rows?.length && <span>RockAuto 同零件号 {result.rows.length} 个结果，已排进列表</span>}
+      {result?.error && (
+        <span role="alert" className="text-[color:var(--cm-bad)]">
+          {result.error}
+        </span>
+      )}
+      {!result?.busy && (
+        <button type="button" onClick={onLookup} className="font-semibold underline">
+          {result ? "再查一次" : "查 RockAuto 价"}
+        </button>
+      )}
+      <a href={rockautoPartUrl(part)} target="_blank" rel="noopener noreferrer" className="underline">
+        在 RockAuto 打开 ↗
+      </a>
+    </span>
+  );
 }
 
 /** RockAuto's answer for one part number, to sit beside the other suppliers'. */
@@ -105,7 +130,8 @@ export function RockAutoOffers({ part, result, onLookup, onAdd }: { part: string
   return (
     <div aria-label={`RockAuto ${part}`} role="group" className="rounded-md bg-ink-50 px-2 py-1">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <b>RockAuto（邮寄，加币）</b>
+        <SupplierBadge name="RockAuto" />
+        <b>邮寄，加币</b>
         {result?.busy && <span className="text-ink-600">查询中…</span>}
         {result?.rows?.length === 0 && <span className="text-ink-600">没有 {part} 的现货</span>}
         {result?.error && (

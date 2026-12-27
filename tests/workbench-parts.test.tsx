@@ -103,12 +103,12 @@ describe("parts lookup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
     const rows = (await screen.findAllByRole("button", { name: "加进购物车" })).length;
     const list = screen.getByRole("list", { name: "供应商结果" });
-    expect(list).toHaveTextContent(`WorldPac：${rows} 条`);
-    expect(list).toHaveTextContent("Westcan：");
-    expect(list).toHaveTextContent("Lordco：");
-    expect(list).toHaveTextContent(`RockAuto：${rows} 个未查`);
+    expect(list).toHaveTextContent(`WorldPac${rows} 条`);
+    expect(list).toHaveTextContent("Westcan");
+    expect(list).toHaveTextContent("Lordco");
+    expect(list).toHaveTextContent(`RockAuto${rows} 个未查`);
     expect(screen.getAllByText("WorldPac")).toHaveLength(rows + 1);
-    expect(screen.getAllByText(/同零件号比价/)).toHaveLength(rows);
+    expect(screen.getAllByRole("button", { name: "查 RockAuto 价" })).toHaveLength(rows);
   });
 
   it("tells a failed WorldPac search apart from finding nothing", async () => {
@@ -116,7 +116,7 @@ describe("parts lookup", () => {
     render(<PartsLookup onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
     fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
-    await waitFor(() => expect(screen.getByRole("list", { name: "供应商结果" })).toHaveTextContent("WorldPac：查询失败"));
+    await waitFor(() => expect(screen.getByRole("list", { name: "供应商结果" })).toHaveTextContent("WorldPac查询失败"));
   });
 
   it("names the maker from the product, as speedDIAL does", () => {
