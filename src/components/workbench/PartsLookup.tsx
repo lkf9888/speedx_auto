@@ -2,7 +2,7 @@
 
 import { Fragment, useRef, useState, type FormEvent } from "react";
 import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
-import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, useRockAuto } from "./RockAutoSupplier";
+import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, rockAutoSummary, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
 import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
@@ -35,6 +35,26 @@ interface Answer {
   parts?: { name: string; categoryCode: string; options: Option[] } | null;
   similar?: string[];
   message?: string;
+  error?: string;
+}
+
+/** RockAuto across every part number on screen: what was found, found nothing, failed or was never asked. */
+function rockAutoTotal(results: Array<RockAutoResult | undefined>): string {
+  if (!results.length) return "没有零件号可查";
+  if (results.some((r) => r?.busy)) return "查询中…";
+  const count = (test: (r: RockAutoResult) => boolean) => results.filter((r) => r && test(r)).length;
+  const found = count((r) => !r.error && !!r.rows?.length);
+  const none = count((r) => !r.error && !r.rows?.length);
+  const failed = count((r) => !!r.error);
+  const unasked = results.filter((r) => !r).length;
+  return [
+    found && `${found} 个零件号有结果`,
+    none && `${none} 个无匹配`,
+    failed && `${failed} 个查询失败`,
+    unasked && `${unasked} 个未查`,
+  ]
+    .filter(Boolean)
+    .join("，");
 }
 
 const YEARS = Array.from({ length: new Date().getFullYear() + 2 - 1980 }, (_, i) => String(new Date().getFullYear() + 1 - i));
@@ -115,6 +135,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
+  /** Why the last WorldPac search came back empty-handed: it failed, or it didn't know the car. */
+  const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
   /** Moves on whenever an outstanding answer is no longer about what is on screen. */
   const asked = useRef(0);
@@ -157,6 +179,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setNumber("");
     setAnswer(null);
     setError("");
+    setFailed("");
     setBusy(false);
   }
 
@@ -198,6 +221,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     const mine = ++asked.current;
     setBusy(true);
     setError("");
+    setFailed("");
     // The old parts go at once: nothing on screen may be carted while another answer is on its way.
     setAnswer((was) => (was ? { ...was, parts: undefined } : null));
     const query = new URLSearchParams({ ...(byModel ? ymm : { vin: vin.trim() }), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
@@ -206,12 +230,13 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     try {
       next = (await (await fetch(`/api/workbench/parts?${query}`)).json()) as Answer;
     } catch {
-      next = { message: "网络不通，请稍后再试" };
+      next = { message: "网络不通，请稍后再试", error: "upstream" };
     }
     if (mine !== asked.current) return;
     setBusy(false);
     if (!next.vehicleKey) {
       setAnswer(null);
+      setFailed(next.error ?? "upstream");
       return setError(next.message ?? "没查到");
     }
     setAnswer(next);
@@ -220,6 +245,31 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     const numbers = next.parts?.options.map((o) => o.partNumber).filter(Boolean) ?? [];
     if (numbers.length) void bridgeInstalled().then((ok) => (ok && mine === asked.current ? rock.lookup(numbers) : undefined));
   }
+
+  const worldpac = busy
+    ? "查询中…"
+    : number
+      ? "不能按零件号查"
+      : failed === "upstream"
+        ? "查询失败"
+        : failed === "not_found"
+          ? "无匹配（车没认出）"
+          : !answer
+            ? ""
+            : answer.parts
+              ? `${answer.parts.options.length} 条`
+              : answer.questions?.length
+                ? "先补全车型"
+                : answer.parts === null
+                  ? "无匹配"
+                  : "还没查零件";
+  const numbers = number ? [number] : [...new Map((answer?.parts?.options ?? []).filter((o) => o.partNumber).map((o) => [partKey(o.partNumber), o.partNumber])).values()];
+  const suppliers = [
+    ["WorldPac", worldpac],
+    ["RockAuto", busy ? "等 WorldPac 的零件号" : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
+    ["Westcan", "零件页未接入"],
+    ["Lordco", "零件页未接入"],
+  ];
 
   const body = (
     <>
@@ -329,6 +379,16 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           ))}
         </div>
 
+        {worldpac && (
+          <ul aria-label="供应商结果" className="flex flex-wrap gap-1.5 text-xs">
+            {suppliers.map(([name, state]) => (
+              <li key={name} className={`rounded-md border px-2 py-0.5 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : state === "零件页未接入" ? "border-dashed border-ink-200 text-ink-500" : "border-ink-200 text-ink-800"}`}>
+                <b>{name}</b>：{state}
+              </li>
+            ))}
+          </ul>
+        )}
+
         {error && (
           <p role="alert" className="text-[color:var(--cm-bad)]">
             {error}
@@ -410,6 +470,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                     <Fragment key={`${o.brand}|${o.partNumber}|${o.description}`}>
                     <tr className="align-top">
                       <td className="py-2 pr-2">
+                        <span className="mr-1.5 rounded border border-ink-300 px-1 text-[11px] font-semibold text-ink-600">WorldPac</span>
                         <b>{[o.brand, o.partNumber].filter(Boolean).join(" ")}</b>
                         <span className="block text-xs text-ink-600">{o.description}</span>
                         {o.note && <span className="block text-xs text-ink-500">{o.note}</span>}
@@ -432,8 +493,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                     {/* Once per part number, under its first row. */}
                     {o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i && (
                       <tr>
-                        <td colSpan={5} className="pb-2">
-                          <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} onAdd={onAdd} />
+                        {/* Another seller's price for the same number: folded, so it doesn't read as the result itself. */}
+                        <td colSpan={5} className="pb-2 pl-6">
+                          <details>
+                            <summary className="cursor-pointer text-xs text-ink-500">同零件号比价 · RockAuto：{rockAutoSummary(rock.results[partKey(o.partNumber)])}</summary>
+                            <div className="mt-1">
+                              <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} onAdd={onAdd} />
+                            </div>
+                          </details>
                         </td>
                       </tr>
                     )}

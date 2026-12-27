@@ -95,4 +95,27 @@ describe("parts lookup", () => {
     fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
     expect(screen.getByLabelText("年份（没有 VIN 时）")).toHaveValue("");
   });
+
+  it("says which supplier each row is from and how every supplier did", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ask(url.split("?")[1])));
+    render(<PartsLookup onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    const rows = (await screen.findAllByRole("button", { name: "加进购物车" })).length;
+    const list = screen.getByRole("list", { name: "供应商结果" });
+    expect(list).toHaveTextContent(`WorldPac：${rows} 条`);
+    expect(list).toHaveTextContent("Westcan：零件页未接入");
+    expect(list).toHaveTextContent("Lordco：零件页未接入");
+    expect(list).toHaveTextContent(`RockAuto：${rows} 个未查`);
+    expect(screen.getAllByText("WorldPac")).toHaveLength(rows + 1);
+    expect(screen.getAllByText(/同零件号比价/)).toHaveLength(rows);
+  });
+
+  it("tells a failed WorldPac search apart from finding nothing", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "upstream", message: "WorldPac 暂时查不了，请稍后再试" }, { status: 502 })));
+    render(<PartsLookup onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    await waitFor(() => expect(screen.getByRole("list", { name: "供应商结果" })).toHaveTextContent("WorldPac：查询失败"));
+  });
 });

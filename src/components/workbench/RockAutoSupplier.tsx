@@ -91,6 +91,15 @@ export function useRockAuto() {
   return { results, lookup };
 }
 
+/** One part number's RockAuto answer in a few words, for a folded line. */
+export function rockAutoSummary(result?: RockAutoResult): string {
+  if (!result) return "未查";
+  if (result.busy) return "查询中…";
+  if (result.error) return "查询失败";
+  if (!result.rows?.length) return "无匹配";
+  return `${result.rows.length} 个结果，CAD$${Math.min(...result.rows.map((r) => r.price)).toFixed(2)} 起`;
+}
+
 /** RockAuto's answer for one part number, to sit beside the other suppliers'. */
 export function RockAutoOffers({ part, result, onLookup, onAdd }: { part: string; result?: RockAutoResult; onLookup: () => void; onAdd?: (line: OrderLine) => void }) {
   return (
