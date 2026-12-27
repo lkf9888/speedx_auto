@@ -6,7 +6,7 @@
  * The request shapes are the ones speedDIAL's own web app sends (order lines made from the part's price-and-availability
  * row; "createorder" for a new cart, "order/addlines" for one that exists).
  */
-import { BRAND_FIELDS, PART_NUMBER_FIELDS, type CatalogApi, type VehicleRef } from "./catalog";
+import { partBrand, PART_NUMBER_FIELDS, type CatalogApi, type VehicleRef } from "./catalog";
 
 export interface CartItem {
   partNumber: string;
@@ -37,8 +37,8 @@ const firstOf = (q: Row, keys: readonly string[]): string => {
 };
 
 const partNumberOf = (q: Row) => firstOf(q, PART_NUMBER_FIELDS);
-const brandOf = (q: Row) => firstOf(q, BRAND_FIELDS);
-/** Live rows often name no brand; the quote then showed the series as the brand. Cut as the cart request cuts it. */
+const brandOf = (q: Row) => partBrand(q);
+/** Quotes made before the maker was read showed the series as the brand. Cut as the cart request cuts it. */
 const seriesOf = (q: Row) => firstOf(q, ["seriesDescription"]).slice(0, 60).trim().toLowerCase();
 /** Both named, and one contains the other ("SHW" and "SHW Performance"). A row with no brand text never matches a named brand. */
 const sameBrand = (rowBrand: string, wanted: string) => rowBrand !== "" && (rowBrand.includes(wanted) || wanted.includes(rowBrand));
@@ -120,11 +120,14 @@ export async function addToWorldpacCart(api: CatalogApi, vehicle: VehicleRef, ca
   for (const item of items) {
     const wanted = item.partNumber.trim().toLowerCase();
     const brand = item.brand?.trim().toLowerCase() ?? "";
-    // A series must be the very one quoted: "Ceramic" is part of many of them.
-    const quoted = ({ row }: { row: Row }) => !brand || (brandOf(row) ? sameBrand(brandOf(row).toLowerCase(), brand) : seriesOf(row) === brand.slice(0, 60).trim());
-    let matches = rows.filter((r) => partNumberOf(r.row).toLowerCase() === wanted && quoted(r));
-    // Matched by series only, and two makers share the number and series: there is no telling which was quoted.
-    if (brand && matches.some(({ row }) => !brandOf(row)) && new Set(matches.map(({ row }) => (row.productID as { brandCode?: string } | undefined)?.brandCode)).size > 1) matches = [];
+    const numbered = rows.filter((r) => partNumberOf(r.row).toLowerCase() === wanted);
+    let matches = brand ? numbered.filter(({ row }) => sameBrand(brandOf(row).toLowerCase(), brand)) : numbered;
+    if (brand && matches.length === 0) {
+      // A series must be the very one quoted: "Ceramic" is part of many of them.
+      matches = numbered.filter(({ row }) => seriesOf(row) === brand.slice(0, 60).trim());
+      // Matched by series only, and two makers share the number and series: there is no telling which was quoted.
+      if (new Set(matches.map(({ row }) => (row.productID as { brandCode?: string } | undefined)?.brandCode)).size > 1) matches = [];
+    }
     if (matches.length === 0) return { status: "part_not_found", partNumber: item.partNumber };
     // The row staff were quoted: local stock that covers the quantity, the lower account price first.
     const enough = matches.filter(({ row }) => Number(row.qtyAvailable) >= item.qty);

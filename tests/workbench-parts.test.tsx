@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PartsLookup } from "@/components/workbench/PartsLookup";
 import { handleParts, type PartsDeps } from "@/lib/workbench/parts-http";
-import type { CatalogApi } from "@/lib/worldpac/catalog";
+import { staffPartQuotes, type CatalogApi } from "@/lib/worldpac/catalog";
 import { mockWorldpacApi } from "@/lib/worldpac/mock";
 
 /** The mock catalogue, plus a VIN that decodes. */
@@ -117,5 +117,10 @@ describe("parts lookup", () => {
     fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
     fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
     await waitFor(() => expect(screen.getByRole("list", { name: "供应商结果" })).toHaveTextContent("WorldPac：查询失败"));
+  });
+
+  it("names the maker from the product, as speedDIAL does", () => {
+    const rows = [{ partDescription: "Brake Pad Set", manufacturerPart: "ACT1", listPrice: 50, availability: "today", qtyAvailable: 2, productID: { brandCode: "X", brandDescription: "Akebono" } }];
+    expect(staffPartQuotes({ quotes: [{ productQuotes: rows }] }, null)[0].brand).toBe("Akebono");
   });
 });

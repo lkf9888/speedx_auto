@@ -1118,6 +1118,13 @@ function firstString(q: Record<string, unknown>, keys: string[]): string {
   return "";
 }
 
+/** The maker: live rows carry it on the product (speedDIAL's own `productID.brandDescription`). */
+export function partBrand(q: Record<string, unknown>): string {
+  const product = q.productID as { brandDescription?: unknown } | undefined;
+  const name = typeof product?.brandDescription === "string" ? product.brandDescription.trim().slice(0, 80) : "";
+  return name || firstString(q, BRAND_FIELDS);
+}
+
 export function staffPartQuotes(response: PnaResponse, positionId: number | null, positionLabel = ""): StaffPartOption[] {
   const apps = new Map((response.applications ?? []).map((a) => [String(a.appID), a]));
   const all = (response.quotes ?? []).flatMap((q) => q.productQuotes ?? []);
@@ -1149,7 +1156,7 @@ export function staffPartQuotes(response: PnaResponse, positionId: number | null
       note: String(app?.applicationNote ?? "").slice(0, 160),
       prices,
       partNumber: firstString(q, PART_NUMBER_FIELDS),
-      brand: firstString(q, BRAND_FIELDS),
+      brand: partBrand(q),
       availability: String(q.availability ?? "").slice(0, 60),
       qtyAvailable: Number.isFinite(qty) ? qty : null,
       fields,
