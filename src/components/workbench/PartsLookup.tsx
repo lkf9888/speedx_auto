@@ -372,7 +372,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 </div>
               </div>
             )}
-            {answer.parts === null && (
+            {/* Until the car is complete, finding nothing means nothing: the questions above come first. */}
+            {answer.parts === null && !answer.questions?.length && (
               <div>
                 <p>没找到这种零件。{answer.similar?.length ? "相近的名称：" : "换个英文名试试。"}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
