@@ -1,10 +1,12 @@
 "use client";
 
-import { Fragment, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
+import { PartNameInput } from "./PartNameInput";
 import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
 import { nexpartCart } from "./StaffQuoteCard";
 import { PARTS } from "@/lib/pricing/rules";
+import { readPartName, withPosition, type PartPosition } from "@/lib/workbench/part-names";
 import { etaLabel } from "@/lib/workbench/quote";
 import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
 import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNumber, RockAutoOffers, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
@@ -40,6 +42,8 @@ interface Answer {
   parts?: { name: string; categoryCode: string; nexpartType?: string; options: Option[] } | null;
   similar?: string[];
   message?: string;
+  /** Front or Rear, as read from the name that was searched. */
+  position?: PartPosition;
   error?: string;
 }
 
@@ -64,6 +68,10 @@ function rockAutoTotal(results: Array<RockAutoResult | undefined>): string {
 
 const YEARS = Array.from({ length: new Date().getFullYear() + 2 - 1980 }, (_, i) => String(new Date().getFullYear() + 1 - i));
 const NO_CAR = { year: "", make: "", model: "" };
+const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+const cleanVin = (vin: string) => vin.toUpperCase().replace(/[\s-]/g, "");
+/** speedDIAL asks its configuration questions in English. */
+const ATTRIBUTE: Record<string, string> = { EngineBase: "发动机", SubModel: "配置级别", BodyType: "车身", DriveType: "驱动方式" };
 
 const money = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
 const CART_NOTE: Record<string, string> = {
@@ -136,7 +144,6 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (line: OrderLine) => void }) {
   const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
-  const [position, setPosition] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
@@ -145,6 +152,10 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [busy, setBusy] = useState(false);
   /** Moves on whenever an outstanding answer is no longer about what is on screen. */
   const asked = useRef(0);
+  /** Moves on when the car changes, and on every search: a late car look-up must not undo either. */
+  const cars = useRef(0);
+  const searches = useRef(0);
+  const [identifying, setIdentifying] = useState(false);
   const [plate, setPlate] = useState("");
   const [province, setProvince] = useState<string>(PROVINCES[0]);
   const [plating, setPlating] = useState(false);
@@ -162,7 +173,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
 
   async function byPlate() {
     reset();
-    const mine = asked.current;
+    const mine = cars.current;
     setPlating(true);
     setCar("");
     let found: { vin?: string; description?: string; message?: string };
@@ -172,15 +183,56 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       found = { message: "网络不通，请稍后再试" };
     }
     setPlating(false);
-    if (mine !== asked.current) return;
+    if (mine !== cars.current) return;
     if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
     setPicked({});
     clearModel();
     setVin(found.vin);
     setCar(found.description ?? "");
+    void identify({ vin: found.vin });
+  }
+
+  /** As soon as the car is known, its engine and trim questions come up, before any part is named. */
+  async function identify(which: Record<string, string>) {
+    const mine = cars.current;
+    const since = searches.current;
+    setIdentifying(true);
+    let next: Answer;
+    try {
+      next = (await (await fetch(`/api/workbench/parts?${new URLSearchParams(which)}`)).json()) as Answer;
+    } catch {
+      next = { message: "网络不通，请稍后再试" };
+    }
+    if (mine !== cars.current) return;
+    setIdentifying(false);
+    if (since !== searches.current) return;
+    if (!next.vehicleKey) return setError(next.message ?? "没查到车型");
+    setAnswer(next);
+  }
+
+  // A VIN that came with the work order.
+  useEffect(() => {
+    const first = cleanVin(initialVin);
+    if (!VIN.test(first)) return;
+    const timer = setTimeout(() => void identify({ vin: first }), 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the VIN the page opened with
+  }, []);
+
+  /** The part name changed: the car (and its questions) stays, the parts go. */
+  function retype() {
+    asked.current++;
+    nexpart.clear();
+    setNumber("");
+    setError("");
+    setFailed("");
+    setBusy(false);
+    setAnswer((was) => (was ? { ...was, parts: undefined } : null));
   }
 
   function reset() {
+    cars.current++;
+    setIdentifying(false);
     asked.current++;
     nexpart.clear();
     setNumber("");
@@ -204,7 +256,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setVin("");
     setYmm(next);
     const mine = ++listed.current;
-    if (next.model || !next.year) return;
+    if (next.model) return void identify(next);
+    if (!next.year) return;
     const kind = next.make ? "models" : "makes";
     setLists((was) => (next.make ? { ...was, models: [] } : { makes: [], models: [] }));
     let found: { makes?: string[]; models?: string[]; message?: string };
@@ -225,14 +278,16 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       return rock.lookup([part.trim().toUpperCase()], true);
     }
     setNumber("");
+    searches.current++;
     const mine = ++asked.current;
+    const wanted = readPartName(part);
     setBusy(true);
     setError("");
     setFailed("");
     nexpart.clear();
     // The old parts go at once: nothing on screen may be carted while another answer is on its way.
     setAnswer((was) => (was ? { ...was, parts: undefined } : null));
-    const query = new URLSearchParams({ ...(byModel ? ymm : { vin: vin.trim() }), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
+    const query = new URLSearchParams({ ...(byModel ? ymm : { vin: vin.trim() }), ...(wanted.name ? { q: wanted.name } : {}), ...(wanted.position ? { position: wanted.position } : {}) });
     for (const [attribute, option] of Object.entries(choices)) if (option) query.append("a", `${attribute}=${option}`);
     let next: Answer;
     try {
@@ -247,9 +302,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       setFailed(next.error ?? "upstream");
       return setError(next.message ?? "没查到");
     }
-    setAnswer(next);
+    setAnswer({ ...next, position: wanted.position });
     // Westcan and Lordco get the same car and kind of part, every time; not while the car is incomplete.
-    if (next.parts?.nexpartType && !next.questions?.length) void nexpart.lookup({ vehicleKey: next.vehicleKey, partType: next.parts.nexpartType, position });
+    if (next.parts?.nexpartType && !next.questions?.length) void nexpart.lookup({ vehicleKey: next.vehicleKey, partType: next.parts.nexpartType, position: wanted.position });
     // The same search asks RockAuto about the numbers WorldPac came back with.
     // Without the extension (a phone, say) each row keeps its button instead of four copies of the same error.
     const numbers = next.parts?.options.map((o) => o.partNumber).filter(Boolean) ?? [];
@@ -438,6 +493,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 setPicked({});
                 clearModel();
                 setVin(e.target.value);
+                const whole = cleanVin(e.target.value);
+                if (VIN.test(whole)) void identify({ vin: whole });
               }}
               placeholder="17 位车架号"
               className={`${input} w-56 uppercase`}
@@ -470,18 +527,16 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
               </label>
             ))}
           </div>
-          <label className="flex min-w-40 flex-1 flex-col gap-0.5 text-xs text-ink-600">
-            零件（英文名或零件号）
-            <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad 或 WP9345" className={input} />
-          </label>
-          <label className="flex flex-col gap-0.5 text-xs text-ink-600">
-            位置
-            <select value={position} onChange={(e) => (reset(), setPosition(e.target.value))} className={input}>
-              <option value="">不限</option>
-              <option value="Front">前</option>
-              <option value="Rear">后</option>
-            </select>
-          </label>
+          <PartNameInput
+            value={name}
+            vehicle={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")}
+            onChange={(value) => (retype(), setName(value))}
+            onPick={(value) => {
+              retype();
+              setName(value);
+              if (hasCar) void search(value);
+            }}
+          />
           <button type="submit" disabled={busy || (!hasCar && !isPartNumber(name))} className={primary}>
             {busy ? "查询中…" : "查询"}
           </button>
@@ -503,6 +558,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           ))}
         </div>
 
+        {identifying && <p className="text-xs text-ink-500">正在识别车型…</p>}
+
         {worldpac && (
           <ul aria-label="供应商结果" className="flex flex-wrap gap-1.5 text-xs">
             {suppliers.map(([name, state]) => (
@@ -522,7 +579,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         {number && (
           <>
             <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number], true)} onAdd={onAdd} />
-            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 或选车型，再填英文名。{ROCKAUTO_NOTE}</p>
+            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 或选车型，再填零件名（中英文都行，要分前后就写进名称里）。{ROCKAUTO_NOTE}</p>
           </>
         )}
         {answer && (
@@ -530,20 +587,33 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             <p className="rounded-lg bg-ink-50 px-3 py-2">
               <b>{answer.vehicle}</b>
               {answer.details?.length ? <span className="ml-2 text-ink-600">{answer.details.join(" · ")}</span> : null}
+              {Object.values(picked).some(Boolean) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicked({});
+                    void search(isPartNumber(name) ? "" : name, {});
+                  }}
+                  className="ml-2 text-xs font-semibold text-brand-700 underline"
+                >
+                  重选发动机 / 配置
+                </button>
+              )}
             </p>
             {!!answer.questions?.length && (
               <div className="rounded-lg border border-[color:var(--cm-warn)] px-3 py-2">
-                <p className="text-[color:var(--cm-warn)]">车型还不完整，选了再查，免得配错件：</p>
+                <p className="text-[color:var(--cm-warn)]">这款车的发动机 / 配置不止一种，选对了零件才准：</p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {answer.questions.map((q) => (
                     <label key={q.attribute} className="flex flex-col gap-0.5 text-xs text-ink-600">
-                      {q.label || q.attribute}
+                      {ATTRIBUTE[q.attribute] ?? (q.label || q.attribute)}
                       <select
                         value={picked[q.attribute] ?? ""}
                         onChange={(e) => {
                           const choices = { ...picked, [q.attribute]: e.target.value };
                           setPicked(choices);
-                          void search(name, choices);
+                          // A part number is not searched again just because the car was narrowed down.
+                          void search(isPartNumber(name) ? "" : name, choices);
                         }}
                         className={input}
                       >
@@ -560,15 +630,16 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             {/* Until the car is complete, finding nothing means nothing: the questions above come first. */}
             {answer.parts === null && !answer.questions?.length && (
               <div>
-                <p>没找到这种零件。{answer.similar?.length ? "相近的名称：" : "换个英文名试试。"}</p>
+                <p>没找到这种零件。{answer.similar?.length ? "相近的名称：" : "换个叫法，或点“AI 分析”。"}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {answer.similar?.map((part) => (
                     <button
                       key={part}
                       type="button"
                       onClick={() => {
-                        setName(part);
-                        void search(part);
+                        const next = withPosition(answer.position ?? "", part);
+                        setName(next);
+                        void search(next);
                       }}
                       className={btn}
                     >
@@ -588,7 +659,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 </p>
               ) : null;
             })}
-            {!!rows.length && <PartsTable caption={`${found!.name} · 全部供应商按进价从低到高（进价是单价；RockAuto 是加币、未含运费）`} rows={rows} />}
+            {!!rows.length && <PartsTable caption={`${found!.name}${answer!.position === "Front" ? "（前）" : answer!.position === "Rear" ? "（后）" : ""} · 全部供应商按进价从低到高（进价是单价；RockAuto 是加币、未含运费）`} rows={rows} />}
             {!!rows.length && !!notAsked.length && (
               <button type="button" onClick={() => void rock.lookup(notAsked)} className={btn}>
                 再查 {Math.min(ROCKAUTO_AUTO, notAsked.length)} 个零件号的 RockAuto 价（还有 {notAsked.length} 个没查）

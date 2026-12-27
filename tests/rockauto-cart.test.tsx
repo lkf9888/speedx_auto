@@ -28,7 +28,7 @@ describe("RockAuto on the parts screen", () => {
     const added: unknown[] = [];
     // No VIN: a part number in the one search box is enough.
     render(<PartsLookup onClose={() => {}} onAdd={(line) => added.push(line)} />);
-    await userEvent.type(screen.getByLabelText("零件（英文名或零件号）"), "51356{Enter}");
+    await userEvent.type(screen.getByLabelText("零件名称（可带前/后）或零件号"), "51356{Enter}");
     const row = await screen.findByTestId("rockauto-row");
     expect(screen.getAllByTestId("rockauto-row")).toHaveLength(1);
     await userEvent.clear(within(row).getByLabelText("WIX 51356 数量"));
