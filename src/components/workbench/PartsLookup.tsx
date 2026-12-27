@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useRef, useState, type FormEvent } from "react";
+import { NEXPART_SUPPLIERS, NexpartResults, useNexpart } from "./NexpartSupplier";
 import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
 import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, rockAutoSummary, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
 import { partKey } from "@/lib/rockauto/search";
@@ -32,7 +33,7 @@ interface Answer {
   details?: string[];
   vehicleKey?: string;
   questions?: Array<{ attribute: string; label: string; options: string[] }>;
-  parts?: { name: string; categoryCode: string; options: Option[] } | null;
+  parts?: { name: string; categoryCode: string; nexpartType?: string; options: Option[] } | null;
   similar?: string[];
   message?: string;
   error?: string;
@@ -145,6 +146,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [plating, setPlating] = useState(false);
   const [car, setCar] = useState("");
   const rock = useRockAuto();
+  const nexpart = useNexpart();
   /** The other way to name the car, when there is no VIN. */
   const [ymm, setYmm] = useState(NO_CAR);
   const [lists, setLists] = useState<{ makes: string[]; models: string[] }>({ makes: [], models: [] });
@@ -176,6 +178,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
 
   function reset() {
     asked.current++;
+    nexpart.clear();
     setNumber("");
     setAnswer(null);
     setError("");
@@ -222,6 +225,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setBusy(true);
     setError("");
     setFailed("");
+    nexpart.clear();
     // The old parts go at once: nothing on screen may be carted while another answer is on its way.
     setAnswer((was) => (was ? { ...was, parts: undefined } : null));
     const query = new URLSearchParams({ ...(byModel ? ymm : { vin: vin.trim() }), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
@@ -240,6 +244,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       return setError(next.message ?? "没查到");
     }
     setAnswer(next);
+    // Westcan and Lordco get the same car and kind of part, every time; not while the car is incomplete.
+    if (next.parts?.nexpartType && !next.questions?.length) void nexpart.lookup({ vehicleKey: next.vehicleKey, partType: next.parts.nexpartType, position });
     // The same search asks RockAuto about the numbers WorldPac came back with.
     // Without the extension (a phone, say) each row keeps its button instead of four copies of the same error.
     const numbers = next.parts?.options.map((o) => o.partNumber).filter(Boolean) ?? [];
@@ -263,12 +269,23 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 : answer.parts === null
                   ? "无匹配"
                   : "还没查零件";
+  /** Why Westcan and Lordco haven't been asked, when they haven't. */
+  const unasked = busy
+    ? "等 WorldPac 的零件类别"
+    : number
+      ? "不能按零件号查"
+      : failed
+        ? "没查（WorldPac 没查出车型）"
+        : answer?.questions?.length
+          ? "先补全车型"
+          : answer?.parts === null
+            ? "没查（WorldPac 没给出零件类别）"
+            : "还没查零件";
   const numbers = number ? [number] : [...new Map((answer?.parts?.options ?? []).filter((o) => o.partNumber).map((o) => [partKey(o.partNumber), o.partNumber])).values()];
   const suppliers = [
     ["WorldPac", worldpac],
     ["RockAuto", busy ? "等 WorldPac 的零件号" : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
-    ["Westcan", "零件页未接入"],
-    ["Lordco", "零件页未接入"],
+    ...NEXPART_SUPPLIERS.map(({ id, name }) => [name, nexpart.results[id]?.state ?? unasked]),
   ];
 
   const body = (
@@ -382,7 +399,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         {worldpac && (
           <ul aria-label="供应商结果" className="flex flex-wrap gap-1.5 text-xs">
             {suppliers.map(([name, state]) => (
-              <li key={name} className={`rounded-md border px-2 py-0.5 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : state === "零件页未接入" ? "border-dashed border-ink-200 text-ink-500" : "border-ink-200 text-ink-800"}`}>
+              <li key={name} className={`rounded-md border px-2 py-0.5 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : "border-ink-200 text-ink-800"}`}>
                 <b>{name}</b>：{state}
               </li>
             ))}
@@ -509,6 +526,10 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 </tbody>
               </table>
             )}
+            {NEXPART_SUPPLIERS.map(({ id, name, here }) => {
+              const result = nexpart.results[id];
+              return result ? <NexpartResults key={id} supplier={id} name={name} here={here} result={result} onAdd={onAdd} /> : null;
+            })}
             {!!answer.parts?.options.length && (
               <p className="text-xs text-ink-500">
                 自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}

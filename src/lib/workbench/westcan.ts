@@ -26,7 +26,20 @@ const count = (value: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 9999) : 0;
 };
 
-interface Part {
+/**
+ * The part category Nexpart should be asked for. WorldPac's own category code isn't always the ACES part type
+ * (a Porsche rotor is N1000 while its parts say ACES 1896); the parts WorldPac returned carry the ACES id, so it wins.
+ */
+export function nexpartCategory(quote: { options: Array<{ fields?: Record<string, string | number> }> }, partCategory: string | undefined): string | undefined {
+  // Only parts of the job's own category count: a rotor job's list can also carry pads (ACES 1684).
+  const aces = quote.options
+    .filter((o) => !partCategory || o.fields?.categoryCode === partCategory)
+    .map((o) => Number(o.fields?.acaPartTerminologyID))
+    .find((n) => Number.isInteger(n) && n > 0);
+  return aces ? `N${aces}` : partCategory;
+}
+
+export interface NexpartPart {
   brand: string;
   partNumber: string;
   description: string;
@@ -41,9 +54,9 @@ interface Part {
 }
 
 /** Rows Westcan can actually sell: priced, not special order, in stock at some branch. */
-export function readWestcanRows(raw: unknown, multiplier = 1, partTypes: number[] = []): Part[] {
+export function readWestcanRows(raw: unknown, multiplier = 1, partTypes: number[] = []): NexpartPart[] {
   if (!Array.isArray(raw)) return [];
-  const parts: Part[] = [];
+  const parts: NexpartPart[] = [];
   for (const row of raw.slice(0, MAX_ROWS)) {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
@@ -88,16 +101,16 @@ export function readWestcanRows(raw: unknown, multiplier = 1, partTypes: number[
  * numbers) make one set, cheapest of each per brand; a side with no partner
  * can't do the job and isn't offered.
  */
-function pairSides(parts: Part[]): Part[] {
+function pairSides(parts: NexpartPart[]): NexpartPart[] {
   const plain = parts.filter((p) => !p.side);
-  const byBrand = new Map<string, { L?: Part; R?: Part }>();
+  const byBrand = new Map<string, { L?: NexpartPart; R?: NexpartPart }>();
   for (const p of parts.filter((x) => x.side)) {
     const entry = byBrand.get(p.brand) ?? {};
     const current = entry[p.side!];
     if (!current || p.unitCost < current.unitCost) entry[p.side!] = p;
     byBrand.set(p.brand, entry);
   }
-  const sets: Part[] = [];
+  const sets: NexpartPart[] = [];
   for (const { L, R } of byBrand.values()) {
     if (!L || !R) continue;
     sets.push({
@@ -123,7 +136,7 @@ const SUPPLIERS: Record<Supplier, { name: string; markup: number; here: string; 
   lordco: { name: "Lordco", markup: LORDCO_MARKUP, here: "Lordco 本店有货", other: "Lordco 其他分店有货" },
 };
 
-function toOption(p: Part, quote: StaffQuote, supplier: Supplier = "westcan"): StaffQuoteOption & { local: boolean } {
+function toOption(p: NexpartPart, quote: StaffQuote, supplier: Supplier = "westcan"): StaffQuoteOption & { local: boolean } {
   const info = SUPPLIERS[supplier];
   const unitPrice = money(p.unitCost * info.markup);
   const partsTotal = money(unitPrice * p.quantity);

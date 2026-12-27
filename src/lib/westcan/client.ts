@@ -74,6 +74,7 @@ export class NexpartClient {
   private csrf: string | null = null;
   private loginInFlight: Promise<void> | null = null;
   private refused: { at: number; error: WestcanServerError } | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly credentials: { username: string; password: string },
@@ -86,8 +87,18 @@ export class NexpartClient {
     return `${this.origin}/acesCat.php?glsId=aces`;
   }
 
-  /** One Westcan lookup. Throws WestcanServerError when the server can't do it. */
-  async search(lookup: WestcanLookup): Promise<WestcanSearchAnswer> {
+  /**
+   * One Westcan lookup. Throws WestcanServerError when the server can't do it.
+   * Lookups take turns: Nexpart keeps a search's results in the session, so two
+   * at once could read each other's parts.
+   */
+  search(lookup: WestcanLookup): Promise<WestcanSearchAnswer> {
+    const turn = this.queue.then(() => this.searchNow(lookup));
+    this.queue = turn.catch(() => {});
+    return turn;
+  }
+
+  private async searchNow(lookup: WestcanLookup): Promise<WestcanSearchAnswer> {
     if (!this.csrf) await this.login();
     try {
       return await this.run(lookup);

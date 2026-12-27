@@ -9,6 +9,7 @@ import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { etaLabel } from "./quote";
 import { signedInStaff } from "./staff-roster";
+import { nexpartCategory } from "./westcan";
 
 export interface PartsDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -57,6 +58,8 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
       parts: {
         name: parts.partName,
         categoryCode: parts.categoryCode,
+        // What Westcan and Lordco are asked for.
+        nexpartType: nexpartCategory(parts, parts.categoryCode),
         options: parts.options.map((o) => ({
           brand: o.brand,
           partNumber: o.partNumber,

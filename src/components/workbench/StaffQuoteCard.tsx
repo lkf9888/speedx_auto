@@ -162,7 +162,7 @@ const WORLDPAC_CART_NOTE: Record<string, string> = {
   upstream: "speedDIAL 暂时没有回应，请稍后再试。",
 };
 
-const nexpartCart = (supplier: CartSupplier, name: string, option: StaffQuoteOption, total: number | null) => (
+export const nexpartCart = (supplier: CartSupplier, name: string, option: Pick<StaffQuoteOption, "brand" | "label" | "partNumber" | "quantity">, total: number | null) => (
   <CartButton
     name={name}
     summary={`${[option.brand, option.label].filter(Boolean).join(" ")} #${option.partNumber} × ${option.quantity}${total !== null ? `，进价 $${total.toFixed(2)}` : ""}`}
