@@ -56,7 +56,7 @@ describe("删除记录", () => {
   it("keeps a deleted chat for 30 days", async () => {
     const w = world();
     const id = "cabc1234";
-    await w.chats.append(id, staff.email, [{ id: "t1", role: "user", author: staff.email, text: "hello", at: 1 }], undefined, "Brakes");
+    await w.chats.append(id, staff.email, [{ id: "t1", role: "user", author: staff.email, text: "hello", quotes: [], drafts: [], changes: [], memories: [], at: 1 }], undefined, "Brakes");
     const call = () => handleConversation(new Request(url, { method: "DELETE" }), id, { user: async () => staff, store: () => w.chats, log: () => {}, trash: w.trash });
     expect((await call()).status).toBe(200);
     expect(await w.chats.get(id)).toBeNull();
