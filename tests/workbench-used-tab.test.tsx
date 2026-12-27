@@ -12,9 +12,15 @@ describe("used part search box", () => {
     fireEvent.change(screen.getByLabelText("年份 品牌 车型"), { target: { value: "2018 Honda Civic" } });
     fireEvent.change(screen.getByRole("combobox", { name: /零件名称/ }), { target: { value: "前大灯" } });
     const links = within(screen.getByRole("list", { name: "二手零件渠道" })).getAllByRole("link");
-    const ebay = new URL(links.find((l) => l.getAttribute("href")!.includes("ebay.ca"))!.getAttribute("href")!);
-    expect(ebay.searchParams.get("_nkw")).toMatch(/^2018 Honda Civic .*Headlight/i);
+    const href = (site: string) => links.find((l) => l.getAttribute("href")!.includes(site))!.getAttribute("href")!;
+    // A whole assembly goes to eBay's own category, without the year.
+    expect(href("ebay.ca")).toContain("/sch/33710/");
+    expect(new URL(href("ebay.ca")).searchParams.get("_nkw")).toBe("Honda Civic headlight");
+    expect(new URL(href("facebook.com")).searchParams.get("query")).toBe("Honda Civic Headlight");
+    expect(href("kijiji.ca")).toContain("/british-columbia/headlight/");
     expect(links).toHaveLength(7);
+    expect(screen.getAllByRole("link", { name: /手动筛选/ })).toHaveLength(3);
+    expect(screen.getByRole("link", { name: /需登录/ }).getAttribute("href")).toContain("pro.car-part.com");
 
     fireEvent.change(screen.getByLabelText("拿货价 / 件"), { target: { value: "100" } });
     fireEvent.change(screen.getByLabelText("运费（整单）"), { target: { value: "25" } });

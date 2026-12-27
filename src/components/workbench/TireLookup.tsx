@@ -31,6 +31,9 @@ interface Sizes {
   message?: string;
 }
 
+/** What each outside link really does: two need a sign-in, and Amazon ranks other brands first. */
+const LINK_LABEL: Record<string, string> = { "Wheel Mart 搜索": "Wheel Mart（需登录）", "DT 搜索": "DT（需登录）", "Amazon 搜索": "Amazon 参考搜索" };
+
 /** The three lines a new tire makes on a work order: the tire, the eco fee and the mounting. */
 export function tireLines(t: TireRow, qty: number): OrderLine[] {
   const cents = (n: number) => Math.round(n * 100);
@@ -51,6 +54,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
   const [busy, setBusy] = useState(false);
   const [ymm, setYmm] = useState(NO_CAR);
   const [lists, setLists] = useState<{ makes: string[]; models: string[] }>({ makes: [], models: [] });
+  const [loading, setLoading] = useState<"" | "makes" | "models">("");
   const [factory, setFactory] = useState<(Sizes & { vehicle: string }) | null>(null);
   const [error, setError] = useState("");
   const searched = useRef(0);
@@ -97,10 +101,12 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
     setError("");
     setYmm(next);
     const mine = ++listed.current;
+    setLoading("");
     if (next.model) return void sizesFor(`${next.year} ${next.make} ${next.model}`);
     if (!next.year) return;
     const kind = next.make ? "models" : "makes";
     setLists((was) => (next.make ? { ...was, models: [] } : { makes: [], models: [] }));
+    setLoading(kind);
     let list: { makes?: string[]; models?: string[]; message?: string };
     try {
       list = (await (await fetch(`/api/workbench/parts?${new URLSearchParams({ year: next.year, ...(next.make ? { make: next.make } : {}) })}`)).json()) as typeof list;
@@ -108,6 +114,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
       list = { message: "网络不通，请稍后再试" };
     }
     if (mine !== listed.current) return;
+    setLoading("");
     if (!list[kind]) return setError(list.message ?? "车型列表没读到，请重选一次年份");
     setLists((was) => ({ ...was, [kind]: list[kind] }));
   }
@@ -168,22 +175,27 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
             {label}
             <select
               value={ymm[key]}
-              disabled={!ready}
+              disabled={!ready || loading === `${key}s`}
               onChange={(e) => {
                 const value = e.target.value;
                 void pickModel(key === "year" ? { ...NO_CAR, year: value } : key === "make" ? { ...ymm, make: value, model: "" } : { ...ymm, model: value });
               }}
               className={`${input} max-w-44`}
             >
-              <option value="">请选</option>
+              <option value="">{loading === `${key}s` ? "读取中…" : "请选"}</option>
               {options.map((o) => (
                 <option key={o}>{o}</option>
               ))}
             </select>
           </label>
         ))}
+        {loading && (
+          <span role="status" className="pb-1 text-xs text-ink-500">
+            正在读取{loading === "makes" ? "品牌" : "车型"}…
+          </span>
+        )}
         {car && (
-          <button type="button" onClick={() => (listed.current++, setYmm(NO_CAR), void sizesFor(car))} className={btn}>
+          <button type="button" onClick={() => (listed.current++, setLoading(""), setYmm(NO_CAR), void sizesFor(car))} className={btn}>
             用零件查询的车：{car}
           </button>
         )}
@@ -246,6 +258,9 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
               ))}
             </select>
           </label>
+          <p className="text-xs text-ink-500">
+            库存是查询时供应商页面所示，载重 / 速度级别和库存下单前请确认。DT 只取按有货优先、零售价从低到高的前 30 款，进价更低的款可能没列出。Wheel Mart、DT 链接要先登录；Amazon 只是参考搜索，结果可能是别的品牌或型号。
+          </p>
           <table className="w-full text-left">
             <caption className="pb-1 text-left text-xs text-ink-600">{found!.size} · 全部供应商按进价从低到高 · 含安装价 = 轮胎 + 环保费 + 换胎工钱，税前</caption>
             <thead className="text-xs text-ink-500">
@@ -269,14 +284,14 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
                     <span className="block text-xs text-ink-600">{[t.size, t.load, t.season, t.sku && `#${t.sku}`].filter(Boolean).join(" · ")}</span>
                     {optionLinks({ kind: "tires", supplier: t.supplier === "DT" ? "dt" : "partner_tires", service: t.size }, { brand: t.brand, label: `${t.pattern} ${t.size}`, partNumber: t.sku ?? "" }).map((link) => (
                       <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="mr-2 text-xs font-semibold text-brand-700 underline">
-                        {link.label} ↗
+                        {LINK_LABEL[link.label] ?? link.label} ↗
                       </a>
                     ))}
                   </td>
                   <td className="py-2 text-right tabular-nums">{t.cost === null ? "—" : `$${t.cost.toFixed(2)}`}</td>
                   <td className="py-2 text-right tabular-nums">${t.perTire.toFixed(2)}</td>
                   <td className="py-2 text-right tabular-nums">{valid ? `$${(t.perTire * count).toFixed(2)}` : "—"}</td>
-                  <td className={`py-2 pl-3 text-xs ${t.outOfStock ? "text-[color:var(--cm-bad)]" : ""}`}>{t.stock}</td>
+                  <td className={`py-2 pl-3 text-xs ${t.outOfStock ? "text-[color:var(--cm-bad)]" : ""}`}>{t.supplier === "价目表" ? "价目表，无实时库存" : t.stock}</td>
                   <td className="py-2 text-right">
                     {onAdd && (
                       <button type="button" disabled={!valid} onClick={() => onAdd(...tireLines(t, count))} className={`${primary} whitespace-nowrap`}>

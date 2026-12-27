@@ -10,29 +10,66 @@ const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold 
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
 
+/** The search in words each site can use: year apart, because listings give ranges ("2019-2026") or none. */
+interface Search {
+  words: string;
+  /** Without the year. */
+  car: string;
+  part: string;
+  /** Without the year, position words or "assembly": what a classified ad's title says. */
+  plain: string;
+}
+
+/** eBay.ca categories for whole assemblies, checked against the site: inside them, small parts don't come up. */
+const EBAY_CATEGORIES: Array<[RegExp, string, string]> = [
+  [/^engine( assembly)?$/i, "33615", "engine"],
+  [/^headlight( assembly)?$/i, "33710", "headlight"],
+];
+
+function ebay({ words, car, part, plain }: Search): { url: string; how: string } {
+  const found = EBAY_CATEGORIES.find(([name]) => name.test(plain) || name.test(part));
+  const query = new URLSearchParams({ _nkw: found ? `${car} ${found[2]}` : words, LH_ItemCondition: "3000", ...(found ? {} : { _sacat: "6028" }) });
+  return {
+    url: `https://www.ebay.ca/sch/${found ? `${found[1]}/` : ""}i.html?${query}`,
+    how: found ? "限定在总成类目、二手；不按年份筛，请按标题和发动机号核对" : "二手汽车零件类目；结果会混有相关小件，请逐条核对",
+  };
+}
+
 interface Channel {
   name: string;
   about: string;
-  /** With the search in it, or the site's front page when it has no search address. */
-  url: (words: string) => string;
-  /** The search can't travel in the address: it is copied for pasting. */
-  copy?: boolean;
+  url: (search: Search) => string;
+  how: (search: Search) => string;
+  /** "open": the search is in the address. "manual": the site opens empty and is filtered by hand. */
+  kind: "open" | "manual" | "login";
 }
+
+const byHand = () => "打开的是网站首页或整个列表，要在站内逐项选年份、车型和零件";
 
 /** Where used parts are looked up from BC. None has an open data feed, so results open on their own sites. */
 const CHANNELS: Channel[] = [
-  { name: "Car-Part.com", about: "加拿大和美国拆车场的库存总库，按年份、车型、零件和邮编查", url: () => "https://www.car-part.com/", copy: true },
-  { name: "Car-Part Pro", about: "同一总库的修车行版（免费注册），带质保和认证信息", url: () => "https://pro.car-part.com/", copy: true },
-  { name: "LKQ Canada", about: "大型回收件供应商，BC 有 Pitt Meadows 门店", url: () => "https://www.lkqcanada.ca/en/", copy: true },
-  { name: "eBay.ca", about: "只看二手汽车零件", url: (words) => `https://www.ebay.ca/sch/i.html?${new URLSearchParams({ _nkw: words, _sacat: "6028", LH_ItemCondition: "3000" })}` },
-  { name: "Facebook Marketplace", about: "温哥华附近的个人和拆车卖家（要登录 Facebook）", url: (words) => `https://www.facebook.com/marketplace/vancouver/search?${new URLSearchParams({ query: words })}` },
+  { name: "Car-Part.com", about: "加拿大和美国拆车场的库存总库", kind: "manual", url: () => "https://www.car-part.com/", how: byHand },
+  { name: "Car-Part Pro", about: "同一总库的修车行版（免费注册）", kind: "login", url: () => "https://pro.car-part.com/", how: () => "先登录，再逐项选年份、车型和零件" },
+  { name: "LKQ Canada", about: "大型回收件供应商，BC 有 Pitt Meadows 门店", kind: "manual", url: () => "https://www.lkqcanada.ca/en/", how: byHand },
+  { name: "eBay.ca", about: "二手零件", kind: "open", url: (s) => ebay(s).url, how: (s) => ebay(s).how },
+  {
+    name: "Facebook Marketplace",
+    about: "温哥华附近的个人和拆车卖家（要登录 Facebook）",
+    kind: "open",
+    url: (s) => `https://www.facebook.com/marketplace/vancouver/search?${new URLSearchParams({ query: `${s.car} ${s.plain}` })}`,
+    how: () => "Facebook 不支持限定汽车零件，结果常混有整车和其他配件",
+  },
   {
     name: "Kijiji BC",
     about: "BC 省分类广告，汽车零件类",
-    url: (words) => `https://www.kijiji.ca/b-auto-parts-tires/british-columbia/${encodeURIComponent(words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-"))}/k0c31l9007`,
+    kind: "open",
+    url: (s) => `https://www.kijiji.ca/b-auto-parts-tires/british-columbia/${encodeURIComponent(s.plain.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-"))}/k0c31l9007`,
+    how: (s) => `带车型通常查不到，所以只按“${s.plain}”查；车型请看标题核对`,
   },
-  { name: "Row52 (Pick-n-Pull)", about: "自拆场的到场车辆：查有没有同款车，零件要自己拆", url: () => "https://row52.com/Search", copy: true },
+  { name: "Row52 (Pick-n-Pull)", about: "自拆场的到场车辆，零件要自己拆", kind: "manual", url: () => "https://row52.com/Search", how: byHand },
 ];
+
+const LABEL = { open: "打开结果", manual: "打开网站（手动筛选）", login: "打开网站（需登录）" } as const;
 
 /** 二手零件查询: the car and the part → each used-part source; what was found → the work order. */
 export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...lines: OrderLine[]) => void }) {
@@ -48,6 +85,8 @@ export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...
   const part = withPosition(read.position, read.name);
   const words = [vehicle.trim(), part].filter(Boolean).join(" ");
   const ready = !!vehicle.trim() && !!part;
+  const [, year = "", carOnly = vehicle.trim()] = /^\s*((?:19|20)\d\d)\s+(.*?)\s*$/.exec(vehicle) ?? [];
+  const search: Search = { words, car: carOnly, part, plain: read.name.replace(/\s+assembly$/i, "") };
 
   const price = Number(cost);
   const freight = Number(shipping || 0);
@@ -81,21 +120,25 @@ export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...
         <p className="text-xs text-ink-500">填上车型和零件名称（中英文都行），下面的渠道就能打开查询。</p>
       ) : (
         <p className="rounded-lg bg-ink-50 px-3 py-2">
-          查询内容：<b>{words}</b>
+          手动筛选时逐项选：{year && <>年份 <b>{year}</b> · </>}车型 <b>{carOnly}</b> · 零件 <b>{part}</b>
+          <span className="block text-xs text-ink-500">各站结果都不是精确匹配，下单前请用 VIN、发动机号或原厂零件号和卖家核对。</span>
         </p>
       )}
       <ul aria-label="二手零件渠道" className="divide-y divide-ink-100">
         {CHANNELS.map((c) => (
           <li key={c.name} className="flex flex-wrap items-center gap-2 py-2">
             <b className="w-44">{c.name}</b>
-            <span className="min-w-0 flex-1 text-xs text-ink-600">{c.about}</span>
+            <span className="min-w-0 flex-1 text-xs text-ink-600">
+              {c.about}
+              {ready && <span className={`block ${c.kind === "open" ? "text-ink-500" : "text-[color:var(--cm-warn)]"}`}>{c.how(search)}</span>}
+            </span>
             {ready ? (
               <a
-                href={c.url(words)}
+                href={c.url(search)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
-                  if (!c.copy) return setCopied("");
+                  if (c.kind === "open") return setCopied("");
                   void navigator.clipboard?.writeText(words).then(
                     () => setCopied(c.name),
                     () => setCopied(""),
@@ -103,14 +146,14 @@ export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...
                 }}
                 className={btn}
               >
-                {c.copy ? "复制并打开" : "打开结果"} ↗
+                {LABEL[c.kind]} ↗
               </a>
             ) : (
-              <span className={`${btn} opacity-40`}>{c.copy ? "复制并打开" : "打开结果"} ↗</span>
+              <span className={`${btn} opacity-40`}>{LABEL[c.kind]} ↗</span>
             )}
             {copied === c.name && (
               <span role="status" className="w-full text-right text-xs text-[color:var(--cm-ok)]">
-                已复制“{words}”，到网站里粘贴或照着选
+                已复制“{words}”备查；网站要逐项选，整段粘贴一般查不到
               </span>
             )}
           </li>
