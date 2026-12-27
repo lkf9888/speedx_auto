@@ -69,4 +69,30 @@ describe("parts lookup", () => {
     fireEvent.click(screen.getByRole("button", { name: /确认加/ }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("A1"));
   });
+
+  it("lists makes and models for a year, then finds parts without a VIN", async () => {
+    expect((await (await ask("year=2019")).json()).makes).toContain("Toyota");
+    expect((await (await ask("year=2019&make=Toyota")).json()).models).toEqual(["Camry", "Corolla", "RAV4"]);
+    expect((await ask("year=1700")).status).toBe(422);
+    const found = await (await ask("year=2019&make=Toyota&model=Camry&q=brake+pad")).json();
+    expect(found.vehicle).toBe("2019 Toyota Camry");
+    expect(found.parts.options.length).toBeGreaterThan(0);
+  });
+
+  it("picks year, make and model on the page; typing a VIN takes over again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ask(url.split("?")[1])));
+    render(<PartsLookup onClose={() => {}} />);
+    const pick = async (label: string, value: string) => {
+      const select = screen.getByLabelText(label);
+      await screen.findByRole("option", { name: value });
+      fireEvent.change(select, { target: { value } });
+    };
+    await pick("年份（没有 VIN 时）", "2019");
+    await pick("品牌", "Toyota");
+    await pick("车型", "Camry");
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    expect(await screen.findByText("2019 Toyota Camry")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    expect(screen.getByLabelText("年份（没有 VIN 时）")).toHaveValue("");
+  });
 });

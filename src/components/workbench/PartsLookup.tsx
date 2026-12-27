@@ -37,6 +37,9 @@ interface Answer {
   message?: string;
 }
 
+const YEARS = Array.from({ length: new Date().getFullYear() + 2 - 1980 }, (_, i) => String(new Date().getFullYear() + 1 - i));
+const NO_CAR = { year: "", make: "", model: "" };
+
 const money = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
 const CART_NOTE: Record<string, string> = {
   part_not_found: "WorldPac 现在查不到这个零件，没有加进购物车。",
@@ -104,7 +107,7 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
   );
 }
 
-/** 查询和订购零件: VIN → the car → one kind of part → WorldPac prices and stock → the cart. */
+/** 查询和订购零件: VIN or year/make/model → the car → one kind of part → WorldPac prices and stock → the cart. */
 export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (line: OrderLine) => void }) {
   const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
@@ -120,6 +123,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [plating, setPlating] = useState(false);
   const [car, setCar] = useState("");
   const rock = useRockAuto();
+  /** The other way to name the car, when there is no VIN. */
+  const [ymm, setYmm] = useState(NO_CAR);
+  const [lists, setLists] = useState<{ makes: string[]; models: string[] }>({ makes: [], models: [] });
+  const listed = useRef(0);
+  const byModel = !vin.trim() && !!(ymm.year && ymm.make && ymm.model);
+  const hasCar = !!vin.trim() || byModel;
   /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
   const [number, setNumber] = useState("");
 
@@ -138,6 +147,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     if (mine !== asked.current) return;
     if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
     setPicked({});
+    clearModel();
     setVin(found.vin);
     setCar(found.description ?? "");
   }
@@ -148,6 +158,34 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setAnswer(null);
     setError("");
     setBusy(false);
+  }
+
+  function clearModel() {
+    listed.current++;
+    setYmm(NO_CAR);
+    setLists({ makes: [], models: [] });
+  }
+
+  /** Year, then make, then model: each choice clears what came after it and loads the next list. */
+  async function pickModel(next: typeof NO_CAR) {
+    reset();
+    setPicked({});
+    setCar("");
+    setVin("");
+    setYmm(next);
+    const mine = ++listed.current;
+    if (next.model || !next.year) return;
+    const kind = next.make ? "models" : "makes";
+    setLists((was) => (next.make ? { ...was, models: [] } : { makes: [], models: [] }));
+    let found: { makes?: string[]; models?: string[]; message?: string };
+    try {
+      found = (await (await fetch(`/api/workbench/parts?${new URLSearchParams({ year: next.year, ...(next.make ? { make: next.make } : {}) })}`)).json()) as typeof found;
+    } catch {
+      found = { message: "网络不通，请稍后再试" };
+    }
+    if (mine !== listed.current) return;
+    if (!found[kind]) return setError(found.message ?? "车型列表没读到，请重选一次年份");
+    setLists((was) => ({ ...was, [kind]: found[kind] }));
   }
 
   async function search(part = name, choices = picked) {
@@ -162,7 +200,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setError("");
     // The old parts go at once: nothing on screen may be carted while another answer is on its way.
     setAnswer((was) => (was ? { ...was, parts: undefined } : null));
-    const query = new URLSearchParams({ vin: vin.trim(), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
+    const query = new URLSearchParams({ ...(byModel ? ymm : { vin: vin.trim() }), ...(part.trim() ? { q: part.trim() } : {}), ...(position ? { position } : {}) });
     for (const [attribute, option] of Object.entries(choices)) if (option) query.append("a", `${attribute}=${option}`);
     let next: Answer;
     try {
@@ -224,12 +262,40 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
               onChange={(e) => {
                 reset();
                 setPicked({});
+                clearModel();
                 setVin(e.target.value);
               }}
               placeholder="17 位车架号"
               className={`${input} w-56 uppercase`}
             />
           </label>
+          <div role="group" aria-label="按车型查" className="flex flex-wrap items-end gap-1">
+            {(
+              [
+                ["year", "年份（没有 VIN 时）", YEARS, true],
+                ["make", "品牌", lists.makes, !!ymm.year],
+                ["model", "车型", lists.models, !!ymm.make],
+              ] as const
+            ).map(([key, label, options, ready]) => (
+              <label key={key} className="flex flex-col gap-0.5 text-xs text-ink-600">
+                {label}
+                <select
+                  value={ymm[key]}
+                  disabled={!ready}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    void pickModel(key === "year" ? { ...NO_CAR, year: value } : key === "make" ? { ...ymm, make: value, model: "" } : { ...ymm, model: value });
+                  }}
+                  className={`${input} max-w-44`}
+                >
+                  <option value="">请选</option>
+                  {options.map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
           <label className="flex min-w-40 flex-1 flex-col gap-0.5 text-xs text-ink-600">
             零件（英文名或零件号）
             <input value={name} onChange={(e) => (reset(), setName(e.target.value))} placeholder="例如 brake pad 或 WP9345" className={input} />
@@ -242,7 +308,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
               <option value="Rear">后</option>
             </select>
           </label>
-          <button type="submit" disabled={busy || (!vin.trim() && !isPartNumber(name))} className={primary}>
+          <button type="submit" disabled={busy || (!hasCar && !isPartNumber(name))} className={primary}>
             {busy ? "查询中…" : "查询"}
           </button>
         </form>
@@ -251,7 +317,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             <button
               key={part}
               type="button"
-              disabled={busy || !vin.trim()}
+              disabled={busy || !hasCar}
               onClick={() => {
                 setName(part);
                 void search(part);
@@ -271,7 +337,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         {number && (
           <>
             <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number], true)} onAdd={onAdd} />
-            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 和英文名。{ROCKAUTO_NOTE}</p>
+            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 或选车型，再填英文名。{ROCKAUTO_NOTE}</p>
           </>
         )}
         {answer && (

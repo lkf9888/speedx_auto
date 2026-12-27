@@ -1,9 +1,10 @@
 /**
  * GET /api/workbench/parts?vin=&q=&position=&a=Attribute=Option — staff look up
- * parts for a VIN in the shop's WorldPac account: the car first, then (with q)
+ * parts for a VIN (or year=&make=&model= instead) in the shop's WorldPac account: the car first, then (with q)
  * the parts of one kind with cost, list price and stock. Read-only.
+ * With only year= (or year=&make=) it lists the makes (or models) to pick from.
  */
-import { applyVehicleDetails, encodeVehicleKey, identifyByVin, staffPartsByName, type CatalogApi } from "@/lib/worldpac/catalog";
+import { applyVehicleDetails, encodeVehicleKey, identifyByVin, identifyByYearMakeModel, listMakes, listModels, staffPartsByName, type CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { etaLabel } from "./quote";
@@ -29,12 +30,19 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
     const at = pair.indexOf("=");
     return at > 0 ? [{ attribute: pair.slice(0, at), option: pair.slice(at + 1) }] : [];
   });
-  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return json({ error: "invalid", message: "VIN 要 17 位，不含字母 I、O、Q" }, 422);
+  const year = Number(query.get("year"));
+  const make = (query.get("make") ?? "").trim().slice(0, 60);
+  const model = (query.get("model") ?? "").trim().slice(0, 60);
+  const byModel = !vin && query.has("year");
+  if (byModel ? !(Number.isInteger(year) && year >= 1960 && year <= new Date().getFullYear() + 2) : !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin))
+    return json({ error: "invalid", message: byModel ? "年份不对" : "VIN 要 17 位，不含字母 I、O、Q" }, 422);
   try {
     const api = deps.catalog();
-    let lookup = await identifyByVin(api, vin);
+    if (byModel && !make) return json({ makes: await listMakes(api, year) });
+    if (byModel && !model) return json({ models: await listModels(api, year, make) });
+    let lookup = byModel ? await identifyByYearMakeModel(api, year, make, model) : await identifyByVin(api, vin);
     if (answers.length && (lookup.status === "ok" || lookup.status === "needs_details")) lookup = await applyVehicleDetails(api, lookup.vehicle, answers);
-    if (lookup.status !== "ok" && lookup.status !== "needs_details") return json({ error: "not_found", message: "WorldPac 认不出这个 VIN，请核对" }, 404);
+    if (lookup.status !== "ok" && lookup.status !== "needs_details") return json({ error: "not_found", message: byModel ? "WorldPac 里没找到这个车型，请改用 VIN 查" : "WorldPac 认不出这个 VIN，请核对" }, 404);
     const car = {
       vehicle: lookup.vehicle.label,
       details: lookup.vehicle.attributes.map((a) => a.label).filter(Boolean),
