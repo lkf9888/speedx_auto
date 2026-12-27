@@ -171,6 +171,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const [ymm, setYmm] = useState(NO_CAR);
   const [lists, setLists] = useState<{ makes: string[]; models: string[] }>({ makes: [], models: [] });
   const listed = useRef(0);
+  const [listing, setListing] = useState<"" | "makes" | "models">("");
   const byModel = !vin.trim() && !!(ymm.year && ymm.make && ymm.model);
   const hasCar = !!vin.trim() || byModel;
   /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
@@ -249,6 +250,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
 
   function clearModel() {
     listed.current++;
+    setListing("");
     setYmm(NO_CAR);
     setLists({ makes: [], models: [] });
   }
@@ -261,10 +263,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     setVin("");
     setYmm(next);
     const mine = ++listed.current;
+    setListing("");
     if (next.model) return void identify(next);
     if (!next.year) return;
     const kind = next.make ? "models" : "makes";
     setLists((was) => (next.make ? { ...was, models: [] } : { makes: [], models: [] }));
+    setListing(kind);
     let found: { makes?: string[]; models?: string[]; message?: string };
     try {
       found = (await (await fetch(`/api/workbench/parts?${new URLSearchParams({ year: next.year, ...(next.make ? { make: next.make } : {}) })}`)).json()) as typeof found;
@@ -272,6 +276,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
       found = { message: "网络不通，请稍后再试" };
     }
     if (mine !== listed.current) return;
+    setListing("");
     if (!found[kind]) return setError(found.message ?? "车型列表没读到，请重选一次年份");
     setLists((was) => ({ ...was, [kind]: found[kind] }));
   }
@@ -530,14 +535,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 {label}
                 <select
                   value={ymm[key]}
-                  disabled={!ready}
+                  disabled={!ready || listing === `${key}s`}
                   onChange={(e) => {
                     const value = e.target.value;
                     void pickModel(key === "year" ? { ...NO_CAR, year: value } : key === "make" ? { ...ymm, make: value, model: "" } : { ...ymm, model: value });
                   }}
                   className={`${input} max-w-44`}
                 >
-                  <option value="">请选</option>
+                  <option value="">{listing === `${key}s` ? "读取中…" : "请选"}</option>
                   {options.map((o) => (
                     <option key={o}>{o}</option>
                   ))}
