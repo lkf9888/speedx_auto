@@ -92,34 +92,31 @@ export function readOffer(raw: unknown, c: Conversation, today: string): FollowU
   return { estimateId: card.id, kind, value, expiresOn, subject, message, sms };
 }
 
-const DRAFT_TOOL: Anthropic.Beta.BetaTool = {
-  name: "draft_offer",
-  description: "Draft a follow-up offer for this website customer.",
-  strict: true,
-  input_schema: {
-    type: "object",
-    properties: {
-      estimate_id: { type: "string", description: "The estimate card the offer is for (usually the main job they asked about)." },
-      discount_kind: { type: "string", enum: ["amount", "percent"] },
-      discount_value: { type: "number", description: "Dollars off (10–60 typical) or percent off (5–15 typical)." },
-      valid_days: { type: "integer", description: "How many days the offer lasts, 7–21." },
-      subject: { type: "string", description: "Email subject in the customer's language, mentioning the vehicle and the offer, no emoji." },
-      message: { type: "string", description: "One warm paragraph in the customer's language (2–4 sentences): what they asked about, the offer, why not to wait if relevant (e.g. worn brakes damage rotors), how to book. No prices except the discount itself; the quote table shows them." },
-      sms: { type: "string", description: "A text message under 300 characters in the customer's language: shop name, job, offer, valid-until date, call or reply to book." },
-    },
-    required: ["estimate_id", "discount_kind", "discount_value", "valid_days", "subject", "message", "sms"],
-    additionalProperties: false,
+const DRAFT_SCHEMA = {
+  type: "object",
+  properties: {
+    estimate_id: { type: "string", description: "The estimate card the offer is for (usually the main job they asked about)." },
+    discount_kind: { type: "string", enum: ["amount", "percent"] },
+    discount_value: { type: "number", description: "Dollars off (10–60 typical) or percent off (5–15 typical)." },
+    valid_days: { type: "integer", description: "How many days the offer lasts, 7–21." },
+    subject: { type: "string", description: "Email subject in the customer's language, mentioning the vehicle and the offer, no emoji." },
+    message: { type: "string", description: "One warm paragraph in the customer's language (2–4 sentences): what they asked about, the offer, why not to wait if relevant (e.g. worn brakes damage rotors), how to book. No prices except the discount itself; the quote table shows them." },
+    sms: { type: "string", description: "A text message under 300 characters in the customer's language: shop name, job, offer, valid-until date, call or reply to book." },
   },
+  required: ["estimate_id", "discount_kind", "discount_value", "valid_days", "subject", "message", "sms"],
+  additionalProperties: false,
 };
 
 const DRAFT_SYSTEM = `You write follow-up offers for SPEEDX AUTO, an auto repair shop in Richmond, BC, to customers who asked for a quote on the shop's website but haven't booked. Staff review and edit everything before it goes out. Use the customer's language (English, Simplified Chinese or Traditional Chinese, given below). Be warm, brief and honest: no pressure tactics, no invented facts, no promises beyond the offer (no free inspection, warranty or same-day guarantee). Pick a discount that's meaningful but modest: about 5–10% of the estimate, rounded to a friendly number. Address the customer by the first name given (or no name). Never mention cost prices, the hourly labor rate, or where parts come from.`;
 
-/** The AI's suggestion, falling back to a fixed draft when the AI isn't available. */
+/** An answer we can't use, named so the fallback log says why. */
+const unusable = (name: string) => Object.assign(new Error(name), { name });
+
+/** The AI's suggestion, or a fixed draft when there is no AI. Throws when the AI fails; the caller falls back. */
 async function draft(c: Conversation, client: MessagesClient | null, today: string): Promise<FollowUpOffer> {
   const cards = offerableEstimates(c);
   const lang = locale(c);
-  const fallback = defaultOffer(cards[0], lang, c.website?.name ?? "", today);
-  if (!client) return fallback;
+  if (!client) return defaultOffer(cards[0], lang, c.website?.name ?? "", today);
   const chat = c.turns
     .filter((t) => !t.localOnly && t.text)
     .slice(-20)
@@ -127,10 +124,9 @@ async function draft(c: Conversation, client: MessagesClient | null, today: stri
     .join("\n");
   const response = await client.beta.messages.create({
     model: WORKBENCH_MODEL,
-    max_tokens: 1500,
+    max_tokens: 4000,
     system: [{ type: "text", text: DRAFT_SYSTEM }],
-    tools: [DRAFT_TOOL],
-    tool_choice: { type: "tool", name: DRAFT_TOOL.name },
+    output_config: { ...(WORKBENCH_MODEL.startsWith("claude-haiku") ? {} : { effort: "low" as const }), format: { type: "json_schema", schema: DRAFT_SCHEMA } },
     messages: [
       {
         role: "user",
@@ -145,9 +141,9 @@ async function draft(c: Conversation, client: MessagesClient | null, today: stri
     ],
     ...fallbackOptions(WORKBENCH_MODEL),
   });
-  const use = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-  if (!use) return fallback;
-  const i = use.input as { estimate_id: string; discount_kind: "amount" | "percent"; discount_value: number; valid_days: number; subject: string; message: string; sms: string };
+  const answer = response.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")?.text;
+  if (response.stop_reason !== "end_turn" || !answer) throw unusable(`stop_${response.stop_reason}`);
+  const i = JSON.parse(answer) as { estimate_id: string; discount_kind: "amount" | "percent"; discount_value: number; valid_days: number; subject: string; message: string; sms: string };
   const days = Math.min(21, Math.max(7, Math.round(i.valid_days || 14)));
   const card = cards.find((e) => e.id === i.estimate_id) ?? cards[0];
   const offer = readOffer(
@@ -163,7 +159,8 @@ async function draft(c: Conversation, client: MessagesClient | null, today: stri
     c,
     today,
   );
-  return typeof offer === "string" ? fallback : offer;
+  if (typeof offer === "string") throw unusable("invalid_offer");
+  return offer;
 }
 
 /** The customer-only discount the website assistant applies when they come back (matched by phone). */
@@ -240,7 +237,12 @@ export async function handleFollowUp(request: Request, id: string, deps: FollowU
     const consentEnded = nowMs - lastInquiry(c) > CONSENT_MS;
 
     if (action === "draft") {
-      const offer = await draft(c, deps.client(), today).catch(() => defaultOffer(offerableEstimates(c)[0], locale(c), c.website?.name ?? "", today));
+      const offer = await draft(c, deps.client(), today).catch((error: unknown) => {
+        // SDK errors are all named "Error": the class says which one.
+        const name = error instanceof Anthropic.APIError ? error.constructor.name : error instanceof Error ? error.name : "unknown";
+        deps.log({ action: "draft_fallback", id, error: name, ...(error instanceof Anthropic.APIError ? { status: error.status } : {}) });
+        return defaultOffer(offerableEstimates(c)[0], locale(c), c.website?.name ?? "", today);
+      });
       return json({ offer, estimates: offerableEstimates(c), canEmail: Boolean(c.website.email && deps.mailer()), mailerReady: Boolean(deps.mailer()), consentEnded });
     }
 

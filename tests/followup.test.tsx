@@ -1,3 +1,4 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FollowUpPanel } from "@/components/workbench/FollowUpPanel";
@@ -124,8 +125,8 @@ describe("/api/workbench/conversations/[id]/followup", () => {
           create: async (params: unknown) => {
             seen.push(JSON.stringify(params));
             return {
-              stop_reason: "tool_use",
-              content: [{ type: "tool_use", id: "t", name: "draft_offer", input: { estimate_id: "E-7F3A21", discount_kind: "amount", discount_value: 25, valid_days: 10, subject: "林先生，刹车片优惠", message: "您好", sms: "您好" } }],
+              stop_reason: "end_turn",
+              content: [{ type: "text", text: JSON.stringify({ estimate_id: "E-7F3A21", discount_kind: "amount", discount_value: 25, valid_days: 10, subject: "林先生，刹车片优惠", message: "您好", sms: "您好" }) }],
             } as never;
           },
         },
@@ -135,6 +136,27 @@ describe("/api/workbench/conversations/[id]/followup", () => {
     expect(res.offer).toMatchObject({ kind: "amount", value: 25, expiresOn: "2026-11-24", subject: "林先生，刹车片优惠" });
     expect(seen[0]).toContain("Brake Pads R&R");
     expect(seen[0]).not.toMatch(/604|0182|lin@example/);
+    // Forced tool use is a 400 on the current models.
+    const sent = JSON.parse(seen[0]) as { tool_choice?: unknown; tools?: unknown; output_config: { format: { type: string } } };
+    expect(sent.tool_choice).toBeUndefined();
+    expect(sent.tools).toBeUndefined();
+    expect(sent.output_config.format.type).toBe("json_schema");
+  });
+
+  it("falls back to the fixed draft and logs why", async () => {
+    const { kv, conversations } = await seeded();
+    const logged: Record<string, unknown>[] = [];
+    const draftWith = async (create: () => Promise<unknown>) => {
+      const d = deps(kv, conversations, { client: () => ({ beta: { messages: { create: create as never } } }), log: (entry) => void logged.push(entry) });
+      return ((await (await handleFollowUp(req({ action: "draft" }), "w-thread1", d)).json()) as { offer: FollowUpOffer }).offer;
+    };
+    const fixed = defaultOffer(card(), "zh-CN", "Lin Wei", "2026-11-14");
+    expect(await draftWith(async () => Promise.reject(Anthropic.APIError.generate(400, undefined, "bad", new Headers())))).toEqual(fixed);
+    expect(await draftWith(async () => ({ stop_reason: "max_tokens", content: [{ type: "text", text: "{" }] }))).toEqual(fixed);
+    expect(logged).toMatchObject([
+      { action: "draft_fallback", error: "BadRequestError", status: 400 },
+      { action: "draft_fallback", error: "stop_max_tokens" },
+    ]);
   });
 
   it("sends the email, registers the customer's discount once, and records it", async () => {
