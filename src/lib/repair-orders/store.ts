@@ -76,6 +76,10 @@ export interface OrderListQuery {
 export interface OrderStore {
   /** Active customers matching a name, phone, email, plate or VIN, with their active vehicles. */
   searchCustomers(search: string, limit: number): Promise<CustomerRecord[]>;
+  /** Delete (false) or restore a record without rewriting it; false when there is nothing to change. */
+  setCustomerActive(id: string, active: boolean): Promise<boolean>;
+  /** The same for a car, wherever it is filed now; a car comes back only under a live customer. */
+  setVehicleActive(id: string, active: boolean): Promise<boolean>;
   getCustomer(id: string): Promise<CustomerRecord | null>;
   /** The customer book, by name (at most 1000). */
   allCustomers(): Promise<CustomerRecord[]>;
@@ -147,6 +151,20 @@ export class MemoryOrderStore implements OrderStore {
 
   private record(customer: Customer): CustomerRecord {
     return structuredClone({ ...customer, vehicles: [...this.vehicles.values()].filter((v) => v.customerId === customer.id && v.active) });
+  }
+
+  async setCustomerActive(id: string, active: boolean): Promise<boolean> {
+    const customer = this.customers.get(id);
+    if (!customer || customer.active === active) return false;
+    this.customers.set(id, { ...customer, active });
+    return true;
+  }
+
+  async setVehicleActive(id: string, active: boolean): Promise<boolean> {
+    const vehicle = this.vehicles.get(id);
+    if (!vehicle || vehicle.active === active || (active && !this.customers.get(vehicle.customerId)?.active)) return false;
+    this.vehicles.set(id, { ...vehicle, active });
+    return true;
   }
 
   async searchCustomers(search: string, limit: number): Promise<CustomerRecord[]> {

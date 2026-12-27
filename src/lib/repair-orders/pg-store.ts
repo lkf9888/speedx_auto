@@ -173,6 +173,24 @@ export class PgOrderStore implements OrderStore {
     return customers.map((r) => ({ ...customerOf(r), vehicles: rows.filter((v) => v.customer_id === r.id).map(vehicleOf) }));
   }
 
+  async setCustomerActive(id: string, active: boolean): Promise<boolean> {
+    if (!UUID.test(id)) return false;
+    return this.tx(async (c) => (await c.query(`UPDATE repair_customer SET active = $2, updated_at = now() WHERE id = $1 AND active <> $2 RETURNING id`, [id, active])).rows.length > 0);
+  }
+
+  async setVehicleActive(id: string, active: boolean): Promise<boolean> {
+    if (!UUID.test(id)) return false;
+    return this.tx(async (c) => {
+      const done = await c.query(
+        `UPDATE repair_vehicle v SET active = $2, updated_at = now() WHERE v.id = $1 AND v.active <> $2
+            AND (NOT $2 OR EXISTS (SELECT 1 FROM repair_customer k WHERE k.tenant_id = v.tenant_id AND k.id = v.customer_id AND k.active))
+          RETURNING v.id`,
+        [id, active],
+      );
+      return done.rows.length > 0;
+    });
+  }
+
   async searchCustomers(search: string, limit: number): Promise<CustomerRecord[]> {
     const q = search.trim();
     if (!q) return [];

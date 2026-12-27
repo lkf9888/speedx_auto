@@ -288,7 +288,16 @@ export class ConversationStore {
 
   /** `keep` saves a copy (删除记录) before the chat leaves the list; if it fails, nothing is deleted. */
   async remove(id: string, keep?: (conversation: Conversation) => Promise<void>): Promise<void> {
-    await this.locks.get(id);
+    // In the same queue as writes: nothing can be added between the copy and the delete.
+    const run = (this.locks.get(id) ?? Promise.resolve()).then(() => this.removeNow(id, keep));
+    this.locks.set(
+      id,
+      run.catch(() => undefined),
+    );
+    return run;
+  }
+
+  private async removeNow(id: string, keep?: (conversation: Conversation) => Promise<void>): Promise<void> {
     const map = await this.all();
     const conversation = map.get(id);
     if (!conversation) throw new ConversationError("That conversation no longer exists.", "not_found");
@@ -301,6 +310,10 @@ export class ConversationStore {
 
   /** A deleted chat back in the list. Its share links stay cancelled. */
   async restore(conversation: Conversation, by: string): Promise<void> {
+    const map = await this.all();
+    // Never over a chat that is there now, and never by pushing another one out.
+    if (map.has(conversation.id)) throw new ConversationError("这个会话已经在列表里了，没有覆盖。", "invalid");
+    if (map.size >= MAX_CONVERSATIONS) throw new ConversationError("会话已经满了，先删掉几条再恢复。", "invalid");
     await this.change(
       conversation.id,
       by,

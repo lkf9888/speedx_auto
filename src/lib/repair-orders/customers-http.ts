@@ -65,12 +65,12 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
       // The entry is written first: nothing leaves the lists without a way back.
       if (body.action === "delete") {
         await trash.add({ kind: "customer", id: record.id, label: [who, record.name && record.phone].filter(Boolean).join(" · "), by: user.email });
-        await store.saveCustomer({ ...record, active: false }, user.email, record.id);
+        if (!(await store.setCustomerActive(record.id, false))) return missing();
       } else {
         const car = record.vehicles.find((v) => v.id === body.vehicleId);
         if (!car) return missing();
-        await trash.add({ kind: "vehicle", id: car.id, label: `${[car.description, car.plate, car.vin].filter(Boolean).join(" · ")}（${who}）`, by: user.email, data: car });
-        await store.saveVehicle(record.id, { ...car, active: false }, user.email, car.id);
+        await trash.add({ kind: "vehicle", id: car.id, label: `${[car.description, car.plate, car.vin].filter(Boolean).join(" · ")}（${who}）`, by: user.email });
+        if (!(await store.setVehicleActive(car.id, false))) return missing();
       }
       console.info("repair customers", JSON.stringify({ action: body.action, by: user.email, id: record.id, vehicle: body.vehicleId }));
       return json({ customer: await store.getCustomer(record.id) });

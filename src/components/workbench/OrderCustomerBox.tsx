@@ -164,11 +164,13 @@ export function OrderCustomerBox({
   const [dupes, setDupes] = useState<{ of: string; found: CustomerRecord[] } | null>(null);
   const contact = `${phoneKey(form.phone)}|${form.email.trim().toLowerCase()}`;
 
-  async function alreadyThere(): Promise<CustomerRecord[]> {
+  async function alreadyThere(): Promise<CustomerRecord[] | null> {
     const phone = phoneKey(form.phone);
     const email = form.email.trim().toLowerCase();
     const asked = [phone.length >= 7 ? phone : "", email.includes("@") ? email : ""].filter(Boolean);
     const answers = await Promise.all(asked.map((q) => call(`/api/workbench/customers?search=${encodeURIComponent(q)}`)));
+    // A failed look is not "nobody has it".
+    if (answers.some((a) => !a.customers)) return null;
     const all = answers.flatMap((a) => a.customers ?? []).filter((c) => (phone.length >= 7 && phoneKey(c.phone) === phone) || (!!email && c.email.toLowerCase() === email));
     return [...new Map(all.map((c) => [c.id, c])).values()].slice(0, 5);
   }
@@ -264,6 +266,10 @@ export function OrderCustomerBox({
     setBusy(true);
     if (mode === "new" && !addAnyway) {
       const found = await alreadyThere();
+      if (!found) {
+        setBusy(false);
+        return setError("没查成有没有重复记录，请再点一次保存");
+      }
       if (found.length) {
         setBusy(false);
         return setDupes({ of: contact, found });
@@ -630,6 +636,8 @@ export function CustomerBook({
     setBusy(false);
     const record = answer.customer;
     if (!record) return setError(answer.message ?? "没删成功，请再试");
+    // The car being moved may be the one just deleted: never let that turn into a merge.
+    setMoving(null);
     setAll((was) => (was ?? []).flatMap((c) => (c.id !== record.id ? [c] : car ? [record] : [])));
     setPicked({ customer: "", vehicle: "" });
     setDone(car ? "车辆已删除。" : "客户已删除。");
@@ -639,6 +647,7 @@ export function CustomerBook({
   async function relink(to: CustomerRecord) {
     const from = customer!;
     const car = from.vehicles.find((v) => v.id === moving!.vehicle);
+    if (moving!.vehicle && !car) return setMoving(null);
     const exempt = [from.gstExempt && !to.gstExempt && "GST", from.pstExempt && !to.pstExempt && "PST"].filter(Boolean).join("、");
     const question = car
       ? `把「${[carName(car), car.plate].filter(Boolean).join(" ")}」从 ${from.name || from.phone} 换到 ${to.name || to.phone} 名下？这辆车的历史工单一起过去，单上印的名字不变。`
@@ -684,7 +693,7 @@ export function CustomerBook({
             {all && shown.length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
             {shown.map((c) => (
               <li key={c.id}>
-                <button type="button" aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+                <button type="button" disabled={busy} aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                   <b className="block">{c.name || c.phone}</b>
                   <span className="text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : `${c.vehicles.length} 辆车`].filter(Boolean).join(" · ")}</span>
                 </button>

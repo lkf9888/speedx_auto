@@ -119,3 +119,19 @@ describe("客户页", () => {
     await waitFor(async () => expect(await w.store.allCustomers()).toHaveLength(2));
   });
 });
+
+describe("恢复的边界", () => {
+  it("restores a car that moved with a merge, and never overwrites a live chat", async () => {
+    const w = world();
+    const { id, car } = await w.seed();
+    await w.customers(owner, { action: "delete_vehicle", id, vehicleId: car });
+    const other = (await (await w.customers(staff, { customer: { name: "Other" } })).json()) as { customer: { id: string } };
+    await w.customers(owner, { action: "merge", fromId: id, toId: other.customer.id });
+    expect((await w.bin(owner, { kind: "vehicle", id: car })).status).toBe(200);
+    expect((await w.store.getCustomer(other.customer.id))!.vehicles.map((v) => v.id)).toEqual([car]);
+
+    await w.chats.append("cabc1234", staff.email, [], undefined, "Old");
+    const old = (await w.chats.get("cabc1234"))!;
+    await expect(w.chats.restore(old, owner.email)).rejects.toThrow("没有覆盖");
+  });
+});

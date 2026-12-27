@@ -79,8 +79,10 @@ export class TrashStore {
 
   /** Newest first, without the stored contents. */
   async list(): Promise<Array<Omit<TrashEntry, "data">>> {
-    return [...(await this.all()).values()]
-      .filter(this.live)
+    const map = await this.all();
+    // KV has dropped the expired ones; drop them from memory too.
+    for (const [key, entry] of map) if (!this.live(entry)) map.delete(key);
+    return [...map.values()]
       .sort((a, b) => b.at - a.at)
       .map(({ kind, id, label, by, at }) => ({ kind, id, label, by, at }));
   }
