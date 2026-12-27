@@ -320,7 +320,7 @@ export async function verifyCarManagerToken(
 }
 
 /** The Platinum nav bar knows these three modules, in this order; anything else in the token is ignored. */
-export const NAV_MODULES = ["repair", "photo", "gps"] as const;
+export const NAV_MODULES = ["repair", "photo", "gps", "tato"] as const;
 export const navModules = (mods: readonly string[]): string[] => NAV_MODULES.filter((m) => mods.includes(m));
 
 /** The workbench user for a verified token. The token carries no email, so the id stands in wherever one is logged. */
