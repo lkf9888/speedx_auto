@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
 import { PartNameInput } from "./PartNameInput";
 import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
+import { TireLookup } from "./TireLookup";
 import { nexpartCart } from "./StaffQuoteCard";
 import { PARTS } from "@/lib/pricing/rules";
 import { readPartName, withPosition, type PartPosition } from "@/lib/workbench/part-names";
@@ -141,7 +142,10 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 }
 
 /** 查询和订购零件: VIN or year/make/model → the car → one kind of part → WorldPac prices and stock → the cart. */
-export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (line: OrderLine) => void }) {
+export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (...lines: OrderLine[]) => void }) {
+  /** Parts and tires are searched apart; both stay mounted, so switching keeps what was found. */
+  const [tab, setTab] = useState<"parts" | "tires">("parts");
+  const [tiresOpened, setTiresOpened] = useState(false);
   const [vin, setVin] = useState(initialVin);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -454,14 +458,26 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <b className="text-base">🔩 查询和订购零件</b>
-        {onAdd && <span className="mr-auto rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加到工单”</span>}
+        <div role="tablist" aria-label="查询类型" className="ml-2 mr-auto flex gap-1">
+          {(
+            [
+              ["parts", "零件查询"],
+              ["tires", "轮胎查询"],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => (setTab(id), id === "tires" && setTiresOpened(true))} className={tab === id ? primary : btn}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加到工单”</span>}
         {!embedded && (
           <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
             ×
           </button>
         )}
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+      <div hidden={tab !== "parts"} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
@@ -690,6 +706,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             </a>
           ))}
         </p>
+      </div>
+      <div hidden={tab !== "tires"} className={tab === "tires" ? "flex min-h-0 flex-1 flex-col" : ""}>
+        {tiresOpened && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={onAdd} />}
       </div>
     </>
   );
