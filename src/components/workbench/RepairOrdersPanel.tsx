@@ -191,7 +191,7 @@ export interface OrderLinks {
   onConversation?: (id: string) => void;
   onParts?: (vin: string, orderId: string) => void;
   onCouponCheck?: () => void;
-  incoming?: { seq: number; orderId: string; line: OrderLine } | null;
+  incoming?: { seq: number; orderId: string; lines: OrderLine[] } | null;
   onTaken?: () => void;
 }
 
@@ -867,11 +867,11 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     if (!incoming || incoming.orderId !== id || !order || !header || added.current === incoming.seq) return;
     if (header.customerId && customer?.id !== header.customerId) return;
     added.current = incoming.seq;
-    const line = header.customerId && customer ? applyExemptions({ lines: [incoming.line] }, customer).lines[0] : incoming.line;
+    const lines = header.customerId && customer ? applyExemptions({ lines: incoming.lines }, customer).lines : incoming.lines;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-off hand-over from the parts page
     setPast((p) => [...p.slice(-49), { doc, header }]);
-    setDoc(syncPercent({ ...doc, lines: [...doc.lines, line] }));
-    setInfo(`已加入零件“${line.description}”，记得保存`);
+    setDoc(syncPercent({ ...doc, lines: [...doc.lines, ...lines] }));
+    setInfo(`已加入零件“${lines[0].description}”，记得保存`);
     onTaken?.();
   }, [incoming, onTaken, id, order, header, doc, customer]);
   if (!order || !header) {

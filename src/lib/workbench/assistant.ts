@@ -485,8 +485,9 @@ export function brandTireOptions(
   now = new Date(),
   brand?: string,
   filters: { studs?: string; skus?: string[] } = {},
+  max = MAX_BRAND_TIRES,
 ): StaffTireOption[] {
-  return pickDtTires(tires, season, brand, filters, MAX_BRAND_TIRES).map((t) => ({
+  return pickDtTires(tires, season, brand, filters, max).map((t) => ({
       brand: t.brand,
       pattern: [t.model, t.studding && /stud/i.test(t.studding) ? "(带钉)" : ""].filter(Boolean).join(" "),
       size: t.size,
@@ -541,7 +542,7 @@ async function findBrandTires(
  * from the markup) and Wheel Mart's live rows (real dealer cost and stock).
  * Null when neither source is available.
  */
-async function staffTires(size: string, season: string, wheelmart: () => WheelmartClient | null, now = new Date()): Promise<StaffTireOption[] | null> {
+export async function staffTires(size: string, season: string, wheelmart: () => WheelmartClient | null, now = new Date()): Promise<StaffTireOption[] | null> {
   const listings = loadTireList();
   const client = wheelmart();
   const markup = tireMarkup();

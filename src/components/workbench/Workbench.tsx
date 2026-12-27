@@ -160,7 +160,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   if (!visited.includes(route.view)) setVisited([...visited, route.view]);
   const openOrders = useCallback((id: string | null = null) => go({ view: "orders", order: id ?? "", win: "", vin: "", forOrder: "" }), []);
   /** Parts chosen for an order, waiting for its editor to take them. */
-  const [incoming, setIncoming] = useState<{ seq: number; orderId: string; line: OrderLine } | null>(null);
+  const [incoming, setIncoming] = useState<{ seq: number; orderId: string; lines: OrderLine[] } | null>(null);
   const nextPart = useRef(0);
   /** Moves on whenever staff leave the customer page: the open order reads its customer again. */
   const [booked, setBooked] = useState(0);
@@ -1382,8 +1382,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             onClose={() => go({ view: "chat" })}
             onAdd={
               route.forOrder
-                ? (line) => {
-                    setIncoming({ seq: (nextPart.current += 1), orderId: route.forOrder, line });
+                ? (...lines) => {
+                    setIncoming({ seq: (nextPart.current += 1), orderId: route.forOrder, lines });
                     go({ view: "orders", order: route.forOrder, vin: "", forOrder: "" });
                   }
                 : undefined

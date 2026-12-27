@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-export type SupplierName = "WorldPac" | "RockAuto" | "Westcan" | "Lordco";
+export type SupplierName = "WorldPac" | "RockAuto" | "Westcan" | "Lordco" | "价目表" | "Wheel Mart" | "DT";
 
 /** One colour per seller, so a mixed list reads at a glance. */
 const COLOURS: Record<SupplierName, string> = {
@@ -10,6 +10,9 @@ const COLOURS: Record<SupplierName, string> = {
   RockAuto: "bg-[#7e22ce]",
   Westcan: "bg-[#1d4ed8]",
   Lordco: "bg-[#15803d]",
+  价目表: "bg-[#475569]",
+  "Wheel Mart": "bg-[#c2410c]",
+  DT: "bg-[#0f766e]",
 };
 
 export function SupplierBadge({ name }: { name: SupplierName }) {
