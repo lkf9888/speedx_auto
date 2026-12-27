@@ -9,6 +9,7 @@ const MODULES: ReadonlyArray<readonly [id: string, label: string, href: string]>
   ["repair", "Fixdesk", "/workbench"],
   ["photo", "自动拍照屋", "https://carwash.speedxrental.com/auth/start"],
   ["gps", "GPS 定位", "https://gps.speedxrental.com/auth/start"],
+  ["tato", "TATO", "https://tatocar.co/auth/car-manager/start"],
 ];
 
 export function PlatinumNav({ mods }: { mods: readonly string[] }) {
