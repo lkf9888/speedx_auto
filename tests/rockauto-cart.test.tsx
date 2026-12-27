@@ -49,7 +49,9 @@ describe("RockAuto on the parts screen", () => {
     await userEvent.type(screen.getByLabelText("VIN"), "DEM00000000000001");
     await userEvent.click(screen.getByRole("button", { name: "Oil Filter" }));
     const offers = await screen.findByRole("group", { name: "RockAuto 51356" });
-    expect(await within(offers).findByTestId("rockauto-row")).toHaveTextContent("CAD$7.70");
+    // What RockAuto found joins the one list; the line under the part says so.
+    expect(await screen.findByTestId("rockauto-row")).toHaveTextContent("CAD$7.70");
+    expect(offers).toHaveTextContent("已排进列表");
     expect(bridge.calls).toEqual([["rockautoSearch", { parts: ["51356"] }]]);
     vi.unstubAllGlobals();
   });

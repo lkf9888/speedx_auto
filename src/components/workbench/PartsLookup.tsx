@@ -1,9 +1,13 @@
 "use client";
 
 import { Fragment, useRef, useState, type FormEvent } from "react";
-import { NEXPART_SUPPLIERS, NexpartResults, useNexpart } from "./NexpartSupplier";
+import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
+import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
+import { nexpartCart } from "./StaffQuoteCard";
+import { PARTS } from "@/lib/pricing/rules";
+import { etaLabel } from "@/lib/workbench/quote";
 import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
-import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoOffers, rockAutoSummary, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
+import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNumber, RockAutoOffers, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
 import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
@@ -282,11 +286,114 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             ? "没查（WorldPac 没给出零件类别）"
             : "还没查零件";
   const numbers = number ? [number] : [...new Map((answer?.parts?.options ?? []).filter((o) => o.partNumber).map((o) => [partKey(o.partNumber), o.partNumber])).values()];
-  const suppliers = [
+  const suppliers: Array<[SupplierName, string]> = [
     ["WorldPac", worldpac],
     ["RockAuto", busy ? "等 WorldPac 的零件号" : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
-    ...NEXPART_SUPPLIERS.map(({ id, name }) => [name, nexpart.results[id]?.state ?? unasked]),
+    ...NEXPART_SUPPLIERS.map(({ id, name }): [SupplierName, string] => [name, nexpart.results[id]?.state ?? unasked]),
   ];
+
+  // Every seller's parts as rows of one list.
+  const rows: PartRow[] = [];
+  const found = answer?.parts;
+  if (found) {
+    found.options.forEach((o, i, all) => {
+      const first = o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i;
+      rows.push({
+        key: `WorldPac|${o.brand}|${o.partNumber}|${o.description}`,
+        supplier: "WorldPac",
+        cost: o.cost,
+        costText: money(o.cost),
+        list: o.list,
+        brand: o.brand,
+        partNumber: o.partNumber,
+        details: (
+          <>
+            <span className="block text-xs text-ink-600">{o.description}</span>
+            {o.note && <span className="block text-xs text-ink-500">{o.note}</span>}
+            {/* Once per part number. */}
+            {first && <RockAutoNumber part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} />}
+          </>
+        ),
+        stock: (
+          <>
+            <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.eta}</span>
+            {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
+          </>
+        ),
+        actions: (
+          <>
+            {onAdd && o.partNumber && (
+              <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
+                加到工单
+              </button>
+            )}
+            {o.partNumber && answer!.vehicleKey && !answer!.questions?.length && <AddToCart option={o} vehicleKey={answer!.vehicleKey} categoryCode={found.categoryCode} />}
+          </>
+        ),
+      });
+    });
+    const listed = new Set<string>();
+    for (const n of numbers) {
+      for (const row of rock.results[partKey(n)]?.rows ?? []) {
+        // Two numbers can bring up the same listing.
+        const id = `${partKey(row.brand)}|${partKey(row.partNumber)}`;
+        if (listed.has(id)) continue;
+        listed.add(id);
+        rows.push({
+          key: `RockAuto|${id}`,
+          testId: "rockauto-row",
+          supplier: "RockAuto",
+          cost: row.price,
+          costText: `CAD$${row.price.toFixed(2)}`,
+          list: null,
+          brand: row.brand,
+          partNumber: row.partNumber,
+          details: <span className="block text-xs text-ink-600">{[row.category, row.description].filter(Boolean).join(" · ")}</span>,
+          stock: (
+            <>
+              <span className="text-ink-600">邮寄，运费另计</span>
+              {row.core > 0 && <span className="block text-ink-500">押金 ${row.core.toFixed(2)}</span>}
+            </>
+          ),
+          actions: <RockAutoActions row={row} onAdd={onAdd} />,
+        });
+      }
+    }
+    for (const { id, name, here } of NEXPART_SUPPLIERS) {
+      for (const p of nexpart.results[id]?.parts ?? []) {
+        const said = etaLabel(p.eta);
+        rows.push({
+          key: `${name}|${p.brand}|${p.partNumber}|${p.position}`,
+          supplier: name,
+          cost: p.unitCost,
+          costText: money(p.unitCost),
+          list: p.list,
+          brand: p.brand,
+          partNumber: p.partNumber,
+          details: <span className="block text-xs text-ink-600">{[p.description, p.position].filter(Boolean).join(" · ")}</span>,
+          stock: (
+            <>
+              <span className={p.here ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{p.here ? here : `其他分店有货${said && said !== "到货时间待确认" ? ` · ${said}` : ""}`}</span>
+              <span className="block text-ink-500">{p.here || p.other} 件</span>
+            </>
+          ),
+          actions: (
+            <>
+              {onAdd && (
+                <button type="button" onClick={() => onAdd(makeLine("part", [p.brand, p.description].filter(Boolean).join(" "), p.quantity, Math.round(p.unitCost * PARTS.otherSupplierMarkup * 100), p.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
+                  加到工单
+                </button>
+              )}
+              {p.partNumber && nexpartCart(id, name, { brand: p.brand, label: p.description, partNumber: p.partNumber, quantity: p.quantity }, p.unitCost * p.quantity)}
+            </>
+          ),
+        });
+      }
+    }
+  }
+  /** Part numbers RockAuto hasn't been asked about: their prices are missing from the list. */
+  const notAsked = numbers.filter((n) => !rock.results[partKey(n)]);
+  const carNames = [...new Set(NEXPART_SUPPLIERS.map(({ id }) => nexpart.results[id]?.vehicle).filter(Boolean))];
 
   const body = (
     <>
@@ -399,8 +506,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         {worldpac && (
           <ul aria-label="供应商结果" className="flex flex-wrap gap-1.5 text-xs">
             {suppliers.map(([name, state]) => (
-              <li key={name} className={`rounded-md border px-2 py-0.5 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : "border-ink-200 text-ink-800"}`}>
-                <b>{name}</b>：{state}
+              <li key={name} className={`flex items-center gap-1 rounded-md border py-0.5 pl-0.5 pr-2 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : "border-ink-200 text-ink-800"}`}>
+                <SupplierBadge name={name} />
+                <span>{state}</span>
               </li>
             ))}
           </ul>
@@ -470,68 +578,25 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
                 </div>
               </div>
             )}
-            {answer.parts && (
-              <table className="w-full text-left">
-                <caption className="pb-1 text-left text-xs text-ink-600">{answer.parts.name} · WorldPac（进价是我们账户价）</caption>
-                <thead className="text-xs text-ink-500">
-                  <tr className="border-b border-ink-100">
-                    <th className="py-1 font-medium">零件</th>
-                    <th className="py-1 text-right font-medium">进价</th>
-                    <th className="py-1 text-right font-medium">标价</th>
-                    <th className="py-1 pl-3 font-medium">库存</th>
-                    <th className="py-1 text-right font-medium">订购</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ink-100">
-                  {answer.parts.options.map((o, i, all) => (
-                    <Fragment key={`${o.brand}|${o.partNumber}|${o.description}`}>
-                    <tr className="align-top">
-                      <td className="py-2 pr-2">
-                        <span className="mr-1.5 rounded border border-ink-300 px-1 text-[11px] font-semibold text-ink-600">WorldPac</span>
-                        <b>{[o.brand, o.partNumber].filter(Boolean).join(" ")}</b>
-                        <span className="block text-xs text-ink-600">{o.description}</span>
-                        {o.note && <span className="block text-xs text-ink-500">{o.note}</span>}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">{money(o.cost)}</td>
-                      <td className="py-2 text-right tabular-nums">{money(o.list)}</td>
-                      <td className="py-2 pl-3 text-xs">
-                        <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.eta}</span>
-                        {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
-                      </td>
-                      <td className="py-2">
-                        {onAdd && o.partNumber && (
-                          <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
-                            加到工单
-                          </button>
-                        )}
-                        {o.partNumber && answer.vehicleKey && !answer.questions?.length && <AddToCart option={o} vehicleKey={answer.vehicleKey} categoryCode={answer.parts!.categoryCode} />}
-                      </td>
-                    </tr>
-                    {/* Once per part number, under its first row. */}
-                    {o.partNumber && all.findIndex((x) => partKey(x.partNumber) === partKey(o.partNumber)) === i && (
-                      <tr>
-                        {/* Another seller's price for the same number: folded, so it doesn't read as the result itself. */}
-                        <td colSpan={5} className="pb-2 pl-6">
-                          <details>
-                            <summary className="cursor-pointer text-xs text-ink-500">同零件号比价 · RockAuto：{rockAutoSummary(rock.results[partKey(o.partNumber)])}</summary>
-                            <div className="mt-1">
-                              <RockAutoOffers part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} onAdd={onAdd} />
-                            </div>
-                          </details>
-                        </td>
-                      </tr>
-                    )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {NEXPART_SUPPLIERS.map(({ id, name, here }) => {
+            {/* Why a seller has nothing in the list. */}
+            {NEXPART_SUPPLIERS.map(({ id, name }) => {
               const result = nexpart.results[id];
-              return result ? <NexpartResults key={id} supplier={id} name={name} here={here} result={result} onAdd={onAdd} /> : null;
+              return result && !result.busy && result.note ? (
+                <p key={id} className="flex flex-wrap items-center gap-1.5 text-xs text-ink-600">
+                  <SupplierBadge name={name} />
+                  {result.note}
+                </p>
+              ) : null;
             })}
-            {!!answer.parts?.options.length && (
+            {!!rows.length && <PartsTable caption={`${found!.name} · 全部供应商按进价从低到高（进价是单价；RockAuto 是加币、未含运费）`} rows={rows} />}
+            {!!rows.length && !!notAsked.length && (
+              <button type="button" onClick={() => void rock.lookup(notAsked)} className={btn}>
+                再查 {Math.min(ROCKAUTO_AUTO, notAsked.length)} 个零件号的 RockAuto 价（还有 {notAsked.length} 个没查）
+              </button>
+            )}
+            {!!rows.length && (
               <p className="text-xs text-ink-500">
+                {carNames.length ? `Westcan / Lordco 按 ${carNames.join("；")} 查的，加到工单按进价 × ${PARTS.otherSupplierMarkup}。` : ""}
                 自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}
               </p>
             )}

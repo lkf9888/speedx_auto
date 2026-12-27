@@ -2,15 +2,11 @@
 
 import { useCallback, useRef, useState } from "react";
 import { bridgeErrorText, bridgeInstalled, callAlldata } from "@/lib/workbench/alldata-bridge";
-import { etaLabel } from "@/lib/workbench/quote";
 import { readWestcanRows, type NexpartPart } from "@/lib/workbench/westcan";
 import type { WestcanLookup } from "@/lib/westcan/nexpart";
-import { PARTS } from "@/lib/pricing/rules";
-import { makeLine, type OrderLine } from "@/lib/repair-orders/doc";
-import { nexpartCart } from "./StaffQuoteCard";
 
 export type NexpartSupplier = "westcan" | "lordco";
-export const NEXPART_SUPPLIERS: Array<{ id: NexpartSupplier; name: string; here: string }> = [
+export const NEXPART_SUPPLIERS: Array<{ id: NexpartSupplier; name: "Westcan" | "Lordco"; here: string }> = [
   { id: "westcan", name: "Westcan", here: "Richmond 有货" },
   { id: "lordco", name: "Lordco", here: "本店有货" },
 ];
@@ -101,69 +97,4 @@ export function useNexpart() {
     }
   }
   return { results, lookup, clear };
-}
-
-const SHOWN = 8;
-const money = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
-
-/** One Nexpart seller's parts: its own heading and table, so they never read as another's. */
-export function NexpartResults({ supplier, name, here, result, onAdd }: { supplier: NexpartSupplier; name: string; here: string; result: NexpartResult; onAdd?: (line: OrderLine) => void }) {
-  const [all, setAll] = useState(false);
-  const parts = result.parts ?? [];
-  return (
-    <section id={`parts-${supplier}`} aria-label={`${name} 结果`} className="space-y-1 border-t border-ink-100 pt-2">
-      <p className="text-xs text-ink-600">
-        <b>{name}</b>
-        {result.vehicle ? ` · 按 ${result.vehicle} 查的` : ""}
-        {parts.length ? `（进价是我们账户价；加到工单按进价 × ${PARTS.otherSupplierMarkup}）` : ""}
-      </p>
-      {!parts.length && <p className="text-xs text-ink-500">{result.busy ? result.state : result.note}</p>}
-      {!!parts.length && (
-        <table className="w-full text-left">
-          <thead className="text-xs text-ink-500">
-            <tr className="border-b border-ink-100">
-              <th className="py-1 font-medium">零件</th>
-              <th className="py-1 text-right font-medium">进价</th>
-              <th className="py-1 text-right font-medium">标价</th>
-              <th className="py-1 pl-3 font-medium">库存</th>
-              <th className="py-1 text-right font-medium">订购</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-ink-100">
-            {(all ? parts : parts.slice(0, SHOWN)).map((p) => {
-              const said = etaLabel(p.eta);
-              return (
-                <tr key={`${p.brand}|${p.partNumber}|${p.position}`} className="align-top">
-                  <td className="py-2 pr-2">
-                    <span className="mr-1.5 rounded border border-ink-300 px-1 text-[11px] font-semibold text-ink-600">{name}</span>
-                    <b>{[p.brand, p.partNumber].filter(Boolean).join(" ")}</b>
-                    <span className="block text-xs text-ink-600">{[p.description, p.position].filter(Boolean).join(" · ")}</span>
-                  </td>
-                  <td className="py-2 text-right tabular-nums">{money(p.unitCost)}</td>
-                  <td className="py-2 text-right tabular-nums">{money(p.list)}</td>
-                  <td className="py-2 pl-3 text-xs">
-                    <span className={p.here ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{p.here ? here : `其他分店有货${said && said !== "到货时间待确认" ? ` · ${said}` : ""}`}</span>
-                    <span className="block text-ink-500">{p.here || p.other} 件</span>
-                  </td>
-                  <td className="py-2 text-right">
-                    {onAdd && (
-                      <button type="button" onClick={() => onAdd(makeLine("part", [p.brand, p.description].filter(Boolean).join(" "), p.quantity, Math.round(p.unitCost * PARTS.otherSupplierMarkup * 100), p.partNumber))} className="mb-1 whitespace-nowrap rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600">
-                        加到工单
-                      </button>
-                    )}
-                    {p.partNumber && nexpartCart(supplier, name, { brand: p.brand, label: p.description, partNumber: p.partNumber, quantity: p.quantity }, p.unitCost * p.quantity)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {parts.length > SHOWN && (
-        <button type="button" onClick={() => setAll((v) => !v)} className="text-xs font-semibold underline">
-          {all ? "收起" : `显示全部 ${parts.length} 条`}
-        </button>
-      )}
-    </section>
-  );
 }

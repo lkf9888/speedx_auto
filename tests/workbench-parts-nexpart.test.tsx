@@ -32,25 +32,27 @@ describe("Westcan and Lordco on the parts page", () => {
     expect(await (await handleNexpartParts(request(query), { ...failing, client: () => null })).json()).toMatchObject({ reason: "not_configured" });
   });
 
-  it("asks Westcan then Lordco after WorldPac and shows each under its own name", async () => {
+  it("asks Westcan then Lordco after WorldPac and lists everyone's parts cheapest first", async () => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.includes("/parts/nexpart")) {
         const supplier = new URL(url, "http://x").searchParams.get("supplier")!;
         asked.push(supplier);
-        return Response.json(supplier === "westcan" ? { status: "ok", vehicle: "2020 Ford F-150", rows: [row("W-1", 2), row("W-2", 0)], lookup } : { status: "unavailable", reason: "login_failed", lookup });
+        return Response.json(supplier === "westcan" ? { status: "ok", vehicle: "2020 Ford F-150", rows: [{ ...row("W-90", 2), cost: "90" }, { ...row("W-10", 1), cost: "10" }, row("W-none", 0)], lookup } : { status: "unavailable", reason: "login_failed", lookup });
       }
-      return Response.json({ vehicle: "2020 Ford F-150", vehicleKey, parts: { name: "Brake Pad Set", categoryCode: "N1684", nexpartType: "N1684", options: [] } });
+      const option = { brand: "Brembo", partNumber: "P1", description: "Pad", note: "", cost: 50, list: 80, perCar: 1, stock: 1, local: true, eta: "本地有货" };
+      return Response.json({ vehicle: "2020 Ford F-150", vehicleKey, parts: { name: "Brake Pad Set", categoryCode: "N1684", nexpartType: "N1684", options: [option] } });
     }));
     render(<PartsLookup onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("VIN"), { target: { value: "1FTFW1E46LFB22180" } });
     fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
     const list = await screen.findByRole("list", { name: "供应商结果" });
-    await waitFor(() => expect(list).toHaveTextContent("Lordco：查询失败"));
-    expect(list).toHaveTextContent("Westcan：1 条现货");
+    await waitFor(() => expect(list).toHaveTextContent("Lordco查询失败"));
+    expect(list).toHaveTextContent("Westcan2 条现货");
     expect(asked).toEqual(["westcan", "lordco"]);
-    expect(screen.getByRole("region", { name: "Westcan 结果" })).toHaveTextContent("ACME W-1");
-    expect(screen.getByRole("region", { name: "Lordco 结果" })).toHaveTextContent("登录被拒绝");
+    const rows = screen.getAllByRole("row").slice(1).map((r) => [r.getAttribute("data-supplier"), r.querySelector("b")?.textContent]);
+    expect(rows).toEqual([["Westcan", "ACME W-10"], ["WorldPac", "Brembo P1"], ["Westcan", "ACME W-90"]]);
+    expect(screen.getByText(/登录被拒绝/)).toBeTruthy();
   });
 
   it("runs one lookup at a time on a supplier's session", async () => {
