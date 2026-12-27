@@ -307,6 +307,37 @@ const modelsCache = new TtlCache<
   Array<{ baseVehicleID: string | number; modelDesc: string; makeDesc: string; yearID: number }>
 >(WEEK_MS);
 
+function makesOf(api: CatalogApi, year: number) {
+  return makesCache.getOrLoad(String(year), async () => {
+    const r = await api.get<{ makes?: Array<{ makeID: number; makeDesc: string }> }>(
+      `vehicle/makesbyyear?id=${year}&vehicleGroupID=${VEHICLE_GROUP_ID}`,
+    );
+    return r.makes ?? [];
+  });
+}
+
+function modelsOf(api: CatalogApi, year: number, makeId: number) {
+  return modelsCache.getOrLoad(`${year}|${makeId}`, async () => {
+    const r = await api.get<{
+      models?: Array<{ baseVehicleID: string | number; modelDesc: string; makeDesc: string; yearID: number }>;
+    }>(`vehicle/modelsbyyearmake?year=${year}&make=${makeId}&type=0&vehicleGroupID=${VEHICLE_GROUP_ID}`);
+    return r.models ?? [];
+  });
+}
+
+const names = (list: string[]) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+/** The makes sold in a model year, for a picker. */
+export async function listMakes(api: CatalogApi, year: number): Promise<string[]> {
+  return names((await makesOf(api, year)).map((m) => m.makeDesc));
+}
+
+/** The models of one make in a model year, for a picker. */
+export async function listModels(api: CatalogApi, year: number, make: string): Promise<string[]> {
+  const found = (await makesOf(api, year)).find((m) => compact(m.makeDesc) === compact(make));
+  return found ? names((await modelsOf(api, year, found.makeID)).map((m) => m.modelDesc)) : [];
+}
+
 export async function identifyByYearMakeModel(
   api: CatalogApi,
   year: number,
@@ -317,26 +348,14 @@ export async function identifyByYearMakeModel(
   if (!Number.isInteger(year) || year < 1960 || year > currentYear + 2) {
     return { status: "not_found", reason: "The model year looks invalid." };
   }
-  const makes = await makesCache.getOrLoad(String(year), async () => {
-    const r = await api.get<{ makes?: Array<{ makeID: number; makeDesc: string }> }>(
-      `vehicle/makesbyyear?id=${year}&vehicleGroupID=${VEHICLE_GROUP_ID}`,
-    );
-    return r.makes ?? [];
-  });
+  const makes = await makesOf(api, year);
   const wantedMake = compact(MAKE_ALIASES[normalize(make)] ?? make);
   const makeMatch =
     makes.find((m) => compact(m.makeDesc) === wantedMake) ??
     makes.find((m) => compact(m.makeDesc).startsWith(wantedMake) || wantedMake.startsWith(compact(m.makeDesc)));
   if (!makeMatch) return { status: "not_found", reason: `No ${make} vehicles found for ${year}.` };
 
-  const models = await modelsCache.getOrLoad(`${year}|${makeMatch.makeID}`, async () => {
-    const r = await api.get<{
-      models?: Array<{ baseVehicleID: string | number; modelDesc: string; makeDesc: string; yearID: number }>;
-    }>(
-      `vehicle/modelsbyyearmake?year=${year}&make=${makeMatch.makeID}&type=0&vehicleGroupID=${VEHICLE_GROUP_ID}`,
-    );
-    return r.models ?? [];
-  });
+  const models = await modelsOf(api, year, makeMatch.makeID);
   const wantedModel = compact(model);
   const exact = models.filter((m) => compact(m.modelDesc) === wantedModel);
   const partial = models.filter(
