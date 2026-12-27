@@ -221,12 +221,16 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, embe
   /** The fleet ledger and the timing table are wide: they take the whole panel. */
   const [wide, setWide] = useState(false);
   const [book, setBook] = useState(false);
+  const [folded, setFolded] = useState(false);
   /** Moves on when the customer book closes: the open order reads its customer again. */
   const [booked, setBooked] = useState(0);
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
-        <b className="mr-auto text-base">🧾 工单</b>
+        <b className="text-base">🧾 工单</b>
+        <button type="button" aria-pressed={folded} onClick={() => setFolded((v) => !v)} className={`${btn} mr-auto hidden md:inline-block`}>
+          {folded ? "显示列表" : "收起列表"}
+        </button>
         {!embedded && (
           <>
             <button type="button" onClick={() => setBook(true)} className={btn}>
@@ -241,7 +245,7 @@ export function RepairOrdersPanel({ onClose, isOwner, openId, page = false, embe
       {/* Every order on the left, the open one beside it; a phone shows one at a time. */}
       <div className="relative flex min-h-0 flex-1">
         {book && <CustomerBook isOwner={isOwner} onClose={() => (setBook(false), setBooked((n) => n + 1))} />}
-        <div className={`${selected && !wide ? "hidden md:block" : "block"} ${wide ? "w-full" : "w-full md:w-80 md:shrink-0 md:border-r md:border-ink-100"} overflow-y-auto`}>
+        <div className={`${selected && !wide ? (folded ? "hidden" : "hidden md:block") : "block"} ${wide ? "w-full" : "w-full md:w-80 md:shrink-0 md:border-r md:border-ink-100"} overflow-y-auto`}>
           <OrderList onOpen={select} selected={selected} refresh={refresh} onWide={setWide} isOwner={isOwner} onShelved={(id) => id === selected && select(null)} />
         </div>
         {!wide && (
@@ -756,6 +760,10 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   const [aiText, setAiText] = useState("");
   const [target, setTarget] = useState("");
   const [tab, setTab] = useState<"lines" | "money" | "history">("lines");
+  /** The less used actions, folded under the header. */
+  const [more, setMore] = useState(false);
+  /** Customer and car: open while they are still being filled in, else one line. */
+  const [opened, setDetailsOpen] = useState<boolean | null>(null);
   const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
   const loaded = useRef(false);
   const [customer, setCustomer] = useState<CustomerRecord | null>(null);
@@ -880,6 +888,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   }
 
   const saved = current(order);
+  const detailsOpen = opened ?? isNew;
+  const reply = customerAnswer(order);
   const docDirty = !sameDoc(doc, saved.doc);
   const headerDirty = JSON.stringify(header) !== JSON.stringify(headerOf(order));
   const dirty = docDirty || headerDirty;
@@ -1127,6 +1137,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
 
   return (
     <fieldset data-testid="order-editor" disabled={saving} className="min-w-0">
+      {/* Saving and what came of it stay in sight however far down the order is scrolled. */}
+      <div className="sticky top-0 z-10 bg-white">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={onBack} className={`${btn} md:hidden`}>
@@ -1163,24 +1175,38 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               </select>
             </label>
           )}
-        </div>
-      </header>
-
-      {!isNew && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-100 px-4 py-2">
-          {order.source.startsWith("conversation:") && links.onConversation && (
-            <button type="button" onClick={() => links.onConversation!(order.source.slice("conversation:".length))} className={btn}>
-              ← 回到对话
+          {!isNew && !shelf && (
+            <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={btn}>
+              ✉ 发给客人
             </button>
           )}
-          {links.onParts && !locked && (
-            <button type="button" onClick={() => links.onParts!(header.vin, id)} className={btn}>
-              🔩 给这台车查零件
+          {!locked && (
+            <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
+              {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}
+            </button>
+          )}
+          {!isNew && (
+            <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className={btn}>
+              更多 ⋯
+            </button>
+          )}
+        </div>
+      </header>
+      {!locked && (dirty || needsReason || past.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2">
+          <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason ? "修改原因（必填）" : "这次改了什么（选填）"} className={`${input} min-w-0 flex-1`} />
+          {past.length > 0 && (
+            <button type="button" onClick={undo} className={btn}>
+              撤销一步
+            </button>
+          )}
+          {dirty && (
+            <button type="button" onClick={() => change(saved.doc, headerOf(order))} className={btn}>
+              撤销修改
             </button>
           )}
         </div>
       )}
-
       {(error || info) && (
         <p role={error ? "alert" : "status"} className={`mx-4 mt-3 rounded-lg px-3 py-2 ${error ? "bg-[color:var(--cm-bad-bg)] text-[color:var(--cm-bad)]" : "bg-[color:var(--cm-ok-bg)] text-[color:var(--cm-ok)]"}`}>
           {error || info}
@@ -1191,6 +1217,37 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           )}
         </p>
       )}
+      </div>
+
+      {!isNew && (
+        <div hidden={!more} data-testid="order-more" className="space-y-3 border-b border-ink-100 bg-[color:var(--cm-accent-soft)] px-4 py-3">
+          {order.source.startsWith("conversation:") && links.onConversation && (
+            <button type="button" onClick={() => links.onConversation!(order.source.slice("conversation:".length))} className={btn}>
+              ← 回到对话
+            </button>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["estimate", "估价单 PDF"],
+              ["invoice", "发票 PDF"],
+              ["receipt", "收据 PDF"],
+            ] as const
+          ).map(([kind, label]) => (
+            <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
+              {pdfBusy === kind ? "生成中…" : label}
+            </button>
+          ))}
+          {!shop.gstNumber && <span className="self-center text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
+        </div>
+          {!order.fleet && (
+            <div className="-mx-4">
+              <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
+            </div>
+          )}
+        </div>
+      )}
+      {order.fleet && <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />}
 
       {shelf && (
         <p className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[color:var(--cm-warn-bg)] px-3 py-2 text-[color:var(--cm-warn)]">
@@ -1211,14 +1268,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           </button>
         </p>
       )}
-      {!isNew && (
-        <>
-          <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
-          {!shelf && <ApprovalBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />}
-          {!shelf && <PayBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />}
-        </>
-      )}
-
       {awaiting && customerFailed && (
         <p role="alert" className="mx-4 mt-3 flex flex-wrap items-center gap-2 text-[color:var(--cm-bad)]">
           客户资料没读到，读到之前不能加明细。
@@ -1232,7 +1281,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           )}
         </p>
       )}
-      {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
       {/* Corrected in the customer book: this order keeps its own copy until staff say otherwise. */}
       {booked > 0 && record && !locked && JSON.stringify(fromRecord(record)) !== JSON.stringify(header) && (
         <p className="mx-4 mt-2 flex flex-wrap items-center gap-2 text-xs text-[color:var(--cm-warn)]">
@@ -1243,6 +1291,12 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </p>
       )}
 
+      <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="border-b border-ink-100">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2">
+          <span>{[header.customerName || "还没选客户", header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer} km`].filter(Boolean).join(" · ")}</span>
+          <span className="text-xs text-ink-500">客户与车辆详情</span>
+        </summary>
+      {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("odometer", "里程")}
         {field("technician", "技师")}
@@ -1264,11 +1318,13 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       </details>
       {header.vehicleId && !locked && <VehicleHistory vehicleId={header.vehicleId} currentId={order.id} onCopy={copyJobs} />}
 
+      </details>
+
       <nav className="flex gap-1 border-b border-ink-100 px-4" aria-label="工单内容">
         {!isNew && (
           [
-            ["lines", "明细和价格"],
-            ["money", `收款${order.payments.length ? `（${order.payments.length}）` : ""}`],
+            ["lines", "明细和报价"],
+            ["money", `确认与收款${order.payments.length ? `（${order.payments.length}）` : ""}${reply ? (reply.approved ? " · 客人已批准" : " · 客人没同意") : ""}`],
             ["history", `历史（${order.versions.length} 版）`],
           ] as const
         ).map(([key, label]) => (
@@ -1316,66 +1372,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               </div>
             </div>
           )}
-          {!locked && (
-            <div role="group" aria-label="改价" className="rounded-xl border border-[color:var(--cm-line)] bg-[color:var(--cm-accent-soft)] p-3">
-              <p className="mb-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价：填谈好的总价，或用一句话说；逐行修改直接改下面的表格</p>
-                <div className="mb-2 flex items-center gap-2">
-                  <label htmlFor="order-target" className="text-xs text-ink-600">
-                    客人谈好总共（含税）$
-                  </label>
-                  <input id="order-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-24 text-right`} />
-                  <button type="button" onClick={applyTarget} disabled={!target} className={btn}>
-                    倒推
-                  </button>
-                </div>
-              {!isNew && (
-            <form onSubmit={(e) => void propose(e)}>
-              <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
-                🤖 用一句话改：例如“打九折”“工时减半”“去掉第 2 行”“机油加一瓶 $15”
-              </label>
-              <div className="mt-2 flex gap-2">
-                <input id="order-ask" value={ask} onChange={(e) => setAsk(e.target.value)} className={`${input} min-w-0 flex-1`} placeholder="要怎么改？" />
-                <button type="submit" disabled={busy || !ask.trim()} className={primary}>
-                  {busy ? "想一下…" : "让 AI 改"}
-                </button>
-              </div>
-              {aiText && <p className="mt-2 text-[color:var(--cm-ink)]">{aiText}</p>}
-              {proposal && (
-                <div data-testid="order-proposal" className="mt-2 rounded-lg border border-[color:var(--cm-line)] bg-white p-3">
-                  <p className="font-semibold">{proposal.summary || "改动如下"}</p>
-                  <p className="mt-1 tabular-nums">
-                    合计 {dollars(proposal.before.total)} → <b>{dollars(proposal.after.total)}</b>
-                    <span className="ml-2 text-xs text-ink-500">（税前 {dollars(proposal.before.subtotal)} → {dollars(proposal.after.subtotal)}）</span>
-                  </p>
-                  <ProposalDiff before={doc} after={proposal.doc} />
-                  {proposal.needsOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
-                  <div className="mt-2 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (customerUnknown()) return;
-                        change(retax(proposal.doc, record));
-                        setNote(proposal.summary || ask);
-                        setProposal(null);
-                        setAiText("");
-                        setAsk("");
-                        setInfo("已改到下面的表格里，核对后点“保存”");
-                      }}
-                      className={primary}
-                    >
-                      应用到表格
-                    </button>
-                    <button type="button" onClick={() => setProposal(null)} className={btn}>
-                      不要
-                    </button>
-                  </div>
-                </div>
-              )}
-            </form>
-              )}
-            </div>
-          )}
-
           <div className="overflow-x-auto">
             <table className="w-full min-w-[46rem] text-left">
               <thead className="border-b border-ink-200 text-xs text-ink-500">
@@ -1442,15 +1438,35 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               <button type="button" onClick={addJob} className={primary}>
                 + 维修项目
               </button>
-              {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
-                <button key={kind} type="button" onClick={() => addLine(kind)} className={btn}>
-                  + {KIND_LABEL[kind]}
+              <details className="relative">
+                <summary className={`${btn} cursor-pointer list-none`}>+ 一行 ▾</summary>
+                <div onClick={(e) => e.currentTarget.parentElement!.removeAttribute("open")} className="absolute left-0 z-20 mt-1 flex w-40 flex-col items-start gap-1 rounded-lg border border-ink-200 bg-white p-2 shadow-lg">
+                  {(["part", "labor", "fee", "discount"] as LineKind[]).map((kind) => (
+                    <button key={kind} type="button" onClick={() => addLine(kind)} className={btn}>
+                      + {KIND_LABEL[kind]}
+                    </button>
+                  ))}
+                  <a href="https://my.alldata.com" target="_blank" rel="noreferrer" className={btn}>
+                    打开 ALLDATA ↗
+                  </a>
+                </div>
+              </details>
+              {!isNew && links.onParts && (
+                <button type="button" onClick={() => links.onParts!(header.vin, id)} className={btn}>
+                  🔩 给这台车查零件
                 </button>
-              ))}
-              <a href="https://my.alldata.com" target="_blank" rel="noreferrer" className={btn}>
-                打开 ALLDATA ↗
-              </a>
-              <span className="ml-2 text-xs text-ink-500">整单税：</span>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="w-full sm:max-w-xl">
+          {!locked && (
+            <details className="rounded-xl border border-[color:var(--cm-line)]">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价和税</summary>
+            <div role="group" aria-label="改价" className="rounded-b-xl bg-[color:var(--cm-accent-soft)] p-3">
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-ink-500">整单税：</span>
               <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: true, pst: true })) })} className={btn}>
                 全收
               </button>
@@ -1460,52 +1476,79 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               <button type="button" onClick={() => change({ ...doc, lines: doc.lines.map((l) => setTax(l, { gst: false, pst: false })) })} className={btn}>
                 全免
               </button>
-            </div>
-          )}
-
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
-            {!locked ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input aria-label="这次修改的说明" value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsReason ? "修改原因（必填）" : "这次改了什么（选填）"} className={`${input} w-56`} />
-                  <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
-                    {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}
-                  </button>
-                  {past.length > 0 && (
-                    <button type="button" onClick={undo} className={btn}>
-                      撤销一步
-                    </button>
-                  )}
-                  {dirty && (
-                    <button type="button" onClick={() => change(saved.doc, headerOf(order))} className={btn}>
-                      撤销修改
-                    </button>
-                  )}
-                </div>
               </div>
-            ) : (
-              <span />
-            )}
+              <p className="mb-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价：填谈好的总价，或用一句话说；逐行修改直接改下面的表格</p>
+                <div className="mb-2 flex items-center gap-2">
+                  <label htmlFor="order-target" className="text-xs text-ink-600">
+                    客人谈好总共（含税）$
+                  </label>
+                  <input id="order-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-24 text-right`} />
+                  <button type="button" onClick={applyTarget} disabled={!target} className={btn}>
+                    倒推
+                  </button>
+                </div>
+              {!isNew && (
+            <form onSubmit={(e) => void propose(e)}>
+              <label htmlFor="order-ask" className="text-xs font-semibold text-[color:var(--cm-accent-d)]">
+                🤖 用一句话改：例如“打九折”“工时减半”“去掉第 2 行”“机油加一瓶 $15”
+              </label>
+              <div className="mt-2 flex gap-2">
+                <input id="order-ask" value={ask} onChange={(e) => setAsk(e.target.value)} className={`${input} min-w-0 flex-1`} placeholder="要怎么改？" />
+                <button type="submit" disabled={busy || !ask.trim()} className={primary}>
+                  {busy ? "想一下…" : "让 AI 改"}
+                </button>
+              </div>
+              {aiText && <p className="mt-2 text-[color:var(--cm-ink)]">{aiText}</p>}
+              {proposal && (
+                <div data-testid="order-proposal" className="mt-2 rounded-lg border border-[color:var(--cm-line)] bg-white p-3">
+                  <p className="font-semibold">{proposal.summary || "改动如下"}</p>
+                  <p className="mt-1 tabular-nums">
+                    合计 {dollars(proposal.before.total)} → <b>{dollars(proposal.after.total)}</b>
+                    <span className="ml-2 text-xs text-ink-500">（税前 {dollars(proposal.before.subtotal)} → {dollars(proposal.after.subtotal)}）</span>
+                  </p>
+                  <ProposalDiff before={doc} after={proposal.doc} />
+                  {proposal.needsOwner && <p className="mt-1 text-xs font-semibold text-[color:var(--cm-warn)]">降价达到 $50 或 10%，要老板账号才能保存。</p>}
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (customerUnknown()) return;
+                        change(retax(proposal.doc, record));
+                        setNote(proposal.summary || ask);
+                        setProposal(null);
+                        setAiText("");
+                        setAsk("");
+                        setInfo("已改到下面的表格里，核对后点“保存”");
+                      }}
+                      className={primary}
+                    >
+                      应用到表格
+                    </button>
+                    <button type="button" onClick={() => setProposal(null)} className={btn}>
+                      不要
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+              )}
+            </div>
+            </details>
+          )}
+            </div>
             <TotalsBox totals={totals} paid={paid} onAgree={locked ? undefined : agreeSubtotal} />
           </div>
 
-          <div hidden={isNew} className="flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
-            {(
-              [
-                ["estimate", "估价单 PDF"],
-                ["invoice", "发票 PDF"],
-                ["receipt", "收据 PDF"],
-              ] as const
-            ).map(([kind, label]) => (
-              <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
-                {pdfBusy === kind ? "生成中…" : label}
-              </button>
-            ))}
-            {!shop.gstNumber && <span className="self-center text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
-          </div>
         </div>
       )}
 
+      {/* Kept mounted: a link just made is shown only once, and must survive a look at another tab. */}
+      {!isNew && !shelf && (
+        <div hidden={tab !== "money"}>
+          <ApprovalBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
+          <PayBox order={order} busy={busy} keptWork={keptWork} onAnswer={take} onSend={setOutgoing} />
+        </div>
+      )}
       {tab === "money" && order.fleet && <p className="mx-4 mt-3 rounded-lg bg-[color:var(--cm-accent-soft)] px-3 py-2 text-xs text-[color:var(--cm-accent-d)]">车队内部单不用收款，完工后直接结单，成本记在这辆车的账本上。</p>}
       {tab === "money" && !order.fleet && links.onCouponCheck && (
         <div className="px-4 pt-3">
@@ -1546,13 +1589,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             ))}
           </ul>
         </div>
-      )}
-      {!isNew && !shelf && (
-        <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 bg-white px-4 py-2">
-          <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={primary}>
-            ✉ 发给客人
-          </button>
-        </footer>
       )}
       {outgoing && order && (
         <SendWindow
