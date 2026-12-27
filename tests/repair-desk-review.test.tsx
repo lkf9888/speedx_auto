@@ -89,8 +89,11 @@ describe("the order desk", () => {
     const { order } = await send<{ order: Order }>("/api/workbench/orders", { header: { customerName: "A" }, doc: oneLine() });
     const user = userEvent.setup();
     render(<RepairOrdersPanel onClose={() => {}} isOwner openId={order.id} />);
-    await user.click(await screen.findByRole("button", { name: "生成批准链接" }));
+    await user.click(await screen.findByRole("button", { name: "确认与收款" }));
+    await user.click(screen.getByRole("button", { name: "生成批准链接" }));
     await screen.findByLabelText("客人批准链接");
+    // The link is shown only once: a look at another tab keeps it.
+    await user.click(screen.getByRole("button", { name: "明细和报价" }));
     await user.click(screen.getByText("单上印的客人和车辆信息"));
     const name = screen.getByLabelText("客人");
     await user.clear(name);
