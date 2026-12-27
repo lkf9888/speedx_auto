@@ -6,9 +6,11 @@
  *   POST {id?, customer?, vehicleId?, vehicle?}
  *        create or update a customer, a vehicle of theirs, or both at once
  *   POST {action:"merge", fromId, toId} | {action:"move_vehicle", vehicleId, toId}   owner only
+ *   POST {action:"delete", id} | {action:"delete_vehicle", id, vehicleId}            owner only, 30 days in 删除记录
  */
 import type { StaffUser } from "@/lib/workbench/access";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { getTrashStore, type TrashStore } from "@/lib/workbench/trash";
 import { readCustomer, readVehicle, type CustomerRecord } from "./customers";
 import { OrderError, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
@@ -16,6 +18,8 @@ import { getOrderStore } from "./store-access";
 export interface CustomersDeps {
   user: (request: Request) => Promise<StaffUser | null>;
   store: () => OrderStore | null;
+  /** 删除记录; the shared one when left out. */
+  trash?: TrashStore | null;
 }
 
 const defaultDeps: CustomersDeps = { user: (request) => signedInStaff(request.headers), store: () => getOrderStore() };
@@ -51,6 +55,26 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
       console.info("repair customers", JSON.stringify({ action: body.action, by: user.email, to, from: text(body.fromId) || undefined, vehicle: text(body.vehicleId) || undefined }));
       return json({ customer: record });
     }
+    if (body && (body.action === "delete" || body.action === "delete_vehicle")) {
+      if (user.role !== "owner") return json({ error: "forbidden", message: "只有老板账号能删除客户和车辆" }, 403);
+      const trash = deps.trash === undefined ? getTrashStore() : deps.trash;
+      if (!trash) return json({ error: "config", message: "删除记录的存储还没接好，没有删除" }, 503);
+      const record = await store.getCustomer(typeof body.id === "string" ? body.id : "");
+      if (!record?.active) return missing();
+      const who = record.name || record.phone;
+      // The entry is written first: nothing leaves the lists without a way back.
+      if (body.action === "delete") {
+        await trash.add({ kind: "customer", id: record.id, label: [who, record.name && record.phone].filter(Boolean).join(" · "), by: user.email });
+        await store.saveCustomer({ ...record, active: false }, user.email, record.id);
+      } else {
+        const car = record.vehicles.find((v) => v.id === body.vehicleId);
+        if (!car) return missing();
+        await trash.add({ kind: "vehicle", id: car.id, label: `${[car.description, car.plate, car.vin].filter(Boolean).join(" · ")}（${who}）`, by: user.email, data: car });
+        await store.saveVehicle(record.id, { ...car, active: false }, user.email, car.id);
+      }
+      console.info("repair customers", JSON.stringify({ action: body.action, by: user.email, id: record.id, vehicle: body.vehicleId }));
+      return json({ customer: await store.getCustomer(record.id) });
+    }
     if (!body || typeof body !== "object" || (!body.customer && !body.vehicle)) return json({ error: "invalid" }, 400);
     let id = typeof body.id === "string" ? body.id : "";
     // Both are checked before either is written, so a bad vehicle doesn't leave a half-made customer.
@@ -63,12 +87,15 @@ export async function handleCustomers(request: Request, deps: CustomersDeps = de
     if (vehicle && vehicleId && !(await store.getCustomer(id))?.vehicles.some((v) => v.id === vehicleId)) return missing();
     let record: CustomerRecord | null = null;
     if (customer) {
-      record = await store.saveCustomer(customer.customer, user.email, id || undefined);
+      // Saving never deletes or revives: that is what delete and 删除记录 are for.
+      const before = id ? await store.getCustomer(id) : null;
+      if (before && !before.active) return json({ error: "invalid", message: "这位客户已删除或已合并，先到设置的删除记录里恢复" }, 400);
+      record = await store.saveCustomer({ ...customer.customer, active: true }, user.email, id || undefined);
       if (!record) return missing();
       id = record.id;
     }
     if (vehicle) {
-      record = await store.saveVehicle(id, vehicle.vehicle, user.email, vehicleId);
+      record = await store.saveVehicle(id, { ...vehicle.vehicle, active: true }, user.email, vehicleId);
       if (!record) return missing();
     }
     return json({ customer: record });

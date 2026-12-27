@@ -14,6 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { MessagesClient } from "@/lib/repair-chat/agent";
 import type { StaffUser } from "@/lib/workbench/access";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { getTrashStore, type TrashStore } from "@/lib/workbench/trash";
 import { proposeOrderEdit, scrubDocForAi, scrubForAi, type OrderEditProposal } from "./ai";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
 import { applyOps } from "./ops";
@@ -57,6 +58,8 @@ export interface OrdersDeps {
   propose: (doc: OrderDoc, message: string) => Promise<OrderEditProposal>;
   shop: () => { gstNumber: string };
   log: (entry: Record<string, unknown>) => void;
+  /** 删除记录; the shared one when left out, null for none. */
+  trash?: TrashStore | null;
   /** The clock for link expiry; the real one when left out. */
   now?: () => Date;
   /** Clover is set up, so pay links work; read from the environment when left out. */
@@ -422,6 +425,19 @@ async function emailBill(request: Request, id: string, body: Record<string, unkn
   return json({ order, shop: deps.shop(), sent: !!mailer, ...(mailer ? {} : { preview: { to, subject, text, attached: !!raw } }) });
 }
 
+/** Keeps 删除记录 in step. The order is already saved either way, so a failure here is only logged. */
+async function listDeleted(order: Order, action: "delete" | "restore", by: string, deps: OrdersDeps) {
+  const trash = deps.trash === undefined ? getTrashStore() : deps.trash;
+  if (!trash) return;
+  try {
+    const label = [orderNo(order.number), order.customerName || order.customerPhone, order.plate || order.vehicle].filter(Boolean).join(" · ");
+    if (action === "delete") await trash.add({ kind: "order", id: order.id, label, by });
+    else await trash.drop("order", order.id);
+  } catch (error) {
+    console.error("repair orders: trash list not updated", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+  }
+}
+
 export async function handleOrder(request: Request, id: string, deps: OrdersDeps = defaultDeps): Promise<Response> {
   const ok = await guard(request, deps);
   if (ok instanceof Response) return ok;
@@ -502,6 +518,7 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
     }
     const order = await s.change(id, user.email, holding(decide(body.action, body, user), deps.now?.() ?? new Date()));
     deps.log({ action: body.action, by: user.email, number: order.number, version: order.version, total: current(order).totals.total, paid: paidCents(order.payments) });
+    if (body.action === "delete" || body.action === "restore") await listDeleted(order, body.action, user.email, deps);
     return json({ order, shop: deps.shop() });
   } catch (error) {
     return fail(error);

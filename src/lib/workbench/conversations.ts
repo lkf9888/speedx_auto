@@ -286,14 +286,31 @@ export class ConversationStore {
     });
   }
 
-  async remove(id: string): Promise<void> {
+  /** `keep` saves a copy (删除记录) before the chat leaves the list; if it fails, nothing is deleted. */
+  async remove(id: string, keep?: (conversation: Conversation) => Promise<void>): Promise<void> {
+    await this.locks.get(id);
     const map = await this.all();
     const conversation = map.get(id);
     if (!conversation) throw new ConversationError("That conversation no longer exists.", "not_found");
+    await keep?.(structuredClone(conversation));
     await this.kv.delete(PREFIX + id);
     map.delete(id);
     this.pending.delete(id);
     await this.dropShares(conversation);
+  }
+
+  /** A deleted chat back in the list. Its share links stay cancelled. */
+  async restore(conversation: Conversation, by: string): Promise<void> {
+    await this.change(
+      conversation.id,
+      by,
+      () => {
+        const back = structuredClone(conversation);
+        delete back.shares;
+        return back;
+      },
+      true,
+    );
   }
 
   /** A deleted conversation's share links stop working too (their cancel button went with it). */
