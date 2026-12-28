@@ -209,7 +209,7 @@ describe("the connection panel", () => {
 
     bridge.installed = false;
     render(<ConnectionStatus onClose={() => {}} />);
-    await waitFor(() => expect(screen.getByTestId("source-alldata")).toHaveTextContent("没装 SPEEDX ALLDATA 扩展"));
+    await waitFor(() => expect(screen.getByTestId("source-alldata")).toHaveTextContent("没装 FIXDESK 扩展"));
   });
 
   it("puts a red dot on the header button from the last report, and updates it when the panel re-checks", async () => {

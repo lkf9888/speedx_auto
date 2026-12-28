@@ -133,7 +133,7 @@ const WESTCAN_FRESH_MS = 60 * 60 * 1000;
 function westcanErrorText(error: unknown): string {
   // Extensions from before Westcan answer "unknown operation".
   if (error instanceof BridgeError && error.code === "bad_request" && /unknown operation/.test(error.message)) {
-    return "这台电脑的 SPEEDX 扩展是旧版本：到 chrome://extensions 找到“SPEEDX ALLDATA 助手”点刷新，再重试。";
+    return "这台电脑的 FIXDESK 扩展是旧版本：到 chrome://extensions 找到“FIXDESK”点刷新，再重试。";
   }
   if (error instanceof BridgeError) return bridgeErrorText(error);
   return "Westcan 结果没保存上，请重试。";
@@ -1075,7 +1075,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </p>
                 <p className="mt-2">会话保存在云端，全店共用：所有员工都能看到每个会话，每条消息会显示是谁发的，换电脑、换浏览器也不会丢。每个会话互不影响；双击会话名或点 ✎ 可以改名。每张报价单下面的“复制客户报价”只包含客户价。</p>
                 <p className="mt-2">
-                  报价确定后说“开 ALLDATA 估价单”，会生成草稿，核对后点按钮在 ALLDATA 建单并打开 PDF 打印；历史单据和收据在右上角“ALLDATA 单据”里找。（需要这台电脑装好 SPEEDX ALLDATA 助手扩展并登录 ALLDATA。）
+                  报价确定后说“开 ALLDATA 估价单”，会生成草稿，核对后点按钮在 ALLDATA 建单并打开 PDF 打印；历史单据和收据在右上角“ALLDATA 单据”里找。（需要这台电脑装好 FIXDESK扩展并登录 ALLDATA。）
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {STARTERS.map((s) => (

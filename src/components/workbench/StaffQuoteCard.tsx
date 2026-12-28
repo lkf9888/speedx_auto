@@ -176,7 +176,7 @@ export const nexpartCart = (supplier: CartSupplier, name: string, option: Pick<S
       } catch (error) {
         // An extension older than 1.2.0 doesn't know this request.
         const old = error instanceof Error && error.name === "BridgeError" && /unknown operation/i.test(error.message);
-        return { ok: false as const, message: old ? "这台电脑的 SPEEDX 扩展版本太旧，请更新到 1.2.0（见扩展的 README），再试。" : bridgeErrorText(error) };
+        return { ok: false as const, message: old ? "这台电脑的 FIXDESK 扩展版本太旧，请更新到 1.2.0（见扩展的 README），再试。" : bridgeErrorText(error) };
       }
     }}
   />
@@ -210,7 +210,7 @@ export function RockAutoCartButton({ brand, partNumber, qty, price }: { brand: s
           return { ok: false as const, message: ROCKAUTO_NOTE[result.status] };
         } catch (error) {
           const old = error instanceof Error && error.name === "BridgeError" && /unknown operation/i.test(error.message);
-          return { ok: false as const, message: old ? "这台电脑的 SPEEDX 扩展版本太旧，请更新到 1.5.0（见扩展的 README），再试。" : bridgeErrorText(error) };
+          return { ok: false as const, message: old ? "这台电脑的 FIXDESK 扩展版本太旧，请更新到 1.5.0（见扩展的 README），再试。" : bridgeErrorText(error) };
         }
       }}
     />

@@ -1,7 +1,7 @@
 /**
  * An ALLDATA estimate drafted in the workbench. The assistant only drafts:
  * the document is created in ALLDATA by the staff member's own browser (the
- * SPEEDX ALLDATA extension, see extensions/alldata-bridge) when they press
+ * FIXDESK extension, see extensions/alldata-bridge) when they press
  * the button on the draft card. ALLDATA blocks server-side sign-in, so the
  * server never talks to ALLDATA.
  */

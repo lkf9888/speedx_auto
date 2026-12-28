@@ -941,7 +941,7 @@ describe("ALLDATA in the workbench", () => {
     await ask("开 ALLDATA 估价单");
     const card = await screen.findByTestId("alldata-draft");
     await userEvent.click(within(card).getByRole("button", { name: "查找" }));
-    expect(await within(card).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("还没装 SPEEDX ALLDATA 扩展");
+    expect(await within(card).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("还没装 FIXDESK 扩展");
   });
 
   it("finds past documents and opens the invoice PDF", async () => {

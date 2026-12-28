@@ -30,7 +30,7 @@ async function readReport(mode: "due" | "fresh" | "peek"): Promise<StatusReport>
 async function checkAlldata(): Promise<SourceStatus> {
   const started = Date.now();
   const base = { id: "alldata", name: "ALLDATA", purpose: "维修手册、估价单 / 工单 / 发票（经这台电脑的 Chrome 扩展）", checkedAt: started };
-  if (!(await bridgeInstalled())) return { ...base, state: "not_configured", detail: "这台电脑没装 SPEEDX ALLDATA 扩展，或扩展没启用" };
+  if (!(await bridgeInstalled())) return { ...base, state: "not_configured", detail: "这台电脑没装 FIXDESK 扩展，或扩展没启用" };
   try {
     const result = await callAlldata("status", {}, 20_000);
     if (!result.signedIn) return { ...base, state: "down", detail: "扩展正常，但这台电脑的 Chrome 没登录 ALLDATA" };

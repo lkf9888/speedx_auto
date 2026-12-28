@@ -1,4 +1,4 @@
-# SPEEDX ALLDATA 助手（Chrome 扩展）
+# FIXDESK（Chrome 扩展）
 
 让 Fixdesk（repair.speedxrental.com）用**这台电脑上已登录的 ALLDATA** 做三件事：
 

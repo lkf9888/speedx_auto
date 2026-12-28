@@ -2,7 +2,7 @@
  * Westcan Auto Parts sells through Nexpart (3501660.nexpart.com). Its prices
  * and stock are only reachable from a signed-in browser (session cookie and a
  * per-page security token), so the lookup itself runs in the staff member's
- * own Chrome through the SPEEDX extension. This module works out, on the
+ * own Chrome through the FIXDESK extension. This module works out, on the
  * server, which Nexpart vehicle and part category to ask for: Nexpart's make,
  * model and position tables are public static files.
  *
