@@ -38,6 +38,8 @@ describe("parts by known type", () => {
     expect(await staffPartsByName(api("Muffler"), car(1), "Engine Oil", null)).toMatchObject({ status: "not_found" });
     expect(await staffPartsByName(api("Muffler"), car(2), "Wheel Bearing", null)).toMatchObject({ status: "not_found" });
     expect(await staffPartsByName(api("Motor Oil"), car(3), "Engine Oil", null)).toMatchObject({ status: "ok", partName: "Motor Oil" });
+    expect(await staffPartsByName(api("Hood Strut"), car(5), "Strut", null)).toMatchObject({ status: "not_found" });
+    expect(await staffPartsByName(api("Washer Pump Seal"), car(6), "Washer Pump", null)).toMatchObject({ status: "not_found" });
     expect(await staffPartsByName(api("Battery"), car(4), "Battery", null)).toMatchObject({ status: "ok", categoryCode: "X8" });
   });
 

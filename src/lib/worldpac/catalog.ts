@@ -1225,12 +1225,17 @@ export type StaffPartsLookup =
 /** Other words catalogues use for the same thing. Narrower than SYNONYMS, which only ranks. */
 const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["rotor"], sway: ["stabilizer"], stabilizer: ["sway"], serpentine: ["drive"], engine: ["motor"], transmission: ["trans", "at"] };
 
+/** A name with one of these that wasn't asked for is something fitted to the part, not the part: "Hood Strut", "Fender Nut". */
+const ADD_ONS = ["seal", "gasket", "nut", "bolt", "clip", "bulb", "pad", "washer", "mount", "boot", "sensor", "connector", "hood", "cap"];
+
 /** Every word asked for is in the name: "Engine Oil" is not an oil pan, "Wheel Bearing" not a rod bearing. */
 function namesAllOf(query: string, part: PartType): boolean {
   // A fluid is never answered with hardware named after it.
   if (isSoldByVolume(query) && !isSoldByVolume(part.name)) return false;
   // The part's own name: a system's words would let a CV boot answer for a CV axle.
   const named = new Set(tokens(part.name));
+  const asked = new Set(tokens(query));
+  if (ADD_ONS.some((word) => named.has(word) && !asked.has(word))) return false;
   return tokens(query).every((word) => [word, ...(SAME_WORD[word] ?? [])].some((w) => named.has(stem(w))));
 }
 
