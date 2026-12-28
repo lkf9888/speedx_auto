@@ -1225,8 +1225,10 @@ export type StaffPartsLookup =
 /** Other words catalogues use for the same thing. Narrower than SYNONYMS, which only ranks. */
 const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["rotor"], sway: ["stabilizer"], stabilizer: ["sway"], serpentine: ["drive"], engine: ["motor"], transmission: ["trans", "at"] };
 
-/** A name with one of these that wasn't asked for is something fitted to the part, not the part: "Hood Strut", "Fender Nut". */
-const ADD_ONS = ["seal", "gasket", "nut", "bolt", "clip", "bulb", "pad", "washer", "mount", "boot", "sensor", "connector", "hood", "cap"];
+/** Words that can close a name without changing what the thing is: a "Brake Pad Set" is brake pads. */
+const PACKAGING = ["set", "kit", "assembly", "assy"];
+/** A lift support is also called a strut: "Hood Strut" must not answer for the suspension one. */
+const LIDS = ["hood", "tailgate", "liftgate", "trunk"];
 
 /** Every word asked for is in the name: "Engine Oil" is not an oil pan, "Wheel Bearing" not a rod bearing. */
 function namesAllOf(query: string, part: PartType): boolean {
@@ -1234,9 +1236,12 @@ function namesAllOf(query: string, part: PartType): boolean {
   if (isSoldByVolume(query) && !isSoldByVolume(part.name)) return false;
   // The part's own name: a system's words would let a CV boot answer for a CV axle.
   const named = new Set(tokens(part.name));
-  const asked = new Set(tokens(query));
-  if (ADD_ONS.some((word) => named.has(word) && !asked.has(word))) return false;
-  return tokens(query).every((word) => [word, ...(SAME_WORD[word] ?? [])].some((w) => named.has(stem(w))));
+  const same = (word: string) => [word, ...(SAME_WORD[word] ?? [])].map(stem);
+  const asked = tokens(query);
+  // The name's last word says what the thing is: a "Hood Strut" is a strut, a "Strut Bumper" is not.
+  const thing = tokens(part.name).filter((w) => !PACKAGING.includes(w)).pop();
+  if (LIDS.some((lid) => named.has(lid) && !asked.includes(lid))) return false;
+  return asked.every((word) => same(word).some((w) => named.has(w))) && asked.some((word) => same(word).includes(thing ?? ""));
 }
 
 /**
