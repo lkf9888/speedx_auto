@@ -94,8 +94,7 @@ describe("the order desk", () => {
     await screen.findByLabelText("客人批准链接");
     // The link is shown only once: a look at another tab keeps it.
     await user.click(screen.getByRole("button", { name: "明细和报价" }));
-    await user.click(screen.getByText("单上印的客人和车辆信息"));
-    const name = screen.getByLabelText("客人");
+    const name = screen.getByLabelText("姓名");
     await user.clear(name);
     await user.type(name, "B");
     await user.click(screen.getByRole("button", { name: "保存" }));
