@@ -123,7 +123,8 @@ export async function handleAgentOrders(request: Request, deps: AgentDeps = defa
         status: status === "open" || (STATUSES as readonly string[]).includes(status) ? (status as OrderListQuery["status"]) : "",
         limit: 50,
       };
-      return json({ orders: await store.list(query) });
+      // No phone for agents (see agentView).
+      return json({ orders: (await store.list(query)).map(({ customerPhone: _phone, ...order }) => order) });
     }
     if (request.method !== "POST") return json({ error: "method" }, 405);
     const body = await readBody(request);
