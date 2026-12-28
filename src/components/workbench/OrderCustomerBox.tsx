@@ -261,6 +261,19 @@ export function OrderCustomerBox({
       });
   }
 
+  /** The car is already saved, only without its plate: put the plate on it instead of adding a second record. */
+  async function fillPlate(car: Vehicle) {
+    const clickedOn = identity;
+    dropLookup();
+    setBusy(true);
+    const answer = await call("/api/workbench/customers", { id: customer!.id, vehicleId: car.id, vehicle: { description: car.description || form.description, plate: form.plate, vin: car.vin || form.vin, odometer: car.odometer } });
+    setBusy(false);
+    const saved = answer.customer;
+    if (!saved) return setError(answer.message ?? "没存上");
+    if (identityNow.current !== clickedOn) return setError("车牌已补上；单子上的客户或车辆已经换了，没有套用");
+    pick(saved, saved.vehicles.find((v) => v.id === car.id) ?? null);
+  }
+
   async function save(addAnyway = false) {
     const same = mode === "car" && !addAnyway ? sameCarAs(customer!.vehicles, form.plate, form.vin) : undefined;
     if (same) return setWarned(true);
@@ -509,6 +522,11 @@ export function OrderCustomerBox({
           {twin && mode === "car" && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-[color:var(--cm-warn)]">
               这位客户已经有同车牌或 VIN 的车：{carName(twin)}
+              {!twin.plate && form.plate.trim() && (
+                <button type="button" disabled={busy} onClick={() => void fillPlate(twin)} className={primary}>
+                  把车牌 {form.plate.trim().toUpperCase()} 补到这辆车
+                </button>
+              )}
               <button type="button" onClick={() => pick(customer!, twin)} className={btn}>
                 用这辆
               </button>
@@ -789,7 +807,7 @@ export function CustomerBook({
                         <li key={v.id} className="flex flex-col items-start">
                           <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className={`w-full flex-1 rounded-lg border p-3 text-left ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-100 hover:bg-slate-50"}`}>
                             <b className="block">{v.description || "车型没填"}</b>
-                            <span className="block text-xs text-ink-600">车牌 {v.plate || "—"} · VIN {v.vin || "—"}</span>
+                            <span className="block text-xs text-ink-600">车牌 {v.plate || "未登记"} · VIN {v.vin || "—"}</span>
                             {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
                           </button>
                           <span className="mt-1 flex flex-wrap gap-3 text-xs">
