@@ -56,7 +56,7 @@ export function PaymentStrip({ payments, balance, canTake, unsaved, busy, startO
   if (!take && !shown.length) return null;
 
   return (
-    <section aria-label="收款记录" className="space-y-1.5 rounded-xl border border-ink-200 p-3">
+    <section aria-label="收款记录" className="space-y-1.5 border-t border-ink-100 pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">收款记录</h3>
         {take && !open && (

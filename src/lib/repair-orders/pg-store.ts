@@ -362,6 +362,7 @@ export class PgOrderStore implements OrderStore {
         number: r.number,
         status: r.status,
         customerName: r.customer_name,
+        customerPhone: r.customer_phone,
         vehicle: r.vehicle,
         plate: r.plate,
         vin: r.vin,

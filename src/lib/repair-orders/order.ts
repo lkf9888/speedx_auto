@@ -143,6 +143,7 @@ export interface OrderSummary {
   number: number;
   status: OrderStatus;
   customerName: string;
+  customerPhone: string;
   vehicle: string;
   plate: string;
   vin: string;
