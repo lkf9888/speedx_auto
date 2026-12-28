@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { SupplierBadge } from "./PartsTable";
+import { NO_SIZE, readSize, sizeText, TireSizeInput } from "./TireSizeInput";
 import { makeLine, type OrderLine } from "@/lib/repair-orders/doc";
 import { optionLinks } from "@/lib/workbench/links";
 import type { TireRow } from "@/lib/workbench/tires-http";
@@ -46,7 +47,8 @@ export function tireLines(t: TireRow, qty: number): OrderLine[] {
 
 /** 轮胎查询: by sidewall size, or by car → its factory sizes → every supplier's tires in one list. */
 export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...lines: OrderLine[]) => void }) {
-  const [size, setSize] = useState("");
+  const [entry, setEntry] = useState(NO_SIZE);
+  const size = sizeText(entry);
   const [season, setSeason] = useState("any");
   const [qty, setQty] = useState("4");
   const [brand, setBrand] = useState("");
@@ -133,10 +135,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
         }}
         className="flex flex-wrap items-end gap-2"
       >
-        <label className="flex flex-col gap-0.5 text-xs text-ink-600">
-          轮胎尺寸
-          <input value={size} onChange={(e) => (searched.current++, setBusy(false), setFound(null), setError(""), setSize(e.target.value))} placeholder="如 225/65R17" className={`${input} w-56 uppercase`} />
-        </label>
+        <TireSizeInput value={entry} onChange={(next) => (searched.current++, setBusy(false), setFound(null), setError(""), setEntry(next))} />
         <label className="flex flex-col gap-0.5 text-xs text-ink-600">
           季节
           <select
@@ -158,7 +157,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
           条数
           <input value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value)} className={`${input} w-14 text-center`} />
         </label>
-        <button type="submit" disabled={busy || !size.trim()} className={primary}>
+        <button type="submit" disabled={busy || !size} className={primary}>
           {busy ? "查询中…" : "查轮胎"}
         </button>
       </form>
@@ -214,7 +213,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
                   key={s.size}
                   type="button"
                   onClick={() => {
-                    setSize(s.size);
+                    setEntry(readSize(s.size) ?? NO_SIZE);
                     void search(s.size);
                   }}
                   className={btn}
