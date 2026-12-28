@@ -9,6 +9,7 @@ import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { etaLabel } from "./quote";
 import { signedInStaff } from "./staff-roster";
+import { knownPartTypes } from "./part-types";
 import { nexpartCategory } from "./westcan";
 
 export interface PartsDeps {
@@ -52,6 +53,10 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
     };
     if (!name) return json(car);
     const parts = await staffPartsByName(api, lookup.vehicle, name, position);
+    const ids = knownPartTypes(name, position);
+    const nexpartIds = ids.map((id) => `N${id}`).join(",");
+    // A known kind of part is still asked of Westcan and Lordco when WorldPac has none.
+    if (parts.status !== "ok" && ids.length) return json({ ...car, parts: { name, categoryCode: `N${ids[0]}`, nexpartType: nexpartIds, options: [] } });
     if (parts.status !== "ok") return json({ ...car, parts: null, similar: parts.similar });
     return json({
       ...car,
@@ -59,9 +64,11 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
         name: parts.partName,
         categoryCode: parts.categoryCode,
         // What Westcan and Lordco are asked for.
-        nexpartType: nexpartCategory(parts, parts.categoryCode),
+        nexpartType: ids.length ? nexpartIds : nexpartCategory(parts, parts.categoryCode),
         options: parts.options.map((o) => ({
           brand: o.brand,
+          // The cart re-reads the part under its own category.
+          categoryCode: typeof o.fields?.categoryCode === "string" ? o.fields.categoryCode : undefined,
           partNumber: o.partNumber,
           // The series is often already written at the end of the description.
           description: [o.description, o.description.includes(o.series) ? "" : o.series].filter(Boolean).join(" · "),

@@ -12,6 +12,8 @@
  * None of these calls touch speedDIAL's vehicle or search history endpoints,
  * so chatbot lookups do not clutter the shop's own speedDIAL history.
  */
+import { PART_NAMES } from "@/lib/workbench/part-names";
+import { knownPartTypes } from "@/lib/workbench/part-types";
 import { TtlCache } from "./cache";
 import { LABOR } from "@/lib/pricing/rules";
 
@@ -1222,6 +1224,17 @@ export type StaffPartsLookup =
   | { status: "ok"; partName: string; categoryCode: string; options: StaffPartOption[] }
   | { status: "not_found"; similar: string[] };
 
+/** Other words catalogues use for the same thing. Narrower than SYNONYMS, which only ranks. */
+const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["rotor"], sway: ["stabilizer"], stabilizer: ["sway"], serpentine: ["drive"] };
+
+/** Every word asked for is in the name: "Engine Oil" is not an oil pan, "Wheel Bearing" not a rod bearing. */
+function namesAllOf(query: string, part: PartType): boolean {
+  // A fluid is never answered with hardware named after it.
+  if (isSoldByVolume(query) && !isSoldByVolume(part.name)) return false;
+  const named = new Set(tokens(`${part.system} ${part.name}`));
+  return tokens(query).every((word) => [word, ...(SAME_WORD[word] ?? [])].some((w) => named.has(stem(w))));
+}
+
 /**
  * Staff only: price a part type with no labor operation behind it (rotors on
  * cars whose labor guide has no rotor job, a strut when the strut job's part
@@ -1261,16 +1274,28 @@ export async function staffPartsByName(
   query: string,
   position: string | null,
 ): Promise<StaffPartsLookup> {
+  const ids = knownPartTypes(query, position);
+  if (ids.length) {
+    // A code this car has nothing under, or WorldPac won't take, falls back to the catalogue below.
+    const options = await pricedParts(api, vehicle, ids.map((id) => `N${id}`), position).catch(() => []);
+    if (options.length) return { status: "ok", partName: PART_NAMES.find((p) => p.en.toLowerCase() === query.toLowerCase())?.en ?? query, categoryCode: `N${ids[0]}`, options };
+  }
   const partTypes = await partTypesFor(api, vehicle, query);
   const scored = partTypes
     .map((part) => ({ part, score: Math.max(scoreService(query, part.name), scoreService(query, `${part.system} ${part.name}`) * 0.6) }))
     .filter((p) => p.score > 0)
     .sort((a, b) => b.score - a.score || a.part.name.length - b.part.name.length);
-  if (scored.length === 0) return { status: "not_found", similar: [] };
-  const best = scored[0].part;
+  const best = scored.find((p) => namesAllOf(query, p.part))?.part;
+  if (!best) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
+  const options = await pricedParts(api, vehicle, [best.code], position);
+  if (options.length === 0) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
+  return { status: "ok", partName: best.name, categoryCode: best.code, options };
+}
+
+async function pricedParts(api: CatalogApi, vehicle: VehicleRef, codes: string[], position: string | null): Promise<StaffPartOption[]> {
   const pna = await api.post<PnaResponse>("pna360_cat", {
     attributes: attributePayload(vehicle),
-    partTypes: [{ requestedQuantity: 0, orderType: "ST", categoryCode: best.code, baseVehicleID: vehicle.baseVehicleId, positionID: -1 }],
+    partTypes: codes.map((categoryCode) => ({ requestedQuantity: 0, orderType: "ST", categoryCode, baseVehicleID: vehicle.baseVehicleId, positionID: -1 })),
   });
   const wanted = position ? normalize(position) : "";
   const quotes = (pna.quotes ?? []).map((q) => ({
@@ -1281,9 +1306,7 @@ export async function staffPartsByName(
       return !label || label.includes(wanted) || wanted.includes(label);
     }),
   }));
-  const options = staffPartQuotes({ ...pna, quotes }, null);
-  if (options.length === 0) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
-  return { status: "ok", partName: best.name, categoryCode: best.code, options };
+  return staffPartQuotes({ ...pna, quotes }, null);
 }
 
 // ------------------------------------------------------- jobs done together

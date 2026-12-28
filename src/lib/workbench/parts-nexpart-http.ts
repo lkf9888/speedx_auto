@@ -54,7 +54,7 @@ export async function handleNexpartParts(request: Request, deps: NexpartPartsDep
   const vehicle = decodeVehicleKey(query.get("vehicleKey") ?? "");
   const partType = query.get("partType") ?? "";
   const position = ["Front", "Rear"].find((p) => p === query.get("position")) ?? "";
-  if ((supplier !== "westcan" && supplier !== "lordco") || !vehicle || !/^N?\d{2,7}$/.test(partType)) return json({ error: "invalid", message: "车型或零件类别不对，请重新查询" }, 422);
+  if ((supplier !== "westcan" && supplier !== "lordco") || !vehicle || !/^N?\d{2,7}(,N?\d{2,7}){0,5}$/.test(partType)) return json({ error: "invalid", message: "车型或零件类别不对，请重新查询" }, 422);
   let lookup: WestcanLookup | null = null;
   try {
     lookup = await deps.lookup(vehicle, partType, position);

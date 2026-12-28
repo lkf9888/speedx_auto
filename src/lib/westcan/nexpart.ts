@@ -10,6 +10,7 @@
  * category code without its "N" (N1896 = Disc Brake Rotor = 1896).
  */
 import type { VehicleRef } from "@/lib/worldpac/catalog";
+import { ONE_END_TYPES } from "@/lib/workbench/part-types";
 
 const STATIC = "https://staticfiles.nexpart.com";
 const VEHICLE_TABLES = `${STATIC}/javascript/acesCatalog/mmV4ES_12.js`;
@@ -178,9 +179,9 @@ export async function westcanLookup(
   position: string,
   options: { bothSides?: boolean; get?: NexpartFetch; now?: number } = {},
 ): Promise<WestcanLookup | null> {
-  const partType = partTypeOf(categoryCode);
+  const partTypes = String(categoryCode ?? "").split(",").map(partTypeOf).filter((n): n is number => n !== null);
   // WESTCAN_LOOKUP=off turns the check off (tests, or if Nexpart's tables ever break quoting).
-  if (!partType || (!options.get && process.env.WESTCAN_LOOKUP === "off")) return null;
+  if (!partTypes.length || (!options.get && process.env.WESTCAN_LOOKUP === "off")) return null;
   const get = options.get ?? defaultFetch;
   const now = options.now ?? Date.now();
   vehicleTables = cached(vehicleTables, () => loadVehicleTables(get), now);
@@ -189,15 +190,15 @@ export async function westcanLookup(
   if (!tables) return null;
   const matched = matchVehicle(vehicle.label, tables);
   if (!matched) return null;
-  const usages = positions ? usagesFor(positions, partType, position) : [];
+  const usages = positions ? [...new Set(partTypes.flatMap((type) => usagesFor(positions, type, position)))] : [];
   // A front/rear part with no known position group would come back empty in Nexpart.
-  if (/front|rear/i.test(position) && usages.length === 0) return null;
+  if (/front|rear/i.test(position) && usages.length === 0 && !partTypes.some((type) => ONE_END_TYPES.includes(type))) return null;
   const attr = (name: string) => vehicle.attributes.find((a) => a.name === name)?.label ?? "";
   return {
     ...matched,
     engine: attr("EngineBase"),
     submodel: attr("SubModel"),
-    partTypes: [partType],
+    partTypes,
     usages,
     multiplier: options.bothSides ? 2 : 1,
   };
