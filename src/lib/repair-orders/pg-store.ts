@@ -13,10 +13,11 @@ import pg from "pg";
 import type { Customer, CustomerInput, CustomerRecord, Vehicle, VehicleInput } from "./customers";
 import { phoneKey } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
+import { laborRowsOf, type LaborRow } from "./labor";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, Shelf, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
-import { handover, mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore } from "./store";
+import { handover, mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore, LABOR_HISTORY } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -363,6 +364,7 @@ export class PgOrderStore implements OrderStore {
         customerName: r.customer_name,
         vehicle: r.vehicle,
         plate: r.plate,
+        vin: r.vin,
         totalCents: Number(r.total_cents),
         paidCents: Number(r.paid_cents),
         updatedAt: iso(r.updated_at)!,
@@ -577,6 +579,20 @@ export class PgOrderStore implements OrderStore {
         [kind, field, value],
       );
       return rows[0]?.order_id ?? null;
+    });
+  }
+
+  async laborRows(): Promise<LaborRow[]> {
+    return this.tx(async (c) => {
+      const { rows } = await c.query<{ vehicle: string; doc: OrderDoc }>(
+        `SELECT o.vehicle, v.doc
+           FROM repair_order o ${SHELF_JOIN}
+           JOIN repair_order_version v ON v.tenant_id = o.tenant_id AND v.order_id = o.id AND v.version = o.version
+          WHERE o.status <> 'void' AND ${SHELF_WHERE.kept}
+          ORDER BY o.updated_at DESC
+          LIMIT ${LABOR_HISTORY}`,
+      );
+      return rows.flatMap((r) => laborRowsOf(r.doc, r.vehicle));
     });
   }
 

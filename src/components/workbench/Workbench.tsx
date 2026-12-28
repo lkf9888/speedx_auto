@@ -34,7 +34,7 @@ import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
 import { AlldataDraftCard } from "./AlldataDraftCard";
 import { distinctJobs, PriceChoiceCard, QuoteOrderButton, QuoteSheetSummary, type OrderDraft, type PriceChoice } from "./QuoteSheetSummary";
-import type { OrderLine } from "@/lib/repair-orders/doc";
+import type { OrderJob, OrderLine } from "@/lib/repair-orders/doc";
 import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
@@ -160,7 +160,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   if (!visited.includes(route.view)) setVisited([...visited, route.view]);
   const openOrders = useCallback((id: string | null = null) => go({ view: "orders", order: id ?? "", win: "", vin: "", forOrder: "" }), []);
   /** Parts chosen for an order, waiting for its editor to take them. */
-  const [incoming, setIncoming] = useState<{ seq: number; orderId: string; lines: OrderLine[] } | null>(null);
+  const [incoming, setIncoming] = useState<{ seq: number; orderId: string; lines: OrderLine[]; jobs?: OrderJob[] } | null>(null);
   const nextPart = useRef(0);
   /** Moves on whenever staff leave the customer page: the open order reads its customer again. */
   const [booked, setBooked] = useState(0);
@@ -1380,14 +1380,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             embedded
             initialVin={route.vin}
             onClose={() => go({ view: "chat" })}
-            onAdd={
-              route.forOrder
-                ? (...lines) => {
-                    setIncoming({ seq: (nextPart.current += 1), orderId: route.forOrder, lines });
-                    go({ view: "orders", order: route.forOrder, vin: "", forOrder: "" });
-                  }
-                : undefined
-            }
+            forOrder={route.forOrder}
+            onSend={(orderId, lines, jobs) => {
+              setIncoming({ seq: (nextPart.current += 1), orderId, lines, jobs });
+              go({ view: "orders", order: orderId, vin: "", forOrder: "" });
+            }}
           />
         </div>
       )}

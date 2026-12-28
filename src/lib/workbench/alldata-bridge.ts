@@ -64,6 +64,19 @@ export interface CreateDocumentArgs {
   datalines: Record<string, unknown>[];
 }
 
+export interface LaborOperation {
+  name: string;
+  hours: number;
+  warrantyHours: number;
+  /** An extra that is added on top of the main operation. */
+  addOn: boolean;
+}
+
+export type LaborTimes =
+  | { status: "no_vehicle" }
+  | { status: "need_car"; cars: Array<{ carId: number; description: string }> }
+  | { status: "ok"; vehicle: string; carId: number; componentId?: number; components: Array<{ id: number; name: string }>; operations: LaborOperation[] | null };
+
 export interface BridgeOps {
   status: { args: Record<string, never>; result: { version: string; signedIn: boolean } };
   searchDocuments: { args: { search: string }; result: { documents: AlldataDocumentRow[] } };
@@ -89,6 +102,8 @@ export interface BridgeOps {
     args: { documentId: number; expectedVersion: number; to: "estimate" | "invoice"; confirm?: string };
     result: { documentId: number; state: string; documentNumber: number };
   };
+  /** ALLDATA Repair's standard labor times for one part on this VIN. Read-only. Extension 1.6.0 or newer. */
+  laborTimes: { args: { vin: string; query: string; carId?: number; componentId?: number }; result: LaborTimes };
   openPdf: { args: { documentId: number; documentType: AlldataDocumentType }; result: { opened: true } };
   westcanSearch: { args: WestcanLookup; result: WestcanSearchResult };
   /** RockAuto price pages read in this computer's own browser (RockAuto blocks the server): read-only, no login, one part number at a time. */

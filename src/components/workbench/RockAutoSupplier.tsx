@@ -31,7 +31,7 @@ export function RockAutoActions({ row, onAdd }: { row: RockAutoRow; onAdd?: (lin
       <input aria-label={`${row.brand} ${row.partNumber} 数量`} value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value)} className={`${input} w-12 text-center`} />
       {onAdd && valid && (
         <button type="button" onClick={() => onAdd(makeLine("part", [row.brand, row.description || row.category].filter(Boolean).join(" "), count, sellCents(row.price, count), row.partNumber))} className={`${primary} whitespace-nowrap`}>
-          加到工单
+          加入清单
         </button>
       )}
       {/* A new quantity is a new confirmation. */}
@@ -159,4 +159,4 @@ export function RockAutoOffers({ part, result, onLookup, onAdd }: { part: string
   );
 }
 
-export const ROCKAUTO_NOTE = `RockAuto 按同一个零件号查；不同品牌可能不是同一种零件，下单前看清类别和适用车型。“加到工单”按（价格 × 数量 + 运费估算 $${PARTS.rockautoShippingEstimate}）× ${PARTS.otherSupplierMarkup} 报价。`;
+export const ROCKAUTO_NOTE = `RockAuto 按同一个零件号查；不同品牌可能不是同一种零件，下单前看清类别和适用车型。“加入清单”按（价格 × 数量 + 运费估算 $${PARTS.rockautoShippingEstimate}）× ${PARTS.otherSupplierMarkup} 报价。`;

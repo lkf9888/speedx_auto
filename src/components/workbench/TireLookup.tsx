@@ -295,7 +295,7 @@ export function TireLookup({ car = "", onAdd }: { car?: string; onAdd?: (...line
                   <td className="py-2 text-right">
                     {onAdd && (
                       <button type="button" disabled={!valid} onClick={() => onAdd(...tireLines(t, count))} className={`${primary} whitespace-nowrap`}>
-                        加到工单
+                        加入清单
                       </button>
                     )}
                   </td>

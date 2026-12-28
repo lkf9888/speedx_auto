@@ -17,6 +17,7 @@ import { signedInStaff } from "@/lib/workbench/staff-roster";
 import { getTrashStore, type TrashStore } from "@/lib/workbench/trash";
 import { proposeOrderEdit, scrubDocForAi, scrubForAi, type OrderEditProposal } from "./ai";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
+import { suggestHours } from "./labor";
 import { applyOps } from "./ops";
 import { DISMISS_EVENT, pendingAgentProposal } from "./agent-proposal";
 import {
@@ -121,6 +122,8 @@ export async function handleOrders(request: Request, deps: OrdersDeps = defaultD
   try {
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      const labor = params.get("labor");
+      if (labor) return json({ suggestions: suggestHours(await s.laborRows(), labor.slice(0, 80), (params.get("car") ?? "").slice(0, 160)) });
       const source = params.get("source");
       if (source) return json({ id: await s.findBySource(source.slice(0, 200)) });
       const status = params.get("status") ?? "";

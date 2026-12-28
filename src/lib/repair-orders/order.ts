@@ -145,6 +145,7 @@ export interface OrderSummary {
   customerName: string;
   vehicle: string;
   plate: string;
+  vin: string;
   totalCents: number;
   paidCents: number;
   updatedAt: string;

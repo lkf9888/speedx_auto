@@ -24,7 +24,7 @@ import {
   totalsOf,
   type LineKind,
   type OrderDoc,
-  type OrderLine,
+  type OrderJob, type OrderLine,
   type Totals,
 } from "@/lib/repair-orders/doc";
 import {
@@ -191,7 +191,7 @@ export interface OrderLinks {
   onConversation?: (id: string) => void;
   onParts?: (vin: string, orderId: string) => void;
   onCouponCheck?: () => void;
-  incoming?: { seq: number; orderId: string; lines: OrderLine[] } | null;
+  incoming?: { seq: number; orderId: string; lines: OrderLine[]; jobs?: OrderJob[] } | null;
   onTaken?: () => void;
 }
 
@@ -616,6 +616,8 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
             <option value="">工时来源：店内</option>
             <option value="ALLDATA">ALLDATA</option>
             <option value="WorldPac">WorldPac</option>
+            <option value="本店历史">本店历史</option>
+            <option value="AI 估算">AI 估算（未核实）</option>
           </select>
         )}
         {line.kind === "part" && (
@@ -867,11 +869,15 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     if (!incoming || incoming.orderId !== id || !order || !header || added.current === incoming.seq) return;
     if (header.customerId && customer?.id !== header.customerId) return;
     added.current = incoming.seq;
-    const lines = header.customerId && customer ? applyExemptions({ lines: incoming.lines }, customer).lines : incoming.lines;
+    // Labor picked on the parts page without a rate of its own takes this order's rate.
+    const rate = order.fleet ? laborRateOf(doc, true) : (customer?.laborRateCents ?? laborRateOf(doc, false));
+    const priced = incoming.lines.map((l) => (l.kind === "labor" && l.unitCents === 0 ? { ...l, unitCents: rate } : l));
+    const lines = header.customerId && customer ? applyExemptions({ lines: priced }, customer).lines : priced;
+    const jobs = [...(doc.jobs ?? []), ...(incoming.jobs ?? [])];
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-off hand-over from the parts page
     setPast((p) => [...p.slice(-49), { doc, header }]);
-    setDoc(syncPercent({ ...doc, lines: [...doc.lines, ...lines] }));
-    setInfo(`已加入零件“${lines[0].description}”，记得保存`);
+    setDoc(syncPercent({ ...doc, lines: [...doc.lines, ...lines], ...(jobs.length ? { jobs } : {}) }));
+    setInfo(`已加入 ${lines.length} 行（${lines[0].description}），记得保存`);
     onTaken?.();
   }, [incoming, onTaken, id, order, header, doc, customer]);
   if (!order || !header) {

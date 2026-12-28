@@ -5,7 +5,7 @@ import { PartsLookup } from "@/components/workbench/PartsLookup";
 describe("used part search box", () => {
   it("opens each source with the car and the English part name, and adds the found price to the order", () => {
     const onAdd = vi.fn();
-    render(<PartsLookup onClose={() => {}} onAdd={onAdd} />);
+    render(<PartsLookup onClose={() => {}} forOrder="o1" onSend={onAdd} />);
     fireEvent.click(screen.getByRole("tab", { name: "二手零件查询" }));
     expect(within(screen.getByRole("list", { name: "二手零件渠道" })).queryAllByRole("link")).toHaveLength(0);
 
@@ -24,8 +24,9 @@ describe("used part search box", () => {
 
     fireEvent.change(screen.getByLabelText("拿货价 / 件"), { target: { value: "100" } });
     fireEvent.change(screen.getByLabelText("运费（整单）"), { target: { value: "25" } });
-    fireEvent.click(screen.getByRole("button", { name: "加到工单" }));
-    expect(onAdd.mock.calls[0].map((l) => [l.qty, l.unitCents])).toEqual([
+    fireEvent.click(screen.getByRole("button", { name: "加入清单" }));
+    fireEvent.click(screen.getByRole("button", { name: "加回这张工单" }));
+    expect(onAdd.mock.calls[0][1].map((l: { kind: string; qty: number; unitCents: number }) => [l.qty, l.unitCents])).toEqual([
       [1, 13000],
       [1, 2500],
     ]);

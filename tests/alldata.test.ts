@@ -146,6 +146,28 @@ describe("ALLDATA extension", () => {
     expect((await ask("deleteEverything", {})).error?.code).toBe("bad_request");
   });
 
+  it("reads labor times for a part on a VIN, with GET requests only", async () => {
+    alldata.respond = (call) => {
+      if (call.path.startsWith("/ADAG/car-lookup/v3/vins/")) return { status: 200, json: { results: [{ carid: 60666, description: "2020 Ford F-150" }] } };
+      if (call.path.endsWith("/show_itypes/189"))
+        return { status: 200, json: { _embedded: { data: { results: [
+          { display: "Brake Pad    Parts and Labor", _links: { self: { href: "https://x/carids/60666/components/21/itypes/189/show_itypes/189" } } },
+          { display: "Brake Pad Wear Sensor    Parts and Labor", _links: { self: { href: "https://x/carids/60666/components/22/itypes/189/" } } },
+          { display: "Alternator    Parts and Labor", _links: { self: { href: "https://x/carids/60666/components/5/itypes/189/" } } },
+        ] } } } };
+      return { status: 200, json: { _embedded: { data: { partsAndLabor: { labors: { operations: [{ operation: "Remove & Replace", qualifiers: [
+        { name: "Front Pads", labor: { standardtime: "1.1", warrantytime: "0.8" }, qualifiers: [{ name: "NOTE", qualifiers: [{ name: "Overhaul Caliper, Add", qualifiers: [{ name: "Each", labor: { standardtime: "0.3" } }] }] }] },
+      ] }] } } } } } };
+    };
+    const result = (await ask("laborTimes", { vin: "1FTFW1E46LFB22180", query: "Brake Pads" })).result!;
+    expect(result.components).toEqual([{ id: 21, name: "Brake Pad" }, { id: 22, name: "Brake Pad Wear Sensor" }]);
+    expect(result.operations).toEqual([
+      { name: "Remove & Replace / Front Pads", hours: 1.1, warrantyHours: 0.8, addOn: false },
+      { name: "Remove & Replace / Front Pads / Overhaul Caliper, Add / Each", hours: 0.3, warrantyHours: 0, addOn: true },
+    ]);
+    expect(alldata.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
   it("reports a signed-out ALLDATA", async () => {
     alldata.respond = () => ({ status: 401, json: { error: { errorCode: 1015 } } });
     expect((await ask("searchDocuments", { search: "953" })).error?.code).toBe("not_signed_in");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PartNameInput } from "./PartNameInput";
 import { PARTS } from "@/lib/pricing/rules";
 import { makeLine, type OrderLine } from "@/lib/repair-orders/doc";
@@ -72,7 +72,7 @@ const CHANNELS: Channel[] = [
 const LABEL = { open: "打开结果", manual: "打开网站（手动筛选）", login: "打开网站（需登录）" } as const;
 
 /** 二手零件查询: the car and the part → each used-part source; what was found → the work order. */
-export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...lines: OrderLine[]) => void }) {
+export function UsedPartLookup({ car = "", onAdd, onTyped }: { car?: string; onAdd?: (...lines: OrderLine[]) => void; onTyped?: (typed: { vehicle: string; part: string }) => void }) {
   const [vehicle, setVehicle] = useState("");
   const [name, setName] = useState("");
   const [copied, setCopied] = useState("");
@@ -82,6 +82,8 @@ export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...
   const [warranty, setWarranty] = useState("");
 
   const read = readPartName(name);
+  const typedCar = vehicle.trim();
+  useEffect(() => onTyped?.({ vehicle: typedCar, part: read.name }), [onTyped, typedCar, read.name]);
   const part = withPosition(read.position, read.name);
   const words = [vehicle.trim(), part].filter(Boolean).join(" ");
   const ready = !!vehicle.trim() && !!part;
@@ -178,7 +180,7 @@ export function UsedPartLookup({ car = "", onAdd }: { car?: string; onAdd?: (...
           ))}
           {onAdd && (
             <button type="button" disabled={!valid || !part} onClick={add} className={primary}>
-              加到工单
+              加入清单
             </button>
           )}
         </div>

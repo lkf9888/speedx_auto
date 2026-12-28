@@ -26,6 +26,10 @@ ALLDATA 有反机器人防护，服务器不能替我们登录，所以这些操
 
 建单时技师默认 Jason、服务顾问默认 Kevin（和 ALLDATA 里“Create New Document”一样）；工时都记在 “Basic Labor” 费率下。转工单、开发票、收款仍在 ALLDATA 里操作。
 
+## 查标准工时（1.6.0 起）
+
+零件页的“待加清单”里点“查工时”，扩展按 VIN 和零件名读 ALLDATA Repair 的 Parts and Labor。只读（GET），不建单、不保存。更新方法：用新版文件覆盖 `alldata-bridge` 文件夹，在 `chrome://extensions` 点刷新。
+
 ## Westcan（Nexpart）查价（1.1.0 起）
 
 WorldPac 本地仓库没货时，Fixdesk 会自动用这台电脑的 Chrome 去 Westcan 的 Nexpart（https://3501660.nexpart.com）查同一个零件：

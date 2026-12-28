@@ -95,7 +95,7 @@ describe("fleet link", () => {
   });
 
   it("fleetLedgerOf keeps the newest label", () => {
-    const row = (updatedAt: string, label: string): OrderSummary => ({ id: updatedAt, number: 1, status: "closed", customerName: "", vehicle: "", plate: "", totalCents: 100, paidCents: 0, updatedAt, shelf: "", fleet: { carId: "c", label } });
+    const row = (updatedAt: string, label: string): OrderSummary => ({ id: updatedAt, number: 1, status: "closed", customerName: "", vehicle: "", plate: "", vin: "", totalCents: 100, paidCents: 0, updatedAt, shelf: "", fleet: { carId: "c", label } });
     expect(fleetLedgerOf([row("2026-01-01", "old"), row("2026-02-01", "new")])[0]).toMatchObject({ label: "new", doneCents: 200, orders: 2 });
   });
 });

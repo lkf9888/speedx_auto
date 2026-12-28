@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
+import { AddTray, type SendLines } from "./AddTray";
 import { PartNameInput } from "./PartNameInput";
 import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
 import { TireLookup } from "./TireLookup";
@@ -143,7 +144,13 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
 }
 
 /** 查询和订购零件: VIN or year/make/model → the car → one kind of part → WorldPac prices and stock → the cart. */
-export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd }: { onClose: () => void; embedded?: boolean; initialVin?: string; onAdd?: (...lines: OrderLine[]) => void }) {
+export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrder = "", onSend }: { onClose: () => void; embedded?: boolean; initialVin?: string; forOrder?: string; onSend?: SendLines }) {
+  /** 待加清单; it stays here until it is sent to an order. */
+  const [tray, setTray] = useState<OrderLine[]>([]);
+  /** What was typed on the used-part tab, for the tray's car and labor lookup. */
+  const [used, setUsed] = useState({ vehicle: "", part: "" });
+  /** The car the tray's parts were picked for, taken when they were added. */
+  const [trayCar, setTrayCar] = useState({ vin: "", plate: "", vehicle: "" });
   /** New parts, used parts and tires are searched apart; a tab stays mounted once opened, so switching keeps what was found. */
   const [tab, setTab] = useState<"parts" | "used" | "tires">("parts");
   const [opened, setOpened] = useState({ used: false, tires: false });
@@ -176,6 +183,24 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
   const hasCar = !!vin.trim() || byModel;
   /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
   const [number, setNumber] = useState("");
+
+  /** Puts lines in the tray under the car they were picked for, asking before two cars' parts share it. */
+  function addFrom(source: "parts" | "used" | "tires") {
+    if (!onSend) return undefined;
+    return (...lines: OrderLine[]) => {
+      const vinNow = cleanVin(vin);
+      const searched = { vin: VIN.test(vinNow) ? vinNow : "", plate: plate.trim().toUpperCase(), vehicle: answer?.vehicle || car };
+      const typed = used.vehicle;
+      // A tire picked by size belongs to no particular car.
+      const now = source === "tires" ? { vin: "", plate: "", vehicle: "" } : source === "used" && typed !== answer?.vehicle ? { vin: "", plate: "", vehicle: typed } : searched;
+      const held = tray.length ? trayCar : { vin: "", plate: "", vehicle: "" };
+      const other = held.vin && now.vin ? held.vin !== now.vin : !!(held.vehicle && now.vehicle && held.vehicle !== now.vehicle);
+      if (other && !window.confirm(`待加清单里是 ${held.vehicle || held.vin} 的零件，这一件是 ${now.vehicle || now.vin} 的。仍然放在同一张清单？`)) return;
+      if (!other) setTrayCar({ vin: held.vin || now.vin, plate: held.plate || now.plate, vehicle: held.vehicle || now.vehicle });
+      setTray((was) => [...was, ...lines]);
+    };
+  }
+  const onAdd = addFrom("parts");
 
   async function byPlate() {
     reset();
@@ -389,7 +414,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
           <>
             {onAdd && o.partNumber && (
               <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
-                加到工单
+                加入清单
               </button>
             )}
             {o.partNumber && answer!.vehicleKey && !answer!.questions?.length && <AddToCart option={o} vehicleKey={answer!.vehicleKey} categoryCode={found.categoryCode} />}
@@ -446,7 +471,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             <>
               {onAdd && (
                 <button type="button" onClick={() => onAdd(makeLine("part", [p.brand, p.description].filter(Boolean).join(" "), p.quantity, Math.round(p.unitCost * PARTS.otherSupplierMarkup * 100), p.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
-                  加到工单
+                  加入清单
                 </button>
               )}
               {p.partNumber && nexpartCart(id, name, { brand: p.brand, label: p.description, partNumber: p.partNumber, quantity: p.quantity }, p.unitCost * p.quantity)}
@@ -477,7 +502,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             </button>
           ))}
         </div>
-        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加到工单”</span>}
+        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加入清单”</span>}
         {!embedded && (
           <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
             ×
@@ -690,7 +715,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
             )}
             {!!rows.length && (
               <p className="text-xs text-ink-500">
-                {carNames.length ? `Westcan / Lordco 按 ${carNames.join("；")} 查的，加到工单按进价 × ${PARTS.otherSupplierMarkup}。` : ""}
+                {carNames.length ? `Westcan / Lordco 按 ${carNames.join("；")} 查的，加入清单按进价 × ${PARTS.otherSupplierMarkup}。` : ""}
                 自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}
               </p>
             )}
@@ -715,11 +740,21 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", onAdd 
         </p>
       </div>
       <div hidden={tab !== "used"} className={tab === "used" ? "flex min-h-0 flex-1 flex-col" : ""}>
-        {opened.used && <UsedPartLookup car={answer?.vehicle ?? ""} onAdd={onAdd} />}
+        {opened.used && <UsedPartLookup car={answer?.vehicle ?? ""} onAdd={addFrom("used")} onTyped={setUsed} />}
       </div>
       <div hidden={tab !== "tires"} className={tab === "tires" ? "flex min-h-0 flex-1 flex-col" : ""}>
-        {opened.tires && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={onAdd} />}
+        {opened.tires && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={addFrom("tires")} />}
       </div>
+      {onSend && tray.length > 0 && (
+        <AddTray
+          lines={tray}
+          car={{ ...trayCar, part: answer?.parts?.name ?? (name.trim() || used.part) }}
+          forOrder={forOrder}
+          onRemove={(id) => setTray((was) => was.filter((l) => l.id !== id))}
+          onClear={() => setTray([])}
+          onSend={onSend}
+        />
+      )}
     </>
   );
   if (embedded) return <section aria-label="查询和订购零件" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
