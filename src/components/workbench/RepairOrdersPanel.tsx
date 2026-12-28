@@ -1751,14 +1751,13 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                 return act({ action: "payment", ...payment }, "已记收款");
               }}
               onRemove={
-                locked
+                // An older draft waiting to be brought back would be dropped by the answer.
+                locked || stale
                   ? undefined
                   : (p) => {
                       if (!window.confirm(`取消这笔 ${dollars(p.amountCents)} 的收款记录（记错了才取消）？`)) return;
-                      void (async () => {
-                        // Unsaved lines would be lost when the answer comes back: keep them first.
-                        if (await keptWork()) await act({ action: "reverse", paymentId: p.id }, "已取消这笔收款");
-                      })();
+                      // act saves unsaved work first.
+                      void act({ action: "reverse", paymentId: p.id }, "已取消这笔收款");
                     }
               }
               canRemove={(p) => isOwner || p.by === me}

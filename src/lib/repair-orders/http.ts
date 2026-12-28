@@ -341,6 +341,7 @@ function decide(action: string, body: Record<string, unknown>, user: StaffUser) 
         if (t.reverses || t.amountCents < 0) refuse("invalid", "这一笔不能撤销");
         if (order.payments.some((p) => p.reverses === t.id)) refuse("invalid", "这一笔已经撤销过了");
         if (!isOwner(user) && t.by !== user.email) refuse("forbidden", "只能撤销自己记的收款，别人的请找老板");
+        if (t.amountCents > paidCents(order.payments)) refuse("invalid", "这笔钱已经退过款，撤销会让已收变成负数");
         return {
           payment: { amountCents: -t.amountCents, method: t.method, reference: t.reference, note: "撤销记错的收款", reverses: t.id, receivedAt: null },
           ...(order.status === "closed" ? { status: "completed" as OrderStatus } : {}),
