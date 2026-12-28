@@ -82,8 +82,8 @@ async function alldataTab() {
 }
 
 /** Runs inside the ALLDATA page: one same-origin request, as the Shop Manager app makes it. `body` is null for none. */
-async function pageRequest(method, path, body, contentType) {
-  const headers = { Accept: "application/json, text/plain, */*" };
+async function pageRequest(method, path, body, contentType, accept) {
+  const headers = { Accept: accept || "application/json, text/plain, */*" };
   if (body !== null) headers["Content-Type"] = contentType;
   let response;
   let text;
@@ -108,14 +108,14 @@ async function pageRequest(method, path, body, contentType) {
   return { status: response.status, json, text: json ? "" : text.slice(0, 300) };
 }
 
-async function request(method, path, body = null, contentType = "application/json") {
+async function request(method, path, body = null, contentType = "application/json", accept = "") {
   const tabId = await alldataTab();
   // executeScript only passes JSON-serializable arguments: no undefined.
   const [run] = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
     func: pageRequest,
-    args: [method, path, body, contentType],
+    args: [method, path, body, contentType, accept],
   });
   const result = run && run.result;
   if (!result) throw new BridgeError("alldata_error", "no answer from the ALLDATA page");
@@ -1172,4 +1172,58 @@ async function rockautoCartAddNow(args) {
   }
 }
 
-const OPS = { status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch, rockautoCartAdd };
+// ------------------------------------------------------------------ labor times (ALLDATA Repair), read-only
+
+const REPAIR = "/ADAG/repair/ADConnect/v5/carids/";
+const HAL = "application/hal+json";
+/** ALLDATA's information type "Parts and Labor". */
+const PARTS_AND_LABOR = 189;
+
+async function repairGet(path, what) {
+  return ok(await request("GET", path, null, "application/json", HAL), what);
+}
+
+/** The labor tree as a flat list: each timed operation with the headings above it. */
+function laborRows(node, path, optional, out) {
+  const name = typeof node.name === "string" ? node.name.trim() : "";
+  const extra = optional || /^note/i.test(name);
+  const next = name && !/^note/i.test(name) ? [...path, name] : path;
+  const hours = Number(node.labor && node.labor.standardtime);
+  if (hours > 0 && out.length < 80) out.push({ name: next.join(" / "), hours, warrantyHours: Number(node.labor.warrantytime) || 0, addOn: extra });
+  for (const child of node.qualifiers || []) laborRows(child, next, extra, out);
+}
+
+const words = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean).map((w) => w.replace(/s$/, ""));
+
+/** VIN + part name → the car's Parts and Labor entries, and the labor times of the one asked for. GET requests only. */
+async function laborTimes(args) {
+  const vin = typeof args.vin === "string" ? args.vin.toUpperCase() : "";
+  const query = typeof args.query === "string" ? args.query.slice(0, 60) : "";
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) || !words(query).length) throw new BridgeError("bad_request", "bad labor request");
+  const found = ok(await request("GET", `/ADAG/car-lookup/v3/vins/${vin}?has-repair-data=true`), "vehicle lookup");
+  const cars = (found.results || []).map((c) => ({ carId: c.carid, description: String(c.description || "").slice(0, 120) })).filter((c) => positiveInt(c.carId));
+  if (!cars.length) return { status: "no_vehicle" };
+  const car = cars.length === 1 ? cars[0] : cars.find((c) => c.carId === args.carId);
+  if (!car) return { status: "need_car", cars: cars.slice(0, 8) };
+  const base = `${REPAIR}${car.carId}`;
+  const list = await repairGet(`${base}/search/*/show_itypes/${PARTS_AND_LABOR}`, "parts and labor list");
+  const want = words(query);
+  const all = (((list._embedded || {}).data || {}).results || []).flatMap((r) => {
+    const id = /\/components\/(\d+)\//.exec((((r._links || {}).self || {}).href) || "");
+    const name = String(r.display || "").replace(/\s*Parts and Labor\s*$/i, "").trim();
+    const has = words(name);
+    const hits = want.filter((w) => has.includes(w)).length;
+    return id && hits ? [{ id: Number(id[1]), name: name.slice(0, 80), score: hits / want.length + hits / has.length }] : [];
+  });
+  const components = all.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 8).map(({ id, name }) => ({ id, name }));
+  // The one asked for, or the only one whose name is exactly what was typed.
+  const chosen = positiveInt(args.componentId) || (all[0] && all[0].score === 2 ? all[0].id : null);
+  if (!chosen) return { status: "ok", vehicle: car.description, carId: car.carId, components, operations: null };
+  const article = await repairGet(`${base}/components/${chosen}/itypes/${PARTS_AND_LABOR}/?flatten=true`, "labor times");
+  const tree = (((article._embedded || {}).data || {}).partsAndLabor || {}).labors;
+  const operations = [];
+  for (const operation of (tree && tree.operations) || []) laborRows({ name: operation.operation, qualifiers: operation.qualifiers }, [], false, operations);
+  return { status: "ok", vehicle: car.description, carId: car.carId, componentId: chosen, components, operations };
+}
+
+const OPS = { laborTimes, status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch, rockautoCartAdd };

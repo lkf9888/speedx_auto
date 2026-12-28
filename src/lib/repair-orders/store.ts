@@ -12,8 +12,12 @@ import { currentLink, LINK_EVENT } from "./approval";
 import { openCharge, PAY_LINK_EVENT } from "./payment-link";
 import { phoneKey, type Customer, type CustomerInput, type CustomerRecord, type Vehicle, type VehicleInput } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
+import { laborRowsOf, type LaborRow } from "./labor";
 import { metricsRowOf, type MetricsRow } from "./metrics";
 import { fleetLedgerOf, shelfOf, type Shelf, type FleetLedgerRow, type FleetLink, type Order, type OrderHeader, type OrderStatus, type OrderSummary, type Payment, type PaymentMethod } from "./order";
+
+/** How many recent orders the labor history reads. */
+export const LABOR_HISTORY = 500;
 
 export interface NewOrder {
   header: OrderHeader;
@@ -102,6 +106,8 @@ export interface OrderStore {
   importOrder(input: ImportedOrder, by: string): Promise<{ number: number; created: boolean }>;
   /** decide throws OrderError to refuse. */
   change(id: string, by: string, decide: (order: Order) => Change): Promise<Order>;
+  /** Labor lines on recent orders (void and binned ones left out), newest first: the shop's own hours. No customer data. */
+  laborRows(): Promise<LaborRow[]>;
   /** Every fleet car with internal orders, most recent first. */
   fleetLedger(): Promise<FleetLedgerRow[]>;
   /** Every order made since this instant (void ones left out), for the weekly metrics. */
@@ -267,6 +273,7 @@ export class MemoryOrderStore implements OrderStore {
         customerName: o.customerName,
         vehicle: o.vehicle,
         plate: o.plate,
+        vin: o.vin,
         totalCents: o.versions[o.versions.length - 1].totals.total,
         paidCents: o.payments.reduce((s, p) => s + p.amountCents, 0),
         updatedAt: o.updatedAt,
@@ -353,6 +360,14 @@ export class MemoryOrderStore implements OrderStore {
   async orderForEvent(kind: string, field: string, value: string): Promise<string | null> {
     for (const o of this.orders.values()) if (o.events.some((e) => e.kind === kind && e.detail[field] === value)) return o.id;
     return null;
+  }
+
+  async laborRows(): Promise<LaborRow[]> {
+    return [...this.orders.values()]
+      .filter((o) => o.status !== "void" && shelfOf(o.events) !== "deleted")
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, LABOR_HISTORY)
+      .flatMap((o) => laborRowsOf(o.versions[o.versions.length - 1].doc, o.vehicle));
   }
 
   async metricsRows(since: string): Promise<MetricsRow[]> {

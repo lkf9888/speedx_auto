@@ -13,7 +13,7 @@ describe("tire search box", () => {
     const fetched = vi.fn((url: string) => json(url.startsWith("/api/workbench/tires?") ? { size: "225/65R17", rows: [{ ...row, cost: null, brand: "Nokian" }, row], suppliers: [["DT", "2 条"]] } : {}));
     vi.stubGlobal("fetch", fetched);
     const onAdd = vi.fn();
-    render(<PartsLookup onClose={() => {}} onAdd={onAdd} />);
+    render(<PartsLookup onClose={() => {}} forOrder="o1" onSend={onAdd} />);
     fireEvent.click(screen.getByRole("tab", { name: "轮胎查询" }));
     expect(screen.queryByRole("combobox", { name: /零件名称/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("轮胎尺寸"), { target: { value: "225/65r17" } });
@@ -22,8 +22,9 @@ describe("tire search box", () => {
     // Cheapest purchase price first, no price last.
     expect(within(rows[1]).getByText("Michelin X-Ice Snow")).toBeTruthy();
     expect(fetched.mock.calls[0][0]).toBe("/api/workbench/tires?size=225%2F65r17&season=any");
-    fireEvent.click(within(rows[1]).getByRole("button", { name: "加到工单" }));
-    expect(onAdd.mock.calls[0].map((l) => [l.kind, l.qty, l.unitCents])).toEqual([
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "加入清单" }));
+    fireEvent.click(screen.getByRole("button", { name: "加回这张工单" }));
+    expect(onAdd.mock.calls[0][1].map((l: { kind: string; qty: number; unitCents: number }) => [l.kind, l.qty, l.unitCents])).toEqual([
       ["part", 4, 25050],
       ["part", 4, 650],
       ["labor", 4, 2500],

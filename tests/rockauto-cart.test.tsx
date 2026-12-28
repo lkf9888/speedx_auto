@@ -27,7 +27,7 @@ describe("RockAuto on the parts screen", () => {
   it("lists each maker once, puts the confirmed quantity in the cart and says when RockAuto has fewer", async () => {
     const added: unknown[] = [];
     // No VIN: a part number in the one search box is enough.
-    render(<PartsLookup onClose={() => {}} onAdd={(line) => added.push(line)} />);
+    render(<PartsLookup onClose={() => {}} forOrder="o1" onSend={(_, lines) => added.push(...lines)} />);
     await userEvent.type(screen.getByLabelText("零件名称（可带前/后）或零件号"), "51356{Enter}");
     const row = await screen.findByTestId("rockauto-row");
     expect(screen.getAllByTestId("rockauto-row")).toHaveLength(1);
@@ -39,7 +39,8 @@ describe("RockAuto on the parts screen", () => {
     expect(bridge.calls[1]).toEqual(["rockautoCartAdd", { brand: "WIX", partNumber: "51356", qty: 2 }]);
     expect(await within(row).findByTestId("cart-done")).toHaveTextContent("要 2 件，RockAuto 只加了 1 件");
     // (7.70 × 2 + 15) × 1.3 ÷ 2 = 19.76 a piece.
-    await userEvent.click(within(row).getByRole("button", { name: "加到工单" }));
+    await userEvent.click(within(row).getByRole("button", { name: "加入清单" }));
+    await userEvent.click(screen.getByRole("button", { name: "加回这张工单" }));
     expect(added[0]).toMatchObject({ qty: 2, unitCents: 1976, partNumber: "51356" });
   });
 
