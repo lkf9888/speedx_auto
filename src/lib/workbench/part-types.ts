@@ -31,9 +31,6 @@ const TYPES: Record<string, Ids> = {
   "drain plug gasket": [5428],
 };
 
-/** Ids whose own name already says front or rear: Nexpart has no position group for them. */
-export const ONE_END_TYPES = [14999, 1672];
-
 export function knownPartTypes(name: string, position: PartPosition | string | null): number[] {
   const ids = TYPES[name.trim().toLowerCase().replace(/\s+/g, " ")];
   if (!ids) return [];

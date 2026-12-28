@@ -1231,7 +1231,8 @@ const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["r
 function namesAllOf(query: string, part: PartType): boolean {
   // A fluid is never answered with hardware named after it.
   if (isSoldByVolume(query) && !isSoldByVolume(part.name)) return false;
-  const named = new Set(tokens(`${part.system} ${part.name}`));
+  // The part's own name: a system's words would let a CV boot answer for a CV axle.
+  const named = new Set(tokens(part.name));
   return tokens(query).every((word) => [word, ...(SAME_WORD[word] ?? [])].some((w) => named.has(stem(w))));
 }
 
