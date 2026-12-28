@@ -10,7 +10,7 @@
  * category code without its "N" (N1896 = Disc Brake Rotor = 1896).
  */
 import type { VehicleRef } from "@/lib/worldpac/catalog";
-import { ONE_END_TYPES } from "@/lib/workbench/part-types";
+import { groupsOf } from "./usages";
 
 const STATIC = "https://staticfiles.nexpart.com";
 const VEHICLE_TABLES = `${STATIC}/javascript/acesCatalog/mmV4ES_12.js`;
@@ -190,16 +190,22 @@ export async function westcanLookup(
   if (!tables) return null;
   const matched = matchVehicle(vehicle.label, tables);
   if (!matched) return null;
-  const usages = positions ? [...new Set(partTypes.flatMap((type) => usagesFor(positions, type, position)))] : [];
-  // A front/rear part with no known position group would come back empty in Nexpart.
-  if (/front|rear/i.test(position) && usages.length === 0 && !partTypes.some((type) => ONE_END_TYPES.includes(type))) return null;
+  // Nexpart reads the two lists side by side: each part type with its own group. The position table knows
+  // front and rear; every other part takes the group its catalogue lists it under.
+  const pairs = partTypes.flatMap((type) => {
+    const atEnd = positions ? usagesFor(positions, type, position) : [];
+    return (atEnd.length ? atEnd : groupsOf(type)).map((usage) => ({ type, usage }));
+  });
+  // A front/rear part with no known group would come back empty in Nexpart.
+  if (/front|rear/i.test(position) && pairs.length === 0) return null;
   const attr = (name: string) => vehicle.attributes.find((a) => a.name === name)?.label ?? "";
   return {
     ...matched,
     engine: attr("EngineBase"),
     submodel: attr("SubModel"),
-    partTypes,
-    usages,
+    // A type with no known group is still named: the page filters rows by these.
+    partTypes: pairs.length ? pairs.map((p) => p.type) : partTypes,
+    usages: pairs.map((p) => p.usage),
     multiplier: options.bothSides ? 2 : 1,
   };
 }

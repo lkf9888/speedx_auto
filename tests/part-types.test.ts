@@ -60,3 +60,18 @@ describe("parts by known type", () => {
     resetNexpartTables();
   });
 });
+
+describe("Nexpart groups", () => {
+  it("sends each part type with its own group, so parts with no end are found", async () => {
+    resetNexpartTables();
+    const get = async (url: string) =>
+      url.includes("mmV4ES")
+        ? 'var makeMap = [{"m":"Ford","i":1}]; var modelMap = [{"m":"F-150","i":2,"v":[6]}]; var yearMakeMap = {"2020":{"1":[6]}};'
+        : 'var partTypesPositionsListACES = {"61":{"1684":"Front"},"62":{"1684":"Rear"}};';
+    const look = (code: string, position = "") => westcanLookup(car(1), code, position, { get });
+    expect(await look("N12138,N5340")).toMatchObject({ partTypes: [12138, 5340], usages: [196, 16] });
+    expect(await look("N1684")).toMatchObject({ partTypes: [1684, 1684], usages: [61, 62] });
+    expect(await look("N1684", "Front")).toMatchObject({ partTypes: [1684], usages: [61] });
+    resetNexpartTables();
+  });
+});

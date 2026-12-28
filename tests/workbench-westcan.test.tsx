@@ -56,7 +56,7 @@ describe("Nexpart vehicle and part matching", () => {
     expect(partTypeOf("N1896")).toBe(1896);
     expect(partTypeOf("BA")).toBeNull();
     expect(await westcanLookup(camry, "", "Front", { get })).toBeNull();
-    expect(await westcanLookup(camry, "N1710", "Rear", { get })).toBeNull();
+    expect(await westcanLookup(camry, "N99999", "Rear", { get })).toBeNull();
     const table = readVar(POSITION_JS, "partTypesPositionsListACES") as Record<string, Record<string, string>>;
     expect(usagesFor(table, 1896, "Rear")).toEqual([62]);
     expect(usagesFor(table, 1896, "")).toEqual([]);
