@@ -24,7 +24,7 @@ const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
 
 /** What staff ask for most; the catalogue's names are English. */
-const COMMON = ["Brake Pad", "Brake Rotor", "Oil Filter", "Air Filter", "Cabin Air Filter", "Spark Plug", "Battery", "Strut", "Wheel Bearing", "Alternator"];
+const COMMON = ["Brake Pad", "Brake Rotor", "Engine Oil", "Oil Filter", "Air Filter", "Cabin Air Filter", "Spark Plug", "Battery", "Strut", "Wheel Bearing", "Alternator"];
 
 interface Option {
   brand: string;
@@ -34,6 +34,7 @@ interface Option {
   cost: number | null;
   list: number;
   perCar: number;
+  categoryCode?: string;
   stock: number | null;
   local: boolean;
   eta: string;
@@ -422,7 +423,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                 加入清单
               </button>
             )}
-            {o.partNumber && answer!.vehicleKey && !answer!.questions?.length && <AddToCart option={o} vehicleKey={answer!.vehicleKey} categoryCode={found.categoryCode} />}
+            {o.partNumber && answer!.vehicleKey && !answer!.questions?.length && <AddToCart option={o} vehicleKey={answer!.vehicleKey} categoryCode={o.categoryCode ?? found.categoryCode} />}
           </>
         ),
       });
