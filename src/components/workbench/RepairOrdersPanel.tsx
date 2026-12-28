@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentStrip } from "./PaymentStrip";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { CustomerRecord, Vehicle } from "@/lib/repair-orders/customers";
 import { Drawer } from "./Drawer";
@@ -522,7 +523,12 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
-                  {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && <span className="block text-xs text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>}
+                  {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && (
+                    <span className="block text-xs">
+                      {o.paidCents > 0 && <span className="text-[color:var(--cm-ok)]">已付 {dollars(o.paidCents)} · </span>}
+                      <span className="text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>
+                    </span>
+                  )}
                 </span>
               </button>
               <button
@@ -781,6 +787,9 @@ function dropSavedDraft(me: string, id: string, doc: OrderDoc, header: OrderHead
   if (draft && sameDoc(draft.doc, doc) && JSON.stringify(draft.header) === JSON.stringify(header)) writeDraft(me, id, null);
 }
 
+/** Set by "保存并收定金": the order whose payment form opens once it exists. */
+let payNext = "";
+
 function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChanged }: { links: OrderLinks; booked: number; me: string; id: string; isOwner: boolean; onBack: () => void; onCreated: (id: string) => void; onChanged: () => void }) {
   // A save can answer after staff have moved to another order: it must not pull them back.
   const here = useRef(true);
@@ -902,6 +911,10 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     writeDraft(me, order.id, changed ? { version: order.version, doc, header } : null);
   }, [me, order, doc, header, stale]);
 
+  // The form asked for by "保存并收定金" opens once: a later visit to this order starts closed.
+  useEffect(() => {
+    if (order && payNext === id) payNext = "";
+  }, [order, id]);
   const totals = useMemo(() => totalsOf(doc), [doc]);
   /** "customer": the status message, composed as it is drawn so it always follows the saved order. */
   const [outgoing, setOutgoing] = useState<Outgoing | "customer" | null>(null);
@@ -1053,6 +1066,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         setError(answer.message ?? "没建成");
         return false;
       }
+      if (payNext === NEW) payNext = here.current ? answer.order.id : "";
       if (here.current) writeDraft(me, NEW, null);
       else dropSavedDraft(me, NEW, doc, header!);
       onChanged();
@@ -1089,12 +1103,16 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     return save();
   }
 
-  async function act(body: Record<string, unknown>, okText: string) {
-    if (!(await keptWork())) return;
+  async function act(body: Record<string, unknown>, okText: string): Promise<boolean> {
+    if (!(await keptWork())) return false;
     setBusy(true);
+    // Frozen meanwhile: the answer replaces what is on screen.
+    setSaving(true);
     const done = take(await call(`/api/workbench/orders/${id}`, body), okText);
     setBusy(false);
+    setSaving(false);
     if (done) followUp(body);
+    return done;
   }
 
   /** The conversation this order came from learns what happened, so nobody sets it by hand. */
@@ -1521,7 +1539,34 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           )}
 
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="w-full sm:max-w-xl">
+            <div className="w-full space-y-3 sm:max-w-xl">
+          {!order.fleet && (
+            <PaymentStrip
+              payments={order.payments}
+              balance={isNew ? totals.total : balanceCents(order)}
+              canTake={!locked && order.status !== "closed" && !stale}
+              unsaved={isNew}
+              busy={busy}
+              startOpen={payNext === id}
+              finished={order.status === "completed"}
+              onSaveFirst={() => {
+                payNext = NEW;
+                void save().then((done) => {
+                  if (!done) payNext = "";
+                });
+              }}
+              onPay={async (payment) => {
+                // Unsaved lines change what is owed: save them, then let staff look at the amount again.
+                if (dirty) {
+                  if (await keptWork()) setInfo("修改已保存，请核对金额后再点“记录收款”");
+                  return false;
+                }
+                return act({ action: "payment", ...payment }, "已记收款");
+              }}
+              who={who}
+              when={when}
+            />
+          )}
           {!locked && (
             <details className="rounded-xl border border-[color:var(--cm-line)]">
               <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价和税</summary>
@@ -1782,7 +1827,7 @@ function ProposalDiff({ before, after }: { before: OrderDoc; after: OrderDoc }) 
   ) : null;
 }
 
-function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: boolean; busy: boolean; onAct: (body: Record<string, unknown>, ok: string) => Promise<void> }) {
+function Payments({ order, isOwner, busy, onAct }: { order: Order; isOwner: boolean; busy: boolean; onAct: (body: Record<string, unknown>, ok: string) => Promise<unknown> }) {
   const balance = balanceCents(order);
   const [amount, setAmount] = useState(balance > 0 ? (balance / 100).toFixed(2) : "");
   const [method, setMethod] = useState<PaymentMethod>("card");
@@ -2209,7 +2254,7 @@ function FleetBox({
   locked: boolean;
   busy: boolean;
   dirty: boolean;
-  onAct: (body: Record<string, unknown>, ok: string) => Promise<void>;
+  onAct: (body: Record<string, unknown>, ok: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState(order.plate);
