@@ -49,6 +49,14 @@ describe("agent-key API for repair orders", () => {
     vi.unstubAllEnvs();
   });
 
+  it("lists orders without the customer's phone", async () => {
+    const store = new MemoryOrderStore();
+    await draft(store);
+    const { orders } = (await (await handleAgentOrders(req(""), deps(store))).json()) as { orders: object[] };
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).not.toHaveProperty("customerPhone");
+  });
+
   it("refuses without the key", async () => {
     const store = new MemoryOrderStore();
     expect((await handleAgentOrders(req("", undefined, {}), deps(store))).status).toBe(401);

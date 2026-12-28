@@ -519,14 +519,14 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
                   <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
                   {o.fleet && <span className="ml-2 rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
                   <span className="ml-2 text-xs text-ink-500">{when(o.updatedAt)}</span>
-                  <span className="block truncate text-xs text-ink-600">{[o.customerName || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-xs text-ink-600">{[[o.customerName, o.customerPhone].filter(Boolean).join(" · ") || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   <span className="block font-semibold">{dollars(o.totalCents)}</span>
                   {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && (
                     <span className="block text-xs">
-                      {o.paidCents > 0 && <span className="text-[color:var(--cm-ok)]">已付 {dollars(o.paidCents)} · </span>}
-                      <span className="text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>
+                      {o.paidCents > 0 && <span className="block text-[color:var(--cm-ok)]">已付 {dollars(o.paidCents)}</span>}
+                      <span className="block text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>
                     </span>
                   )}
                 </span>
@@ -750,7 +750,7 @@ function AgreedSubtotal({ cents, onAgree }: { cents: number; onAgree: (cents: nu
   );
 }
 
-function TotalsBox({ totals, paid, onAgree }: { totals: Totals; paid?: number; onAgree?: (cents: number) => void }) {
+function TotalsBox({ totals, paid, onAgree, wide = false }: { totals: Totals; paid?: number; onAgree?: (cents: number) => void; wide?: boolean }) {
   const row = (label: string, value: string, strong = false) => (
     <p className={`flex justify-between gap-6 ${strong ? "border-t border-ink-300 pt-1 text-base font-bold" : ""}`}>
       <span>{label}</span>
@@ -758,7 +758,7 @@ function TotalsBox({ totals, paid, onAgree }: { totals: Totals; paid?: number; o
     </p>
   );
   return (
-    <div className="w-full max-w-xs space-y-0.5 text-sm sm:min-w-[15rem]">
+    <div className={`w-full space-y-0.5 text-sm ${wide ? "" : "max-w-xs sm:min-w-[15rem]"}`}>
       {onAgree ? (
         <p className="flex items-center justify-between gap-6">
           <span className="whitespace-nowrap">小计（税前）</span>
@@ -816,7 +816,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   const [target, setTarget] = useState("");
   const [tab, setTab] = useState<"lines" | "money" | "history">("lines");
   /** The less used actions, folded under the header. */
-  const [more, setMore] = useState(false);
   /** Customer and car: open while they are still being filled in, else one line. */
   const [opened, setDetailsOpen] = useState<boolean | null>(null);
   const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
@@ -1259,11 +1258,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}
             </button>
           )}
-          {!isNew && (
-            <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className={btn}>
-              更多 ⋯
-            </button>
-          )}
         </div>
       </header>
       {!locked && (dirty || needsReason || past.length > 0) && (
@@ -1293,34 +1287,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       )}
       </div>
 
-      {!isNew && (
-        <div hidden={!more} data-testid="order-more" className="space-y-3 border-b border-ink-100 bg-[color:var(--cm-accent-soft)] px-4 py-3">
-          {order.source.startsWith("conversation:") && links.onConversation && (
-            <button type="button" onClick={() => links.onConversation!(order.source.slice("conversation:".length))} className={btn}>
-              ← 回到对话
-            </button>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              ["estimate", "估价单 PDF"],
-              ["invoice", "发票 PDF"],
-              ["receipt", "收据 PDF"],
-            ] as const
-          ).map(([kind, label]) => (
-            <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
-              {pdfBusy === kind ? "生成中…" : label}
-            </button>
-          ))}
-          {!shop.gstNumber && <span className="self-center text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
-        </div>
-          {!order.fleet && (
-            <div className="-mx-4">
-              <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
-            </div>
-          )}
-        </div>
-      )}
       {order.fleet && <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />}
 
       {shelf && (
@@ -1367,22 +1333,29 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
 
       <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="border-b border-ink-100">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2">
-          <span>{[header.customerName || "还没选客户", header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
+          <span>{[header.customerName || (header.customerPhone ? "临时客人" : "还没选客户"), header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
           <span className="text-xs text-ink-500">客户与车辆详情</span>
         </summary>
       {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
+      {!order.fleet && !header.customerId && !locked && (
+        <div role="group" aria-label="临时客人" className="mx-4 mt-2 flex flex-wrap items-end gap-2 rounded-xl border border-dashed border-ink-200 p-3">
+          <span className="pb-1.5 text-xs font-semibold text-ink-700">临时客人</span>
+          {field("customerName", "客人")}
+          {field("customerPhone", "电话")}
+          <span className="pb-1.5 text-xs text-ink-500">不用建客户资料，填一项就行</span>
+        </div>
+      )}
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
         {field("odometer", "里程")}
         {field("technician", "技师")}
         {field("advisor", "服务顾问")}
-        {field("notes", "备注（内部）")}
       </div>
       {/* The order's own copy of the details; a saved customer fills these in. */}
       <details className="px-4 pb-2" open={!header.customerId && !isNew}>
         <summary className="cursor-pointer text-xs text-ink-600">单上印的客人和车辆信息</summary>
         <div className="mt-2 grid gap-3 sm:grid-cols-4">
-          {field("customerName", "客人")}
-          {field("customerPhone", "电话")}
+          {(!!header.customerId || !!order.fleet || locked) && field("customerName", "客人")}
+          {(!!header.customerId || !!order.fleet || locked) && field("customerPhone", "电话")}
           {field("customerEmail", "邮箱", true)}
           {field("vehicle", "车辆", true)}
           {field("plate", "车牌")}
@@ -1538,35 +1511,41 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="w-full space-y-3 sm:max-w-xl">
-          {!order.fleet && (
-            <PaymentStrip
-              payments={order.payments}
-              balance={isNew ? totals.total : balanceCents(order)}
-              canTake={!locked && order.status !== "closed" && !stale}
-              unsaved={isNew}
-              busy={busy}
-              startOpen={payNext === id}
-              finished={order.status === "completed"}
-              onSaveFirst={() => {
-                payNext = NEW;
-                void save().then((done) => {
-                  if (!done) payNext = "";
-                });
-              }}
-              onPay={async (payment) => {
-                // Unsaved lines change what is owed: save them, then let staff look at the amount again.
-                if (dirty) {
-                  if (await keptWork()) setInfo("修改已保存，请核对金额后再点“记录收款”");
-                  return false;
-                }
-                return act({ action: "payment", ...payment }, "已记收款");
-              }}
-              who={who}
-              when={when}
-            />
-          )}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+            <div data-testid="order-side" className="w-full space-y-3 lg:w-60 lg:shrink-0">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-ink-700">
+                工单备注（店内可见，不印给客人）
+                <textarea value={header.notes} rows={5} maxLength={4000} disabled={locked} onChange={(e) => change(doc, { ...header, notes: e.target.value }, "notes")} placeholder="交接事项、客人要求、进度…写完点上面的“保存”" className={`${input} font-normal`} />
+              </label>
+              {order.source.startsWith("conversation:") && links.onConversation && (
+                <button type="button" onClick={() => links.onConversation!(order.source.slice("conversation:".length))} className={btn}>
+                  ← 回到对话
+                </button>
+              )}
+              {!isNew && (
+                <div role="group" aria-label="单据" className="flex flex-col items-start gap-1.5">
+                  {(
+                    [
+                      ["estimate", "估价单 PDF"],
+                      ["invoice", "发票 PDF"],
+                      ["receipt", "收据 PDF"],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
+                      {pdfBusy === kind ? "生成中…" : label}
+                    </button>
+                  ))}
+                  {!shop.gstNumber && <span className="text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
+                </div>
+              )}
+              {!isNew && !order.fleet && (
+                <div className="-mx-4 -mt-3">
+                  <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
+                </div>
+              )}
+            </div>
+          <div role="region" aria-label="价格和收款" className="w-full min-w-0 space-y-3 rounded-xl border border-ink-200 p-4 lg:flex-1">
+            <TotalsBox wide totals={totals} paid={paid} onAgree={locked ? undefined : agreeSubtotal} />
           {!locked && (
             <details className="rounded-xl border border-[color:var(--cm-line)]">
               <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-[color:var(--cm-accent-d)]">改价和税</summary>
@@ -1641,8 +1620,34 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             </div>
             </details>
           )}
-            </div>
-            <TotalsBox totals={totals} paid={paid} onAgree={locked ? undefined : agreeSubtotal} />
+          {!order.fleet && (
+            <PaymentStrip
+              payments={order.payments}
+              balance={isNew ? totals.total : balanceCents(order)}
+              canTake={!locked && order.status !== "closed" && !stale}
+              unsaved={isNew}
+              busy={busy}
+              startOpen={payNext === id}
+              finished={order.status === "completed"}
+              onSaveFirst={() => {
+                payNext = NEW;
+                void save().then((done) => {
+                  if (!done) payNext = "";
+                });
+              }}
+              onPay={async (payment) => {
+                // Unsaved lines change what is owed: save them, then let staff look at the amount again.
+                if (dirty) {
+                  if (await keptWork()) setInfo("修改已保存，请核对金额后再点“记录收款”");
+                  return false;
+                }
+                return act({ action: "payment", ...payment }, "已记收款");
+              }}
+              who={who}
+              when={when}
+            />
+          )}
+          </div>
           </div>
 
         </div>

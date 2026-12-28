@@ -271,6 +271,7 @@ export class MemoryOrderStore implements OrderStore {
         number: o.number,
         status: o.status,
         customerName: o.customerName,
+        customerPhone: o.customerPhone,
         vehicle: o.vehicle,
         plate: o.plate,
         vin: o.vin,
