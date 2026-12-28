@@ -6,6 +6,7 @@ import { phoneKey, type CustomerRecord, type Vehicle } from "@/lib/repair-orders
 import { dollars } from "@/lib/repair-orders/doc";
 import { orderNo, readHeader, STATUS_LABEL, type OrderHeader, type OrderSummary } from "@/lib/repair-orders/order";
 import { PROVINCES } from "@/lib/repair-orders/plate";
+import { lookupPlate } from "@/lib/workbench/plate-lookup";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
@@ -328,8 +329,7 @@ export function OrderCustomerBox({
     setPlating(true);
     setError("");
     setNotice("");
-    const query = new URLSearchParams({ plate: before.plate.trim(), province });
-    const answer = await call(`/api/workbench/plate?${query}`, undefined, AbortSignal.timeout(35_000));
+    const answer = await lookupPlate(before.plate, province);
     if (asked !== lookup.current) return;
     setPlating(false);
     if (answer.message || (!answer.vin && !answer.description)) return setError(answer.message ?? "没查到");

@@ -1226,4 +1226,24 @@ async function laborTimes(args) {
   return { status: "ok", vehicle: car.description, carId: car.carId, componentId: chosen, components, operations };
 }
 
-const OPS = { laborTimes, status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch, rockautoCartAdd };
+// ------------------------------------------------------------------ plate search (ALLDATA Repair), read-only
+
+/** Plate + province → VIN and car, the same request as the Plate tab of ALLDATA's "Select Vehicle". */
+async function plateLookup(args) {
+  const plate = typeof args.plate === "string" ? args.plate.toUpperCase() : "";
+  const province = typeof args.province === "string" ? args.province : "";
+  if (!/^[A-Z0-9]{2,8}$/.test(plate) || !/^[A-Z]{2}$/.test(province)) throw new BridgeError("bad_request", "bad plate request");
+  // The trailing space is how ALLDATA's own page sends it.
+  const answer = await request("GET", `/ADAG/car-lookup/v3/licenseplate?licensePlate=${plate}%20&state=${province}`);
+  if (answer.status === 404) return { status: "not_found" };
+  const json = ok(answer, "plate lookup") || {};
+  const data = json.alldataVehicles || json;
+  const cars = Array.isArray(data.results) ? data.results : [];
+  const raw = String(data.vin || json.vin || "").toUpperCase();
+  const vin = /^[A-HJ-NPR-Z0-9]{17}$/.test(raw) ? raw : "";
+  // Several engines under one plate: the VIN settles it, so no one description is guessed.
+  const description = cars.length === 1 ? String(cars[0].description || "").slice(0, 200) : "";
+  return vin || description ? { status: "ok", vin, description } : { status: "not_found" };
+}
+
+const OPS = { plateLookup, laborTimes, status, searchDocuments, searchCustomers, createEstimate, createDraft, readDocument, readTaxSettings, saveDocument, convertDocument, openPdf, westcanSearch, cartAdd, rockautoSearch, rockautoCartAdd };

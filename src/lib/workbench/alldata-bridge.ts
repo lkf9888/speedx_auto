@@ -104,6 +104,8 @@ export interface BridgeOps {
   };
   /** ALLDATA Repair's standard labor times for one part on this VIN. Read-only. Extension 1.6.0 or newer. */
   laborTimes: { args: { vin: string; query: string; carId?: number; componentId?: number }; result: LaborTimes };
+  /** The car behind a plate as ALLDATA Repair's own plate search finds it. Read-only. Extension 1.7.0 or newer. */
+  plateLookup: { args: { plate: string; province: string }; result: { status: "not_found" } | { status: "ok"; vin: string; description: string } };
   openPdf: { args: { documentId: number; documentType: AlldataDocumentType }; result: { opened: true } };
   westcanSearch: { args: WestcanLookup; result: WestcanSearchResult };
   /** RockAuto price pages read in this computer's own browser (RockAuto blocks the server): read-only, no login, one part number at a time. */

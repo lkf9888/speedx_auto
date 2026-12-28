@@ -16,6 +16,7 @@ import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNu
 import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
+import { lookupPlate } from "@/lib/workbench/plate-lookup";
 import { Drawer } from "./Drawer";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -166,6 +167,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   const asked = useRef(0);
   /** Moves on when the car changes, and on every search: a late car look-up must not undo either. */
   const cars = useRef(0);
+  // A plate answer is only for the plate and province still on screen.
+  const plateAsk = useRef(0);
   const searches = useRef(0);
   const [identifying, setIdentifying] = useState(false);
   const [plate, setPlate] = useState("");
@@ -202,17 +205,19 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   }
   const onAdd = addFrom("parts");
 
+  function dropPlate() {
+    plateAsk.current += 1;
+    setPlating(false);
+  }
+
   async function byPlate() {
     reset();
     const mine = cars.current;
+    const asked = ++plateAsk.current;
     setPlating(true);
     setCar("");
-    let found: { vin?: string; description?: string; message?: string };
-    try {
-      found = (await (await fetch(`/api/workbench/plate?${new URLSearchParams({ plate: plate.trim(), province })}`)).json()) as typeof found;
-    } catch {
-      found = { message: "网络不通，请稍后再试" };
-    }
+    const found = await lookupPlate(plate, province);
+    if (asked !== plateAsk.current) return;
     setPlating(false);
     if (mine !== cars.current) return;
     if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
@@ -520,9 +525,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
           <div className="flex w-full flex-wrap items-end gap-1">
             <label className="flex flex-col gap-0.5 text-xs text-ink-600">
               车牌（没有 VIN 时）
-              <input value={plate} onChange={(e) => (setCar(""), setPlate(e.target.value))} className={`${input} w-32 uppercase`} />
+              <input value={plate} onChange={(e) => (setCar(""), dropPlate(), setPlate(e.target.value))} className={`${input} w-32 uppercase`} />
             </label>
-            <select aria-label="车牌省份" value={province} onChange={(e) => setProvince(e.target.value)} className={input}>
+            <select aria-label="车牌省份" value={province} onChange={(e) => (dropPlate(), setProvince(e.target.value))} className={input}>
               {PROVINCES.map((p) => (
                 <option key={p}>{p}</option>
               ))}
