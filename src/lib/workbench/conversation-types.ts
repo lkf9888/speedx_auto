@@ -45,6 +45,8 @@ export interface Turn {
   channel?: MessageChannel;
   /** A message staff sent to the customer's phone: who sent it is `author`; this says how it went. */
   delivery?: Delivery;
+  /** A photo, voice note or file on the customer's phone channel; fetched from the provider when staff open it. */
+  media?: PhoneMedia;
   /** The assistant asked which price to quote; the card shows the choices. */
   priceChoice?: boolean;
   /** A log line about what the website customer saw or did (a form shown, contact details left); not a message, never sent to the assistant. */
@@ -52,6 +54,23 @@ export interface Turn {
 }
 
 export type MessageChannel = "whatsapp" | "sms";
+
+export interface PhoneMedia {
+  /** The provider's media id. */
+  id: string;
+  kind: "image" | "audio" | "video" | "document" | "sticker";
+  mime: string;
+}
+
+/** A reply the AI prepared for staff to check: nothing is sent until someone presses send. */
+export interface AiDraft {
+  text: string;
+  at: number;
+  /** The customer message it answers. */
+  forTurn: string;
+  /** Why a person should look closely before sending (complaint, booking, photo…). */
+  handoff?: string;
+}
 
 /** How a message staff sent to the customer's phone is doing. */
 export interface Delivery {
@@ -75,6 +94,15 @@ export interface Messaging {
   smsOnly?: boolean;
   /** The customer asked us to stop (STOP / 退订): nothing more is sent. */
   optedOut?: boolean;
+  /** WhatsApp's id for a customer who hides their number behind a username. */
+  whatsappUserId?: string;
+  draft?: AiDraft;
+  /** AI drafts are off for this chat: someone is handling it (see pausedByPhoneAt). */
+  aiPaused?: boolean;
+  /** Set when the pause came from a reply typed on the shop's phone; it lapses after a quiet spell. */
+  pausedByPhoneAt?: number;
+  /** When the shop was last emailed about this chat. */
+  alertedAt?: number;
 }
 
 export type Vehicle = { key: string; label: string } | null;
@@ -150,6 +178,8 @@ export interface ConversationSummary {
   website?: string;
   /** The website customer asked to be called back. */
   callback?: boolean;
+  /** A customer's phone message is waiting: "draft" has an AI draft ready, "waiting" has none. */
+  phone?: "draft" | "waiting";
   /** Website chat: replies the customer hasn't seen (held until they leave a phone or email). "all": none of the replies went out; "some": a later one is still held. */
   unsent?: "all" | "some";
   /** When the chat was started. */

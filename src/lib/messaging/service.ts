@@ -2,17 +2,18 @@
  * Messages between staff and a website customer's phone (2026-11-16, phase 1):
  * staff write in the workbench and confirm each send; it goes by WhatsApp when
  * the number is on it, by SMS when it isn't (or WhatsApp isn't set up). The
- * customer's replies land in the same workbench conversation. The AI never
- * writes to a customer's phone on its own.
+ * customer's replies land in the same workbench conversation. The AI only
+ * drafts (draft.ts): it never writes to a customer's phone on its own.
+ * Replies typed on the shop's phone arrive as echoes and pause the drafts.
  */
 import { randomBytes } from "node:crypto";
-import { ASSISTANT, WEBSITE_CUSTOMER, type Conversation, type Delivery, type MessageChannel, type Turn } from "@/lib/workbench/conversation-types";
+import { ASSISTANT, WEBSITE_CUSTOMER, type Conversation, type Delivery, type MessageChannel, type Messaging, type Turn } from "@/lib/workbench/conversation-types";
 import { newTurnId, type ConversationStore } from "@/lib/workbench/conversations";
 import { NO_NAME } from "@/lib/repair-chat/lead";
 import { isStopWord, samePhone, toE164 } from "./phone";
 import { plannedChannel, WINDOW_MS, type ChannelsReady } from "./plan";
 import { sendSms, smsConfig, type SmsConfig } from "./sms";
-import { NOT_ON_WHATSAPP, parseWebhook, sendWhatsAppTemplate, sendWhatsAppText, whatsappConfig, type InboundMessage, type SendResult, type StatusReport, type WhatsAppConfig } from "./whatsapp";
+import { NOT_ON_WHATSAPP, parseWebhook, sendContactRequest, sendWhatsAppTemplate, sendWhatsAppText, whatsappConfig, type EchoMessage, type InboundMessage, type SendResult, type StatusReport, type WhatsAppConfig } from "./whatsapp";
 
 export { WINDOW_MS } from "./plan";
 /** UTF-16 units, so what staff typed is exactly what goes out (the SMS opt-out line is added after). */
@@ -26,6 +27,8 @@ export interface MessagingDeps {
   sms?: SmsConfig | null;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Called for each new customer message (drafting, alerts). Must not throw or be awaited by the webhook. */
+  onCustomerMessage?: (conversationId: string, turnId: string) => void;
 }
 
 export class MessagingError extends Error {
@@ -82,13 +85,15 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
   const turnId = requestId && SAFE_ID.test(requestId) ? `m-${requestId}` : `m-${randomBytes(12).toString("hex")}`;
   const earlier = c.turns.find((t) => t.id === turnId);
   if (earlier) return earlier;
-  if (!c.website?.phone) throw fail("no_phone");
-  const phone = toE164(c.website.phone);
+  // A customer who hides their number is reached by their WhatsApp id, on WhatsApp only.
+  const hiddenId = c.website?.phone ? "" : (c.messaging?.whatsappUserId ?? "");
+  if (!c.website?.phone && !hiddenId) throw fail("no_phone");
+  const phone = hiddenId || toE164(c.website?.phone ?? "");
   if (!phone) throw fail("bad_phone");
   if (c.messaging?.optedOut || (await deps.store.isOptedOut(phone))) throw fail("opted_out");
 
   const whatsapp = deps.whatsapp === undefined ? whatsappConfig() : deps.whatsapp;
-  const sms = deps.sms === undefined ? smsConfig() : deps.sms;
+  const sms = hiddenId ? null : deps.sms === undefined ? smsConfig() : deps.sms;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const plan = plannedChannel(c, channelsReady({ whatsapp, sms }), now());
   if (!plan.channel) throw fail(whatsapp || sms ? "window_closed" : "not_configured");
@@ -100,6 +105,8 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
   await deps.store.change(conversationId, staffEmail, (conv) => {
     if (conv.turns.some((t) => t.id === turnId)) return;
     conv.turns.push(turn);
+    // Answered: the waiting draft is done with.
+    if (conv.messaging?.draft) delete conv.messaging.draft;
     delete conv.archived;
   });
 
@@ -133,24 +140,73 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
 // Providers sometimes deliver the same message twice at once: one at a time per provider id.
 const inflight = new Map<string, Promise<void>>();
 
-/** A customer's message arrived on WhatsApp or SMS: it goes into their conversation (a new one when they're new). */
-export function receiveFromCustomer(deps: MessagingDeps, channel: MessageChannel, message: Pick<InboundMessage, "id" | "from" | "at" | "text">): Promise<void> {
-  const key = `${channel}:${message.id}`;
+function once(key: string, work: () => Promise<void>): Promise<void> {
   const running = inflight.get(key);
   if (running) return running;
-  const work = receive(deps, channel, message).finally(() => inflight.delete(key));
-  inflight.set(key, work);
-  return work;
+  const started = work().finally(() => inflight.delete(key));
+  inflight.set(key, started);
+  return started;
 }
 
-async function receive(deps: MessagingDeps, channel: MessageChannel, message: Pick<InboundMessage, "id" | "from" | "at" | "text">): Promise<void> {
+export type CustomerMessage = Pick<InboundMessage, "id" | "from" | "at" | "text"> & Partial<Pick<InboundMessage, "userId" | "name" | "media" | "sharedPhone">>;
+
+/** A customer's message arrived on WhatsApp or SMS: it goes into their conversation (a new one when they're new). */
+export function receiveFromCustomer(deps: MessagingDeps, channel: MessageChannel, message: CustomerMessage): Promise<void> {
+  return once(`${channel}:${message.id}`, () => receive(deps, channel, message));
+}
+
+/** Staff replied from the shop's phone: keep it in the chat and leave the chat to them. */
+export function recordPhoneReply(deps: MessagingDeps, echo: Omit<EchoMessage, "kind">): Promise<void> {
+  return once(`echo:${echo.id}`, async () => {
+    const now = deps.now ?? Date.now;
+    if (await deps.store.findByMessageId(echo.id)) return;
+    const existing = await findCustomer(deps, echo.to, echo.userId);
+    const id = existing?.id ?? newPhoneConversationId();
+    const at = echo.at || now();
+    await deps.store.change(
+      id,
+      PHONE_STAFF,
+      (conv) => {
+        if (conv.turns.some((t) => t.delivery?.id === echo.id)) return;
+        conv.turns.push({ id: newTurnId(), role: "user", text: echo.text, author: PHONE_STAFF, at, quotes: [], source: "website", channel: "whatsapp", delivery: { status: "sent", id: echo.id }, ...(echo.media ? { media: echo.media } : {}) });
+        if (!conv.website) conv.website = { name: NO_NAME, phone: echo.to, locale: "en" };
+        if (!conv.title) conv.title = echo.text.replace(/\s+/g, " ").trim().slice(0, 60);
+        const messaging: Messaging = { ...conv.messaging, whatsappWorks: true, aiPaused: true, pausedByPhoneAt: at, ...(echo.userId ? { whatsappUserId: echo.userId } : {}) };
+        delete messaging.draft;
+        conv.messaging = messaging;
+        delete conv.archived;
+      },
+      true,
+    );
+  });
+}
+
+/** Who a phone reply's author is in the chat. */
+export const PHONE_STAFF = "手机回复";
+/** A pause caused by a phone reply lapses when the customer writes again this much later. */
+export const PHONE_PAUSE_MS = 12 * 60 * 60 * 1000;
+
+/** A conversation made for a new number gets an unguessable id, so nobody can steer a website visit onto it. */
+const newPhoneConversationId = () => `wa${randomBytes(15).toString("hex")}`;
+
+async function findCustomer(deps: MessagingDeps, phone: string, userId?: string) {
+  if (userId) {
+    const byId = (await deps.store.snapshot()).filter((c) => c.messaging?.whatsappUserId === userId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (byId) return byId;
+  }
+  return phone ? deps.store.findByPhone((p) => samePhone(p, phone)) : null;
+}
+
+async function receive(deps: MessagingDeps, channel: MessageChannel, message: CustomerMessage): Promise<void> {
   const now = deps.now ?? Date.now;
   if (await deps.store.findByMessageId(message.id)) return; // the provider sent it twice
-  const existing = await deps.store.findByPhone((p) => samePhone(p, message.from));
-  // A conversation made for a new number gets an unguessable id, so nobody can steer a website visit onto it.
-  const id = existing?.id ?? `wa${randomBytes(15).toString("hex")}`;
+  const phone = message.from || message.sharedPhone || "";
+  const existing = await findCustomer(deps, phone, message.userId);
+  const id = existing?.id ?? newPhoneConversationId();
   const stop = isStopWord(message.text);
-  if (stop) await deps.store.setOptedOut(message.from);
+  if (stop) {
+    for (const key of [phone, message.userId]) if (key) await deps.store.setOptedOut(key);
+  }
   const at = message.at || now();
   const turn: Turn = {
     id: newTurnId(),
@@ -162,6 +218,7 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Pi
     source: "website",
     channel,
     delivery: { status: "delivered", id: message.id },
+    ...(message.media ? { media: message.media } : {}),
   };
   await deps.store.change(
     id,
@@ -169,18 +226,44 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Pi
     (conv) => {
       if (conv.turns.some((t) => t.delivery?.id === message.id)) return;
       conv.turns.push(turn);
-      if (!conv.website) conv.website = { name: NO_NAME, phone: message.from, locale: "en", consentAt: now() };
+      if (!conv.website) conv.website = { name: message.name || NO_NAME, phone, locale: "en", consentAt: now() };
+      else if (!conv.website.phone && phone) conv.website.phone = phone;
       if (!conv.title) conv.title = message.text.replace(/\s+/g, " ").trim().slice(0, 60);
-      conv.messaging = {
+      const messaging: Messaging = {
         ...conv.messaging,
         // A late message must not close a window a newer one opened.
         ...(channel === "whatsapp" ? { lastWhatsAppInboundAt: Math.max(at, conv.messaging?.lastWhatsAppInboundAt ?? 0), whatsappWorks: true } : {}),
+        ...(message.userId ? { whatsappUserId: message.userId } : {}),
         ...(stop ? { optedOut: true } : {}),
       };
+      // The old draft answered an older message.
+      delete messaging.draft;
+      if (messaging.pausedByPhoneAt !== undefined && at - messaging.pausedByPhoneAt > PHONE_PAUSE_MS) {
+        delete messaging.aiPaused;
+        delete messaging.pausedByPhoneAt;
+      }
+      conv.messaging = messaging;
       delete conv.archived;
     },
     true,
   );
+  if (!stop) deps.onCustomerMessage?.(id, turn.id);
+}
+
+/** Ask a customer with a hidden number to share it (one tap for them). */
+export async function requestPhone(deps: MessagingDeps, conversationId: string, staffEmail: string): Promise<void> {
+  const c = await deps.store.get(conversationId);
+  if (!c) throw fail("not_found");
+  const userId = c.messaging?.whatsappUserId;
+  const whatsapp = deps.whatsapp === undefined ? whatsappConfig() : deps.whatsapp;
+  if (!userId) throw fail("no_phone");
+  if (!whatsapp) throw fail("not_configured");
+  if (c.messaging?.optedOut) throw fail("opted_out");
+  const result = await sendContactRequest(whatsapp, userId, "Tap below to share your phone number with SPEEDX AUTO. / 点下面即可把电话号码分享给我们。", deps.fetchImpl ?? fetch);
+  if (!result.ok) throw fail("failed", `（${result.reason}）`);
+  await deps.store.change(conversationId, staffEmail, (conv) => {
+    conv.turns.push({ id: newTurnId(), role: "assistant", text: "已请客人分享电话号码", author: staffEmail, at: (deps.now ?? Date.now)(), quotes: [], source: "website", event: true, localOnly: true });
+  });
 }
 
 const RANK = { sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 } as const;
@@ -224,6 +307,7 @@ export async function handleWhatsAppEvents(deps: MessagingDeps, body: unknown): 
   let handled = 0;
   for (const item of parseWebhook(body)) {
     if (item.kind === "message") await receiveFromCustomer(deps, "whatsapp", item);
+    else if (item.kind === "echo") await recordPhoneReply(deps, item);
     else await applyStatus(deps, item);
     handled += 1;
   }

@@ -3,7 +3,22 @@
 代码已经写好，但在下面的设置做完之前**什么都不会发出去**：工作台里的"直接发给客人"会显示"WhatsApp 和短信都还没设置好"。
 密钥一律直接填进 Railway 的环境变量页面，不要发给任何人，也不要写进聊天或文件。
 
-## 一、WhatsApp（Meta 官方 Cloud API）
+## 零、保留 917-0710（手机 App 照常用，经 360dialog 共存）
+
+走这条就跳过下面第一节。
+
+1. 手机上备份 WhatsApp，装 **WhatsApp Business App**，用 917-0710 登录并迁移聊天记录，正常使用至少 7 天。
+2. 做 Meta 商家认证（要公司资料）。
+3. 注册 360dialog，按提示扫码开通 Coexistence；问是否同步历史聊天时**选否**。
+4. 在 360dialog Hub 生成 API Key。
+5. Railway 变量：`WHATSAPP_360_API_KEY`（那个 Key）、`WHATSAPP_WEBHOOK_SECRET`（自己编的长随机串）。
+6. 设置 Webhook：网址 `https://speedxrental.com/api/whatsapp/webhook`，请求头 `Authorization: Bearer <WHATSAPP_WEBHOOK_SECRET 的值>`；订阅 messages 和 smb_message_echoes。
+7. 第一条消息模板同下面第 7 步。
+8. 手机上的 WhatsApp Business 至少每 13 天打开一次，不要卸载。
+
+开通后：客人发来消息，工作台出现对话和 AI 草稿，店里邮箱收到提醒；AI 不会自己发。在手机上回复过的对话，AI 草稿暂停，客人隔 12 小时以上再来消息时自动恢复。
+
+## 一、WhatsApp（Meta 官方 Cloud API，新号码用）
 
 1. 打开 Meta Business Suite（business.facebook.com），用公司账号登录，完成**商家认证**（要营业执照等公司资料，几天审核）。
 2. 在 developers.facebook.com 建一个 App，类型选 Business，添加产品 **WhatsApp**。

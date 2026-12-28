@@ -19,6 +19,9 @@ import { mergeWestcan, type WestcanAnswer } from "./westcan";
 const PREFIX = "workbench-conv-v1:";
 export const MAX_CONVERSATIONS = 300;
 export const MAX_TURNS = 200;
+/** Chats with a customer's phone are their history with the shop: they keep more, and don't count toward MAX_CONVERSATIONS. */
+export const MAX_PHONE_CONVERSATIONS = 2000;
+export const MAX_PHONE_TURNS = 600;
 const TITLE_LENGTH = 60;
 
 export class ConversationError extends Error {
@@ -56,6 +59,13 @@ function unsentOf(c: Conversation): { unsent?: "all" | "some" } {
   return { unsent: held.length === replies.length ? "all" : "some" };
 }
 
+/** A customer's phone message nobody has answered yet. */
+function phoneWaiting(c: Conversation): { phone?: "draft" | "waiting" } {
+  const last = [...c.turns].reverse().find((t) => t.channel);
+  if (!last || last.author !== "website" || c.messaging?.optedOut) return {};
+  return { phone: c.messaging?.draft ? "draft" : "waiting" };
+}
+
 export function summarize(c: Conversation): ConversationSummary {
   const last = [...c.turns].reverse().find((t) => !t.event);
   const lastText = last ? last.text.trim() || (last.attachments?.length ? `📎 ${last.attachments[0].name}` : "") : "";
@@ -70,6 +80,7 @@ export function summarize(c: Conversation): ConversationSummary {
     ...(c.archived ? { archived: true } : {}),
     ...(c.website ? { website: c.website.name } : {}),
     ...(c.website?.callbackAt ? { callback: true } : {}),
+    ...phoneWaiting(c),
     ...unsentOf(c),
     createdAt: c.createdAt,
     ...(c.website
@@ -175,7 +186,7 @@ export class ConversationStore {
       }
       const draft: Conversation = structuredClone(current);
       const edited = edit(draft) ?? draft;
-      edited.turns = edited.turns.slice(-MAX_TURNS);
+      edited.turns = edited.turns.slice(edited.messaging ? -MAX_PHONE_TURNS : -MAX_TURNS);
       edited.updatedBy = by;
       edited.updatedAt = this.now();
       await this.kv.put(PREFIX + id, JSON.stringify(edited));
@@ -190,12 +201,15 @@ export class ConversationStore {
     return run;
   }
 
-  /** Keep the newest conversations; the oldest go once there are too many, website chats first. */
+  /** Keep the newest conversations; the oldest go once there are too many, website chats first. Phone chats have their own, larger limit. */
   private async trim(map: Map<string, Conversation>) {
     if (map.size <= MAX_CONVERSATIONS) return;
-    const oldest = [...map.values()]
-      .sort((a, b) => Number(Boolean(b.website)) - Number(Boolean(a.website)) || a.updatedAt - b.updatedAt)
-      .slice(0, map.size - MAX_CONVERSATIONS);
+    const all = [...map.values()];
+    const over = (list: Conversation[], max: number) =>
+      list
+        .sort((a, b) => Number(Boolean(b.website)) - Number(Boolean(a.website)) || a.updatedAt - b.updatedAt)
+        .slice(0, Math.max(0, list.length - max));
+    const oldest = [...over(all.filter((c) => !c.messaging), MAX_CONVERSATIONS), ...over(all.filter((c) => c.messaging), MAX_PHONE_CONVERSATIONS)];
     for (const c of oldest) {
       map.delete(c.id);
       await this.kv.delete(PREFIX + c.id).catch(() => undefined);
