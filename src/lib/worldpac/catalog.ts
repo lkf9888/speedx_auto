@@ -12,8 +12,6 @@
  * None of these calls touch speedDIAL's vehicle or search history endpoints,
  * so chatbot lookups do not clutter the shop's own speedDIAL history.
  */
-import { PART_NAMES } from "@/lib/workbench/part-names";
-import { knownPartTypes } from "@/lib/workbench/part-types";
 import { TtlCache } from "./cache";
 import { LABOR } from "@/lib/pricing/rules";
 
@@ -927,7 +925,7 @@ async function partsByJobName(api: CatalogApi, vehicle: VehicleRef, data: Servic
 
 /** WorldPac's quotes for the part type best named `name`, at `position` when the parts name one. */
 async function partsByName(api: CatalogApi, vehicle: VehicleRef, name: string, position: string): Promise<PnaResponse | null> {
-  const partTypes = await partTypesFor(api, vehicle, name);
+  const partTypes = await partTypesFor(api, vehicle, name, SUBCATEGORIES_TO_OPEN);
   const wantedName = normalize(name);
   const best = partTypes
     .map((part) => ({
@@ -1225,7 +1223,7 @@ export type StaffPartsLookup =
   | { status: "not_found"; similar: string[] };
 
 /** Other words catalogues use for the same thing. Narrower than SYNONYMS, which only ranks. */
-const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["rotor"], sway: ["stabilizer"], stabilizer: ["sway"], serpentine: ["drive"] };
+const SAME_WORD: Record<string, string[]> = { rotor: ["disc", "disk"], disc: ["rotor"], sway: ["stabilizer"], stabilizer: ["sway"], serpentine: ["drive"], engine: ["motor"], transmission: ["trans", "at"] };
 
 /** Every word asked for is in the name: "Engine Oil" is not an oil pan, "Wheel Bearing" not a rod bearing. */
 function namesAllOf(query: string, part: PartType): boolean {
@@ -1243,29 +1241,33 @@ function namesAllOf(query: string, part: PartType): boolean {
  */
 const partTypeCache = new TtlCache<PartType[]>(WEEK_MS, 2000);
 const SUBCATEGORIES_TO_OPEN = 6;
+const SUBCATEGORIES_AT_ONCE = 8;
 
 /** Part types under the subcategories that best match the query (speedDIAL's third catalog level). */
-async function partTypesFor(api: CatalogApi, vehicle: VehicleRef, query: string): Promise<PartType[]> {
+async function partTypesFor(api: CatalogApi, vehicle: VehicleRef, query: string, open: number): Promise<PartType[]> {
   const { subcategories } = await vehicleCatalog(api, vehicle);
   const ranked = subcategories
     .map((sub) => ({ sub, score: Math.max(scoreService(query, sub.name), scoreService(query, `${sub.system} ${sub.name}`) * 0.8) }))
     .sort((a, b) => b.score - a.score);
-  const picked = (ranked.some((r) => r.score > 0) ? ranked.filter((r) => r.score > 0) : ranked).slice(0, SUBCATEGORIES_TO_OPEN);
-  const lists = await Promise.all(
-    picked.map(({ sub }) =>
-      partTypeCache.getOrLoad(`${vehicleCacheKey(vehicle)}|${sub.code}`, async () => {
-        const detail = await api.post<CategoryResponse>("category/details", {
-          attributes: attributePayload(vehicle),
-          baseVehicleID: String(vehicle.baseVehicleId),
-          categoryType: "replacementParts",
-          categoryCode: sub.code,
-        });
-        return (detail.partTypes ?? [])
-          .filter((p) => p.code && p.description)
-          .map((p) => ({ code: p.code!, name: p.description!, system: sub.name }));
-      }),
-    ),
-  );
+  const picked = (ranked.some((r) => r.score > 0) ? ranked.filter((r) => r.score > 0) : ranked).slice(0, open);
+  const lists: PartType[][] = [];
+  for (let at = 0; at < picked.length; at += SUBCATEGORIES_AT_ONCE) {
+    lists.push(...(await Promise.all(
+      picked.slice(at, at + SUBCATEGORIES_AT_ONCE).map(({ sub }) =>
+        partTypeCache.getOrLoad(`${vehicleCacheKey(vehicle)}|${sub.code}`, async () => {
+          const detail = await api.post<CategoryResponse>("category/details", {
+            attributes: attributePayload(vehicle),
+            baseVehicleID: String(vehicle.baseVehicleId),
+            categoryType: "replacementParts",
+            categoryCode: sub.code,
+          });
+          return (detail.partTypes ?? [])
+            .filter((p) => p.code && p.description)
+            .map((p) => ({ code: p.code!, name: p.description!, system: sub.name }));
+        }),
+      ),
+    )));
+  }
   return lists.flat();
 }
 
@@ -1275,18 +1277,18 @@ export async function staffPartsByName(
   query: string,
   position: string | null,
 ): Promise<StaffPartsLookup> {
-  const ids = knownPartTypes(query, position);
-  if (ids.length) {
-    // A code this car has nothing under, or WorldPac won't take, falls back to the catalogue below.
-    const options = await pricedParts(api, vehicle, ids.map((id) => `N${id}`), position).catch(() => []);
-    if (options.length) return { status: "ok", partName: PART_NAMES.find((p) => p.en.toLowerCase() === query.toLowerCase())?.en ?? query, categoryCode: `N${ids[0]}`, options };
+  const rank = (partTypes: PartType[]) =>
+    partTypes
+      .map((part) => ({ part, score: Math.max(scoreService(query, part.name), scoreService(query, `${part.system} ${part.name}`) * 0.6) }))
+      .filter((p) => p.score > 0 || namesAllOf(query, p.part))
+      .sort((a, b) => b.score - a.score || a.part.name.length - b.part.name.length);
+  // The subcategories that sound right first; a part filed somewhere else (a battery, a water pump) is looked for in all of them.
+  let scored = rank(await partTypesFor(api, vehicle, query, SUBCATEGORIES_TO_OPEN));
+  let best = scored.find((p) => namesAllOf(query, p.part))?.part;
+  if (!best) {
+    scored = rank(await partTypesFor(api, vehicle, query, Infinity));
+    best = scored.find((p) => namesAllOf(query, p.part))?.part;
   }
-  const partTypes = await partTypesFor(api, vehicle, query);
-  const scored = partTypes
-    .map((part) => ({ part, score: Math.max(scoreService(query, part.name), scoreService(query, `${part.system} ${part.name}`) * 0.6) }))
-    .filter((p) => p.score > 0)
-    .sort((a, b) => b.score - a.score || a.part.name.length - b.part.name.length);
-  const best = scored.find((p) => namesAllOf(query, p.part))?.part;
   if (!best) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
   const options = await pricedParts(api, vehicle, [best.code], position);
   if (options.length === 0) return { status: "not_found", similar: scored.slice(0, 6).map((p) => p.part.name) };
