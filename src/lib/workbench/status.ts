@@ -15,7 +15,7 @@
  * - the header dot only peeks at the last report and never starts a check.
  *
  * ALLDATA isn't here: it is reached through the staff member's own Chrome
- * (the SPEEDX ALLDATA extension), so the panel asks the extension directly.
+ * (the FIXDESK extension), so the panel asks the extension directly.
  */
 import { MODEL as PUBLIC_MODEL } from "@/lib/repair-chat/agent";
 import { loadTireList } from "@/lib/repair-chat/tires";

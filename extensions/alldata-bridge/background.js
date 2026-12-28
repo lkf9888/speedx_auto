@@ -1,4 +1,4 @@
-// SPEEDX ALLDATA 助手 — background worker.
+// FIXDESK — background worker.
 //
 // The repair workbench (repair.speedxrental.com) asks for a small, fixed set
 // of ALLDATA Shop Manager operations. Each one runs as a same-origin request

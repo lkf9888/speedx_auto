@@ -31,7 +31,7 @@ type Pick = { customerId: number; customerVehicleId: number | null; label: strin
 /**
  * A drafted ALLDATA estimate. Staff check the lines, pick the customer from
  * ALLDATA (or none) and create it; creation runs in their own browser through
- * the SPEEDX ALLDATA extension.
+ * the FIXDESK extension.
  */
 export function AlldataDraftCard({ draft, onCreated }: { draft: AlldataDraft; onCreated: (created: AlldataCreated) => void }) {
   const [search, setSearch] = useState(draft.customer?.phone || draft.customer?.name || "");

@@ -1,5 +1,5 @@
 /**
- * Talks to the SPEEDX ALLDATA extension (extensions/alldata-bridge) from the
+ * Talks to the FIXDESK extension (extensions/alldata-bridge) from the
  * workbench page. The extension's content script relays each request to the
  * staff member's own signed-in ALLDATA tab and posts the answer back. The
  * protocol is window.postMessage on the page's own origin.
@@ -156,7 +156,7 @@ export const BRIDGE_ERRORS: Record<BridgeErrorCode, string> = {
   alldata_changed: "ALLDATA 返回的内容和预期不一样（可能改版了），已停止，没有继续。请把这个情况告诉 Kevin。",
   document_locked: "这张单在 ALLDATA 里已经锁定（发票或已作废），不能修改。",
   document_changed: "这张单在你查看之后被别人改过了，请重新打开再改。",
-  not_installed: "这台电脑还没装 SPEEDX ALLDATA 扩展，或扩展没启用。",
+  not_installed: "这台电脑还没装 FIXDESK 扩展，或扩展没启用。",
   not_signed_in: "这台电脑的 Chrome 没登录 ALLDATA，请先打开 my.alldata.com 登录。",
   timeout: "ALLDATA 没有回应，请确认 ALLDATA 页面能正常打开后再试。",
   alldata_error: "ALLDATA 拒绝了这次操作。",

@@ -105,6 +105,6 @@ describe("add to cart", () => {
     render(<StaffQuoteCard quote={withWestcanOption("westcan")} tier="retail" />);
     await userEvent.click(screen.getByRole("button", { name: "加进 Westcan 购物车" }));
     await userEvent.click(screen.getByTestId("cart-confirm"));
-    expect(await screen.findByRole("alert", undefined, { timeout: 4000 })).toHaveTextContent("还没装 SPEEDX ALLDATA 扩展");
+    expect(await screen.findByRole("alert", undefined, { timeout: 4000 })).toHaveTextContent("还没装 FIXDESK 扩展");
   });
 });
