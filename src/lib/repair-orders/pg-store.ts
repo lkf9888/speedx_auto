@@ -339,7 +339,7 @@ export class PgOrderStore implements OrderStore {
         params.push(query.vehicleId);
         where.push(`o.vehicle_id = $${params.length}`);
       }
-      const q = query.search.trim();
+      const q = query.search.trim().replace(/^(sx|ro)-?(?=\d+$)/i, "");
       if (q) {
         params.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
         const p = `$${params.length}`;

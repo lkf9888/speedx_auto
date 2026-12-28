@@ -259,7 +259,7 @@ export class MemoryOrderStore implements OrderStore {
   }
 
   async list(query: OrderListQuery): Promise<OrderSummary[]> {
-    const q = query.search.trim().toLowerCase();
+    const q = query.search.trim().toLowerCase().replace(/^(sx|ro)-?(?=\d+$)/, "");
     const bare = plateKey(q);
     return [...this.orders.values()]
       .filter((o) => matchesShelf(shelfOf(o.events), shelfWanted(query)) && matchesStatus(o.status, query.status) && matchesFleet(o.fleet, query.fleet) && (!query.vehicleId || o.vehicleId === query.vehicleId))

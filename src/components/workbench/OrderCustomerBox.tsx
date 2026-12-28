@@ -67,6 +67,9 @@ const carsMatching = (cars: Vehicle[], typed: string) => {
 const sameCarAs = (cars: Vehicle[], plate: string, vin: string) =>
   cars.find((v) => (!!bare(vin) && bare(v.vin) === bare(vin)) || (!!bare(plate) && bare(v.plate) === bare(plate)));
 
+/** What the server keeps of each field (readCustomer, readVehicle): longer would be cut without a word. */
+const FIELD_LIMITS = { name: 120, phone: 40, email: 200, address: 300, pstNumber: 30, rate: 10, notes: 2000, description: 200, plate: 20, vin: 20 };
+
 /** One customer's cars: filtered by typing, so a fleet of dozens stays usable. */
 function VehiclePicker({ cars, chosen, onChoose }: { cars: Vehicle[]; chosen: string; onChoose: (car: Vehicle) => void }) {
   const [filter, setFilter] = useState("");
@@ -348,7 +351,7 @@ export function OrderCustomerBox({
   const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
     <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
       {label}
-      <input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={input} />
+      <input value={form[key]} maxLength={FIELD_LIMITS[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={input} />
     </label>
   );
   const exempt = (key: "gstExempt" | "pstExempt", label: string) => (
