@@ -1264,9 +1264,9 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     change({ ...doc, lines: doc.lines.map((l, i) => (i === index ? line : l)) }, header!, typing);
   };
   const field = (key: keyof OrderHeader, label: string, wide = false) => (
-    <label className={`flex flex-col gap-0.5 text-xs text-ink-600 ${wide ? "sm:col-span-2" : ""}`}>
+    <label className={`flex flex-col gap-0.5 text-xs text-ink-600 min-w-0 ${wide ? "col-span-2" : ""}`}>
       {label}
-      <input value={header[key]} disabled={locked} onChange={(e) => change(doc, { ...header, [key]: e.target.value }, key)} className={input} />
+      <input value={header[key]} disabled={locked} onChange={(e) => change(doc, { ...header, [key]: e.target.value }, key)} className={`${input} w-full min-w-0`} />
     </label>
   );
 
@@ -1406,32 +1406,36 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           <span className="w-full text-ink-700">{[header.customerName || (header.customerPhone ? "临时客人" : "还没选客户"), header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
         </summary>
       {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
-      {!order.fleet && !header.customerId && !locked && (
-        <div role="group" aria-label="临时客人" className="mx-4 mt-2 flex flex-wrap items-end gap-2 rounded-xl border border-dashed border-ink-200 p-3">
-          <span className="pb-1.5 text-xs font-semibold text-ink-700">临时客人</span>
-          {field("customerName", "客人")}
-          {field("customerPhone", "电话")}
-          <span className="pb-1.5 text-xs text-ink-500">不用建客户资料，填一项就行</span>
+      {/* The order's own copy, as printed; a saved customer and car fill these in. */}
+      <div className="grid gap-3 px-4 pt-3 md:grid-cols-2">
+        <div role="group" aria-label="客户" className="space-y-2 rounded-xl border border-ink-200 p-3">
+          <p className="flex flex-wrap items-baseline justify-between gap-2">
+            <b className="text-sm">客户</b>
+            {!order.fleet && !header.customerId && !locked && <span className="text-xs text-ink-500">临时客人填姓名或电话即可</span>}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {field("customerName", "姓名")}
+            {field("customerPhone", "电话")}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {field("customerEmail", "邮箱", true)}
+            {field("pstNumber", "PST 号")}
+          </div>
         </div>
-      )}
-      <div className="grid gap-3 px-4 py-3 sm:grid-cols-4">
-        {field("odometer", "里程")}
+        <div role="group" aria-label="车辆" className="space-y-2 rounded-xl border border-ink-200 p-3">
+          <b className="block text-sm">车辆</b>
+          {field("vehicle", "车型")}
+          <div className="grid grid-cols-4 gap-2">
+            {field("plate", "车牌")}
+            {field("vin", "VIN", true)}
+            {field("odometer", "里程")}
+          </div>
+        </div>
+      </div>
+      <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
         {field("technician", "技师")}
         {field("advisor", "服务顾问")}
       </div>
-      {/* The order's own copy of the details; a saved customer fills these in. */}
-      <details className="px-4 pb-2" open={!header.customerId && !isNew}>
-        <summary className="cursor-pointer text-xs text-ink-600">单上印的客人和车辆信息</summary>
-        <div className="mt-2 grid gap-3 sm:grid-cols-4">
-          {(!!header.customerId || !!order.fleet || locked) && field("customerName", "客人")}
-          {(!!header.customerId || !!order.fleet || locked) && field("customerPhone", "电话")}
-          {field("customerEmail", "邮箱", true)}
-          {field("vehicle", "车辆", true)}
-          {field("plate", "车牌")}
-          {field("vin", "VIN")}
-          {field("pstNumber", "PST 号")}
-        </div>
-      </details>
       {header.vehicleId && !locked && <VehicleHistory vehicleId={header.vehicleId} currentId={order.id} onCopy={copyJobs} />}
       {!isNew && !locked && JSON.stringify({ ...header, notes: "" }) !== JSON.stringify({ ...headerOf(order), notes: "" }) && (
         <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 px-4 py-2">
