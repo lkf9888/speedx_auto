@@ -18,6 +18,7 @@ import {
   lineAmount,
   makeLine,
   syncPercent,
+  discountTargets,
   withFlatSubtotal,
   withFlatTotal,
   FLAT_SOURCE,
@@ -555,7 +556,7 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
 const percentName = (description: string, percent: number): string => (!description || description === "折扣" || /^[\d.]+% 折扣$/.test(description) ? `${percent}% 折扣` : description);
 
 /** One editable line; prices are typed in dollars and kept as text until the field is left. */
-function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine; index: number; onChange: (line: OrderLine) => void; onRemove: () => void; locked: boolean }) {
+function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: OrderLine; index: number; targets: OrderLine[]; onChange: (line: OrderLine) => void; onRemove: () => void; locked: boolean }) {
   // The table remounts a row (key) when its price or quantity changes from outside, so these start from the line.
   const shownPrice = line.percent === undefined ? (Math.abs(line.unitCents) / 100).toFixed(2) : String(line.percent);
   const [price, setPrice] = useState(shownPrice);
@@ -577,6 +578,8 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
     setRefused("");
     const value = Math.abs(typed);
     onChange({ ...line, unitCents: line.kind === "discount" ? -value : value });
+    // A discount cut back to what its line has left may not remount the row: show the real number.
+    if (line.on) setPrice(shownPrice);
   };
   const commitQty = () => {
     const value = Math.round(Number(qty) * 100) / 100;
@@ -609,7 +612,10 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           onChange={(e) => {
             const kind = e.target.value as LineKind;
             const next = { ...line, kind, unitCents: kind === "discount" ? -Math.abs(line.unitCents) : Math.abs(line.unitCents) };
-            if (kind !== "discount") delete next.percent;
+            if (kind !== "discount") {
+              delete next.percent;
+              delete next.on;
+            }
             onChange(next);
           }}
           className={`${input} w-[4.5rem]`}
@@ -623,6 +629,27 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
       </td>
       <td className="px-1 py-1">
         <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} maxLength={200} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
+        {discount && (
+          <select
+            aria-label={`第 ${index + 1} 行折扣对象`}
+            disabled={locked}
+            value={line.on ?? ""}
+            onChange={(e) => {
+              const next = { ...line, on: e.target.value };
+              if (!next.on) delete (next as OrderLine).on;
+              onChange(next);
+            }}
+            className={`${input} mt-1 max-w-full text-xs`}
+          >
+            <option value="">折扣对象：整单</option>
+            {line.jobId && <option value="job">折扣对象：本项目全部</option>}
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                折扣对象：{KIND_LABEL[t.kind]} {t.description}
+              </option>
+            ))}
+          </select>
+        )}
         {line.kind === "labor" && (
           <select aria-label={`第 ${index + 1} 行工时来源`} disabled={locked} value={line.source ?? ""} onChange={(e) => onChange({ ...line, source: e.target.value || undefined })} className={`${input} mt-1 text-xs`}>
             <option value="">工时来源：店内</option>
@@ -657,7 +684,7 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
         )}
       </td>
       <td className="px-1 py-1 text-center">
-        {percent ? (
+        {percent || line.on ? (
           <span className="text-xs text-ink-500">按项目计税</span>
         ) : (
           <>
@@ -956,6 +983,12 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   }
   const addLine = (kind: LineKind, jobId?: string) => {
     if (!customerUnknown()) change({ ...doc, lines: [...doc.lines, newLine(kind, jobId)] });
+  };
+  /** A discount inside a job starts at $0, on its labor when it has any. */
+  const addDiscount = (jobId: string) => {
+    if (customerUnknown()) return;
+    const on = doc.lines.find((l) => l.jobId === jobId && l.kind === "labor")?.id ?? "job";
+    change({ ...doc, lines: [...doc.lines, { ...newLine("discount", jobId), description: "折扣", on }] });
   };
   const addJob = () => {
     if (customerUnknown()) return;
@@ -1424,6 +1457,11 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                                     + {KIND_LABEL[kind]}
                                   </button>
                                 ))}
+                              {!locked && (
+                                <button type="button" onClick={() => addDiscount(job.id)} className={btn}>
+                                  + {KIND_LABEL.discount}
+                                </button>
+                              )}
                             </span>
                           ) : (
                             <span className="text-xs font-semibold text-ink-500">其他（未分项目）</span>
@@ -1441,7 +1479,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                     )}
                     {lines.map((line) => {
                       const index = doc.lines.indexOf(line);
-                      return <LineRow key={`${line.id}:${line.unitCents}:${line.qty}:${line.kind}`} line={line} index={index} locked={locked} onChange={(l) => setLine(index, l)} onRemove={() => change({ ...doc, lines: doc.lines.filter((_, i) => i !== index) })} />;
+                      return <LineRow key={`${line.id}:${line.unitCents}:${line.qty}:${line.kind}:${line.percent ?? ""}`} line={line} index={index} targets={line.kind === "discount" ? discountTargets(doc, line) : []} locked={locked} onChange={(l) => setLine(index, l)} onRemove={() => change({ ...doc, lines: doc.lines.filter((_, i) => i !== index) })} />;
                     })}
                   </Fragment>
                 ))}
@@ -1726,9 +1764,12 @@ function ProposalDiff({ before, after }: { before: OrderDoc; after: OrderDoc }) 
   const rows = [
     ...after.lines.flatMap((l) => {
       const was = old.get(l.id);
-      if (!was) return [`＋ ${KIND_LABEL[l.kind]} ${l.description} ${dollars(lineAmount(l))}`];
+      const job = after.jobs?.find((j) => j.id === l.jobId)?.title ?? "";
+      const on = !l.on ? "整单" : l.on === "job" ? `项目 ${job} 全部` : (after.lines.find((t) => t.id === l.on)?.description ?? "");
+      if (!was) return [`＋ ${KIND_LABEL[l.kind]} ${l.description} ${dollars(lineAmount(l))}${l.kind === "discount" ? `（折扣对象：${on}）` : ""}`];
       if (JSON.stringify(was) === JSON.stringify(l)) return [];
-      return [`改 ${l.description}：${dollars(lineAmount(was))} → ${dollars(lineAmount(l))}${was.gst !== l.gst || was.pst !== l.pst ? `（税 ${l.gst ? "GST" : ""}${l.pst ? " PST" : ""}${!l.gst && !l.pst ? "免" : ""}）` : ""}`];
+      const moved = was.on !== l.on || (l.on && was.jobId !== l.jobId) ? `（折扣对象：${on}）` : "";
+      return [`改 ${l.description}：${dollars(lineAmount(was))} → ${dollars(lineAmount(l))}${moved}${was.gst !== l.gst || was.pst !== l.pst ? `（税 ${l.gst ? "GST" : ""}${l.pst ? " PST" : ""}${!l.gst && !l.pst ? "免" : ""}）` : ""}`];
     }),
     ...before.lines.filter((l) => !ids.has(l.id)).map((l) => `－ 去掉 ${l.description} ${dollars(lineAmount(l))}`),
   ];
