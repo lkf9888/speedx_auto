@@ -10,6 +10,7 @@
  */
 import { currentLink, LINK_EVENT } from "./approval";
 import { openCharge, PAY_LINK_EVENT } from "./payment-link";
+import { hasShareLink, SHARE_EVENT } from "./share-link";
 import { phoneKey, type Customer, type CustomerInput, type CustomerRecord, type Vehicle, type VehicleInput } from "./customers";
 import { totalsOf, type OrderDoc } from "./doc";
 import { laborRowsOf, type LaborRow } from "./labor";
@@ -143,7 +144,7 @@ export function mergedNote(notes: string, into: Customer): string {
  */
 export function handover(order: Pick<Order, "events">, now: Date): Array<{ kind: string; detail: Record<string, unknown> }> {
   if (openCharge(order.events, now)) throw new OrderError("invalid", "这辆车有工单的 Clover 付款页还开着，大约 15 分钟后再转移");
-  return [LINK_EVENT, PAY_LINK_EVENT].filter((kind) => currentLink(order, kind)).map((kind) => ({ kind, detail: { hash: "", cancelled: true } }));
+  return [LINK_EVENT, PAY_LINK_EVENT, SHARE_EVENT].filter((kind) => (kind === SHARE_EVENT ? hasShareLink(order, now) : currentLink(order, kind))).map((kind) => ({ kind, detail: { hash: "", cancelled: true } }));
 }
 
 export const matchesFleet = (fleet: FleetLink | null, wanted: OrderListQuery["fleet"]) => !wanted || (wanted === "all" ? fleet !== null : fleet?.carId === wanted);

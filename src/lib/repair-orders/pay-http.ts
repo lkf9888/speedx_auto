@@ -60,6 +60,43 @@ function payView(order: Order, deps: PayDeps): PayView {
 
 const BUSY = "上一个付款页还开着。请在那个页面完成付款，或大约 15 分钟后再试。A payment page is already open — please finish there, or try again in about 15 minutes.";
 
+/** A Clover page for what is owed now. Shared by the pay link and the customer link. */
+export async function openCheckout({ order, amount, store, config, deps, back, still, gone, view }: {
+  order: Order;
+  amount: number;
+  store: OrderStore;
+  config: CloverConfig;
+  deps: Pick<PayDeps, "checkout" | "now">;
+  /** The page Clover sends the customer back to. */
+  back: string;
+  still: (order: Order) => boolean;
+  gone: { message: string };
+  view: (order: Order) => unknown;
+}): Promise<Response> {
+    // One page at a time: two pages could each take the money.
+    const open = openCheckouts(order.events, deps.now()).at(-1);
+    if (open) {
+      if (open.amount === amount && open.href && open.expires > deps.now().getTime()) return json({ href: open.href });
+      return json({ error: "busy", message: BUSY, view: view(order) }, 409);
+    }
+    const session = await deps.checkout(config, {
+      name: `SPEEDX AUTO SX-${order.number}`,
+      amountCents: amount,
+      note: [order.vehicle, order.plate].filter(Boolean).join(" ") || `Repair order SX-${order.number}`,
+      successUrl: `${back}?paid=1`,
+      failureUrl: `${back}?failed=1`,
+    });
+    await store.change(order.id, CLOVER_BY, (o): Change => {
+      if (!still(o)) throw new OrderError("not_found", gone.message);
+      // Changed while Clover was being asked: never hand out a page for the old amount.
+      if (balanceCents(o) !== amount) throw new OrderError("conflict", "金额刚刚有变动，请刷新页面再付款。The amount has just changed — please reload.");
+      // Pressed twice at once: only the first page is handed out.
+      if (openCheckouts(o.events, deps.now()).length) throw new OrderError("conflict", BUSY);
+      return { event: { kind: CHECKOUT_EVENT, detail: { session: session.sessionId, amount, href: session.href, expires: session.expiresAt } } };
+    });
+    return json({ href: session.href });
+}
+
 export async function handlePay(request: Request, token: string, deps: PayDeps = defaultDeps): Promise<Response> {
   if (request.method !== "GET" && request.method !== "POST") return json({ error: "method" }, 405);
   if (!PAY_TOKEN.test(token)) return json(GONE, 404);
@@ -76,29 +113,7 @@ export async function handlePay(request: Request, token: string, deps: PayDeps =
     if (!config) return json({ error: "config", message: "线上付款暂时用不了，请联系店里。Online payment is not available right now — please contact the shop." }, 503);
     const amount = balanceCents(order);
     if (amount <= 0) return json({ error: "paid", message: "这张单已经付清了，谢谢！This order is fully paid — thank you!", view: payView(order, deps) }, 409);
-    // One page at a time: two pages could each take the money.
-    const open = openCheckouts(order.events, deps.now()).at(-1);
-    if (open) {
-      if (open.amount === amount && open.href && open.expires > deps.now().getTime()) return json({ href: open.href });
-      return json({ error: "busy", message: BUSY, view: payView(order, deps) }, 409);
-    }
-    const back = `${deps.siteUrl()}/pay/${token}`;
-    const session = await deps.checkout(config, {
-      name: `SPEEDX AUTO SX-${order.number}`,
-      amountCents: amount,
-      note: [order.vehicle, order.plate].filter(Boolean).join(" ") || `Repair order SX-${order.number}`,
-      successUrl: `${back}?paid=1`,
-      failureUrl: `${back}?failed=1`,
-    });
-    await store.change(order.id, CLOVER_BY, (o): Change => {
-      if (!live(o, hash, deps.now())) throw new OrderError("not_found", GONE.message);
-      // Changed while Clover was being asked: never hand out a page for the old amount.
-      if (balanceCents(o) !== amount) throw new OrderError("conflict", "金额刚刚有变动，请刷新页面再付款。The amount has just changed — please reload.");
-      // Pressed twice at once: only the first page is handed out.
-      if (openCheckouts(o.events, deps.now()).length) throw new OrderError("conflict", BUSY);
-      return { event: { kind: CHECKOUT_EVENT, detail: { session: session.sessionId, amount, href: session.href, expires: session.expiresAt } } };
-    });
-    return json({ href: session.href });
+    return await openCheckout({ order, amount, store, config, deps, back: `${deps.siteUrl()}/pay/${token}`, still: (o) => live(o, hash, deps.now()), gone: GONE, view: (o) => payView(o, deps) });
   } catch (error) {
     if (error instanceof OrderError && error.kind === "not_found") return json(GONE, 404);
     if (error instanceof OrderError && error.kind === "conflict") return json({ error: "busy", message: error.message }, 409);
