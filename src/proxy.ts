@@ -46,7 +46,7 @@ function workbenchRoute(request: NextRequest): NextResponse | null {
  */
 function shareRoute(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
-  if (!pathname.startsWith("/share/") && !pathname.startsWith("/unsubscribe/") && !pathname.startsWith("/approve/") && !pathname.startsWith("/pay/")) return null;
+  if (!pathname.startsWith("/share/") && !pathname.startsWith("/unsubscribe/") && !pathname.startsWith("/approve/") && !pathname.startsWith("/pay/") && !pathname.startsWith("/ro/")) return null;
   const response = NextResponse.next();
   response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   response.headers.set("Cache-Control", "no-store");

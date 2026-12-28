@@ -112,7 +112,10 @@ export function OrderCustomerBox({
   directory,
   inBook = false,
   startNew = false,
+  editCar,
 }: {
+  /** A vehicle card asked to edit its car: opens the form once per seq. */
+  editCar?: { vehicleId: string; seq: number } | null;
   /** The customer book: every customer, listed while nothing is typed. */
   directory?: CustomerRecord[] | null;
   /** The customer book has its own list and vehicle cards: no search, list or car picker here. */
@@ -259,6 +262,39 @@ export function OrderCustomerBox({
         plate: vehicle?.plate ?? "",
         vin: vehicle?.vin ?? "",
       });
+  }
+
+  const askedFor = useRef(0);
+  const openNow = useRef(open);
+  useEffect(() => {
+    openNow.current = open;
+  });
+  useEffect(() => {
+    if (!editCar || askedFor.current === editCar.seq || editCar.vehicleId !== vehicleId) return;
+    askedFor.current = editCar.seq;
+    openNow.current("fix");
+    document.querySelector('[data-testid="customer-box"]')?.scrollIntoView?.({ block: "start" });
+  }, [editCar, vehicleId]);
+
+  /** The car is already saved, only without its plate: put the plate on it instead of adding a second record. */
+  async function fillPlate(car: Vehicle) {
+    const clickedOn = identity;
+    dropLookup();
+    setBusy(true);
+    // Write over the record as it is now, not as this page loaded it: a colleague may have filled it in since.
+    const fresh = (await call(`/api/workbench/customers?id=${encodeURIComponent(customer!.id)}`)).customer;
+    const now = fresh?.vehicles.find((v) => v.id === car.id);
+    if (!now || now.plate) {
+      setBusy(false);
+      return setError(now?.plate ? `这辆车刚记上了车牌 ${now.plate}，请刷新后核对` : "没读到这辆车，请再试");
+    }
+    car = now;
+    const answer = await call("/api/workbench/customers", { id: customer!.id, vehicleId: car.id, vehicle: { description: car.description || form.description, plate: form.plate, vin: car.vin || form.vin, odometer: car.odometer } });
+    setBusy(false);
+    const saved = answer.customer;
+    if (!saved) return setError(answer.message ?? "没存上");
+    if (identityNow.current !== clickedOn) return setError("车牌已补上；单子上的客户或车辆已经换了，没有套用");
+    pick(saved, saved.vehicles.find((v) => v.id === car.id) ?? null);
   }
 
   async function save(addAnyway = false) {
@@ -509,6 +545,11 @@ export function OrderCustomerBox({
           {twin && mode === "car" && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-[color:var(--cm-warn)]">
               这位客户已经有同车牌或 VIN 的车：{carName(twin)}
+              {!twin.plate && form.plate.trim() && !customer!.vehicles.some((v) => bare(v.plate) === bare(form.plate)) && (
+                <button type="button" disabled={busy} onClick={() => void fillPlate(twin)} className={primary}>
+                  把车牌 {form.plate.trim().toUpperCase()} 补到这辆车
+                </button>
+              )}
               <button type="button" onClick={() => pick(customer!, twin)} className={btn}>
                 用这辆
               </button>
@@ -586,6 +627,7 @@ export function CustomerBook({
   const [moving, setMoving] = useState<{ customer: string; vehicle: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
+  const [editCar, setEditCar] = useState<{ vehicleId: string; seq: number } | null>(null);
   useEffect(() => {
     let live = true;
     void call("/api/workbench/customers?all=1").then((answer) => {
@@ -758,6 +800,7 @@ export function CustomerBook({
                     if (record.id !== open) choose(record.id);
                   }}
                   onClear={() => choose("")}
+                  editCar={editCar}
                 />
               )}
               {customer && (
@@ -785,32 +828,46 @@ export function CustomerBook({
                   <div>
                     <h3 className="mb-1.5 font-semibold">车辆 · {customer.vehicles.length}</h3>
                     <ul className="grid gap-2 lg:grid-cols-2">
-                      {customer.vehicles.map((v) => (
-                        <li key={v.id} className="flex flex-col items-start">
-                          <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className={`w-full flex-1 rounded-lg border p-3 text-left ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-100 hover:bg-slate-50"}`}>
-                            <b className="block">{v.description || "车型没填"}</b>
-                            <span className="block text-xs text-ink-600">车牌 {v.plate || "—"} · VIN {v.vin || "—"}</span>
-                            {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
-                          </button>
-                          <span className="mt-1 flex flex-wrap gap-3 text-xs">
-                            {onOpenOrder && (
-                              <button type="button" disabled={busy} onClick={() => void newOrder(v)} className="font-semibold underline">
-                                给这辆车开单
+                      {customer.vehicles.map((v) => {
+                        const edit = () => {
+                          setPicked({ customer: customer.id, vehicle: v.id });
+                          setEditCar((was) => ({ vehicleId: v.id, seq: (was?.seq ?? 0) + 1 }));
+                        };
+                        return (
+                          <li key={v.id} className={`flex flex-col rounded-xl border ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-200"}`}>
+                            <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className="w-full flex-1 rounded-t-xl p-3 text-left">
+                              <b className="block">{v.description || "车型没填"}</b>
+                              <span className="block text-xs text-ink-600">车牌 {v.plate || "未登记"} · VIN {v.vin || "—"}</span>
+                              {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
+                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-100 px-3 py-2">
+                              {onOpenOrder && (
+                                <button type="button" disabled={busy} onClick={() => void newOrder(v)} className={primary}>
+                                  给这辆车开单
+                                </button>
+                              )}
+                              <button type="button" disabled={busy} onClick={edit} className={btn}>
+                                编辑
                               </button>
-                            )}
-                            {isOwner && (
-                              <>
-                                <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className="text-ink-600 underline hover:text-ink-900">
-                                  换到其他客户名下…
+                              {!v.plate && (
+                                <button type="button" disabled={busy} onClick={edit} className={`${btn} border-dashed text-[color:var(--cm-warn)]`}>
+                                  + 补车牌
                                 </button>
-                                <button type="button" disabled={busy} onClick={() => void remove(v)} className="text-[color:var(--cm-bad)] underline">
-                                  删除车辆
-                                </button>
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      ))}
+                              )}
+                              {isOwner && (
+                                <>
+                                  <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className={btn}>
+                                    换客户
+                                  </button>
+                                  <button type="button" disabled={busy} onClick={() => void remove(v)} className={`${btn} ml-auto text-[color:var(--cm-bad)]`}>
+                                    删除车辆
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                       {customer.vehicles.length === 0 && <li className="text-ink-500">还没有车。点“+ 新增一辆车”。</li>}
                     </ul>
                   </div>

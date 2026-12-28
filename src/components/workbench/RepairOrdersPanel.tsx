@@ -57,6 +57,7 @@ import { ORIGIN_LABEL, type WeekMetrics } from "@/lib/repair-orders/metrics";
 import { BASE_URL } from "@/lib/site-routes";
 import { PAY_DAYS, PAY_LINK_EVENT, payEventText, reminderText } from "@/lib/repair-orders/payment-link";
 import { APPROVAL_DAYS, approvalEventText, currentLink, customerAnswer } from "@/lib/repair-orders/approval";
+import { hasShareLink, SHARE_DAYS, shareEventText } from "@/lib/repair-orders/share-link";
 
 /** A new labor line's rate: the rate this order already charges, else the walk-in rate (the cost rate on a fleet order). */
 const laborRateOf = (doc: OrderDoc, fleet: boolean): number =>
@@ -919,6 +920,9 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   const [outgoing, setOutgoing] = useState<Outgoing | "customer" | null>(null);
   /** The bill-by-email step, holding the address it starts with. */
   const [billTo, setBillTo] = useState<string | null>(null);
+  /** The customer link just made: shown so it can be copied by hand or cancelled. */
+  const [shared, setShared] = useState({ url: "", copied: false });
+  const [openedAt] = useState(() => Date.now());
   const { incoming, onTaken } = links;
   const added = useRef(0);
   useEffect(() => {
@@ -1184,6 +1188,62 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     setInfo(`小计改为 ${dollars(totalsOf(next).subtotal)}，记得保存`);
   }
 
+  /** Each copy is one more key to the same page; cancelling ends them all. */
+  async function customerLink(how: "copy" | "preview") {
+    // Opened before anything is awaited, or the browser blocks it as a popup.
+    const tab = how === "preview" ? window.open("", "_blank") : null;
+    if (!(await keptWork())) return void tab?.close();
+    setBusy(true);
+    const reply = await call(`/api/workbench/orders/${order!.id}`, { action: "share_link" });
+    setBusy(false);
+    if (!take(reply) || !reply.link) return void tab?.close();
+    const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+    const url = `${local ? window.location.origin : BASE_URL}/ro/${reply.link.token}`;
+    if (how === "preview") {
+      if (tab) tab.location.href = url;
+      else setShared({ url, copied: false });
+      return;
+    }
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      copied = false;
+    }
+    setShared({ url, copied });
+  }
+  async function cancelLink() {
+    if (!window.confirm("取消后客人手上的链接都打不开了，确定吗？")) return;
+    if (!(await keptWork())) return;
+    setBusy(true);
+    const reply = await call(`/api/workbench/orders/${order!.id}`, { action: "share_link", cancel: true });
+    setBusy(false);
+    if (take(reply)) setShared({ url: "", copied: false });
+  }
+
+  /** The customer card saves on its own: unsaved lines and notes stay on screen. */
+  async function saveCustomer() {
+    const base = headerOf(order!);
+    const edited = header!;
+    // Another customer or car re-taxes the lines, so those are saved together.
+    if (identityChanged(base, edited)) return void (await save());
+    const changed = Object.fromEntries((Object.keys(edited) as Array<keyof OrderHeader>).filter((k) => k !== "notes" && edited[k] !== base[k]).map((k) => [k, edited[k]]));
+    const kept = { doc, notes: edited.notes };
+    setBusy(true);
+    setSaving(true);
+    const answer = await call(`/api/workbench/orders/${id}`, { action: "header", header: changed });
+    const ok = take(answer, "客人和车辆已保存");
+    if (ok && answer.order!.version !== order!.version) {
+      // A colleague saved lines meanwhile: theirs stay; ours are offered back, never written over them.
+      if (docDirty) setStale({ version: order!.version, doc: kept.doc, header: { ...headerOf(answer.order!), notes: kept.notes } });
+    } else if (ok) {
+      setDoc(kept.doc);
+      setHeader((now) => (now ? { ...now, notes: kept.notes } : now));
+    }
+    setBusy(false);
+    setSaving(false);
+  }
+
   async function pdf(kind: OrderPdfKind) {
     if (dirty && !window.confirm("还有没保存的修改，PDF 只会印已保存的版本。继续吗？")) return;
     setPdfBusy(kind);
@@ -1248,6 +1308,16 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               </select>
             </label>
           )}
+          {!isNew && !shelf && !order.fleet && order.status !== "void" && (
+            <>
+              <button type="button" disabled={busy} onClick={() => void customerLink("copy")} className={btn}>
+                🔗 复制客户链接
+              </button>
+              <button type="button" disabled={busy} onClick={() => void customerLink("preview")} className={btn}>
+                预览
+              </button>
+            </>
+          )}
           {!isNew && !shelf && (
             <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={btn}>
               ✉ 发给客人
@@ -1286,6 +1356,16 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </p>
       )}
       </div>
+
+      {!shelf && hasShareLink(order, new Date(openedAt)) && (
+        <p className="mx-4 mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-600">
+          <span>{!shared.url ? "这张单有在用的客户链接" : shared.copied ? "已复制" : "复制这个链接"}（{SHARE_DAYS} 天有效，总是显示最新内容）</span>
+          {shared.url && <input aria-label="客户链接" readOnly value={shared.url} onFocus={(e) => e.target.select()} className={`${input} min-w-0 flex-1`} />}
+          <button type="button" disabled={busy} onClick={() => void cancelLink()} className={btn}>
+            取消所有链接
+          </button>
+        </p>
+      )}
 
       {order.fleet && <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />}
 
@@ -1331,10 +1411,12 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </p>
       )}
 
-      <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="border-b border-ink-100">
-        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2">
-          <span>{[header.customerName || (header.customerPhone ? "临时客人" : "还没选客户"), header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
-          <span className="text-xs text-ink-500">客户与车辆详情</span>
+      <div className="space-y-3 bg-slate-100 p-3">
+      <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="rounded-xl border border-ink-200 bg-white">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3">
+          <b>客人和车辆</b>
+          <span className={`${btn} ml-auto`}>{detailsOpen ? "收起" : "编辑"}</span>
+          <span className="w-full text-ink-700">{[header.customerName || (header.customerPhone ? "临时客人" : "还没选客户"), header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
         </summary>
       {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
       {!order.fleet && !header.customerId && !locked && (
@@ -1364,8 +1446,23 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </div>
       </details>
       {header.vehicleId && !locked && <VehicleHistory vehicleId={header.vehicleId} currentId={order.id} onCopy={copyJobs} />}
-
+      {!isNew && !locked && JSON.stringify({ ...header, notes: "" }) !== JSON.stringify({ ...headerOf(order), notes: "" }) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 px-4 py-2">
+          <button type="button" disabled={busy} onClick={() => void saveCustomer()} className={primary}>
+            保存客人和车辆
+          </button>
+          {identityChanged(headerOf(order), header) ? (
+            <span className="text-xs text-ink-500">换了客户或车辆，税项会一起保存；要退回请点上面的“撤销修改”。</span>
+          ) : (
+            <button type="button" onClick={() => change(doc, { ...headerOf(order), notes: header.notes })} className={btn}>
+              取消
+            </button>
+          )}
+        </div>
+      )}
       </details>
+
+      <section aria-label="工单内容" className="rounded-xl border border-ink-200 bg-white">
 
       <nav className="flex gap-1 border-b border-ink-100 px-4" aria-label="工单内容">
         {!isNew && (
@@ -1728,6 +1825,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
           }}
         />
       )}
+      </section>
+      </div>
     </fieldset>
   );
 }
@@ -1780,7 +1879,7 @@ function VehicleHistory({ vehicleId, currentId, onCopy }: { vehicleId: string; c
 }
 
 function eventText(kind: string, d: Record<string, unknown>): string {
-  const approval = approvalEventText(kind, d) ?? payEventText(kind, d);
+  const approval = approvalEventText(kind, d) ?? payEventText(kind, d) ?? shareEventText(kind, d);
   if (approval) return approval;
   if (kind === "fleet") return d.car ? `设为车队车 ${String(d.car)}（内部单）` : `不再算车队车 ${String(d.unlinked ?? "")}`;
   const cents = (v: unknown) => dollars(Number(v) || 0);

@@ -47,6 +47,8 @@ import { cancelApprovalLink, newApprovalLink } from "./approval-http";
 import { cloverConfig } from "./clover";
 import { cancelPayLink, newPayLink } from "./pay-http";
 import { PAY_LINK_EVENT, openCharge } from "./payment-link";
+import { hasShareLink, SHARE_EVENT } from "./share-link";
+import { cancelShareLink, newShareLink } from "./share-http";
 import { BASE_URL } from "@/lib/site-routes";
 import { createBillMailer, type BillMailer } from "./bill-mailer";
 import { billEmail, billKind, canAttachPayLink } from "./bill-text";
@@ -182,7 +184,8 @@ function checkCut(order: Order, doc: OrderDoc, user: StaffUser) {
 /** The cancel events for whatever customer links are live on the order. */
 const needsReason = (order: Order) => order.status === "completed" || order.status === "closed" || paidCents(order.payments) !== 0;
 function cancelLinks(order: Order, approval: boolean, pay: boolean) {
-  return [...(approval && currentLink(order) ? [cancelApprovalLink().event] : []), ...(pay && currentLink(order, PAY_LINK_EVENT) ? [cancelPayLink().event] : [])];
+  // The customer link goes with the pay link: deleted, archived, or now someone else's.
+  return [...(approval && currentLink(order) ? [cancelApprovalLink().event] : []), ...(pay && currentLink(order, PAY_LINK_EVENT) ? [cancelPayLink().event] : []), ...(pay && hasShareLink(order, new Date()) ? [cancelShareLink().event] : [])];
 }
 
 /** Refuses whatever would let the customer's open payment page take more than is then owed. */
@@ -499,6 +502,25 @@ export async function handleOrder(request: Request, id: string, deps: OrdersDeps
         return made.change;
       });
       deps.log({ action: body.cancel === true ? "pay_link_cancel" : "pay_link", by: user.email, number: order.number, balance: balanceCents(order) });
+      return json({ order, shop: deps.shop(), link });
+    }
+    if (body.action === "share_link") {
+      let link: { token: string; expires: string } | null = null;
+      const order = await s.change(id, user.email, (o): Change => {
+        const now = deps.now?.() ?? new Date();
+        if (body.cancel === true) {
+          if (!hasShareLink(o, now)) refuse("invalid", "这张单没有在用的客户链接");
+          return cancelShareLink();
+        }
+        onDesk(o);
+        if (o.fleet) refuse("invalid", "车队内部单不用发给客人");
+        if (o.status === "void") refuse("invalid", "这张工单已作废");
+        if (!current(o).doc.lines.length) refuse("invalid", "工单还是空的，先加明细");
+        const made = newShareLink(now);
+        link = { token: made.token, expires: made.expires };
+        return made.change;
+      });
+      deps.log({ action: body.cancel === true ? "share_link_cancel" : "share_link", by: user.email, number: order.number });
       return json({ order, shop: deps.shop(), link });
     }
     if (body.action === "approval_link") {
