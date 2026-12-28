@@ -1,3 +1,4 @@
+import { readSize, sizeText } from "@/components/workbench/TireSizeInput";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PartsLookup } from "@/components/workbench/PartsLookup";
@@ -16,12 +17,14 @@ describe("tire search box", () => {
     render(<PartsLookup onClose={() => {}} forOrder="o1" onSend={onAdd} />);
     fireEvent.click(screen.getByRole("tab", { name: "轮胎查询" }));
     expect(screen.queryByRole("combobox", { name: /零件名称/ })).toBeNull();
-    fireEvent.change(screen.getByLabelText("轮胎尺寸"), { target: { value: "225/65r17" } });
+    for (const [label, value] of [["胎宽", "225"], ["扁平比", "65"], ["轮毂直径", "190"]]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.getByLabelText<HTMLInputElement>("轮毂直径").value).toBe("19");
+    fireEvent.change(screen.getByLabelText("轮毂直径"), { target: { value: "17" } });
     fireEvent.click(screen.getByRole("button", { name: "查轮胎" }));
     const rows = await screen.findAllByRole("row");
     // Cheapest purchase price first, no price last.
     expect(within(rows[1]).getByText("Michelin X-Ice Snow")).toBeTruthy();
-    expect(fetched.mock.calls[0][0]).toBe("/api/workbench/tires?size=225%2F65r17&season=any");
+    expect(fetched.mock.calls[0][0]).toBe("/api/workbench/tires?size=225%2F65R17&season=any");
     fireEvent.click(within(rows[1]).getByRole("button", { name: "加入清单" }));
     fireEvent.click(screen.getByRole("button", { name: "加回这张工单" }));
     expect(onAdd.mock.calls[0][1].map((l: { kind: string; qty: number; unitCents: number }) => [l.kind, l.qty, l.unitCents])).toEqual([
@@ -69,5 +72,15 @@ describe("/api/workbench/tires", () => {
     const request = new Request("http://x/api", { method: "POST", body: JSON.stringify({ vehicle: "2020 Ford F-150" }) });
     const body = (await (await handleTireSizes(request, deps({ client: () => ({ beta: { messages: { create: create as never } } }) }))).json()) as { sizes: unknown[] };
     expect(body.sizes).toEqual([{ size: "265/70R17", trim: "XL" }]);
+  });
+});
+
+describe("tire size boxes", () => {
+  it("reads whole sizes and only gives a size once every box is full", () => {
+    expect(sizeText(readSize("LT275 65 18")!)).toBe("275/65R18");
+    expect(sizeText(readSize("2454519")!)).toBe("245/45R19");
+    expect(sizeText(readSize("33x12.50R18")!)).toBe("33x12.50R18");
+    expect(sizeText({ flotation: false, parts: ["245", "45", "1"] })).toBe("");
+    expect(readSize("245 45 190")).toBeNull();
   });
 });
