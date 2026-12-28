@@ -27,6 +27,8 @@ export interface OrderLine {
   unitCents: number;
   /** A discount line given as a percentage of the priced lines: unitCents follows it (syncPercent). */
   percent?: number;
+  /** What a discount line is on: "job" (its own repair job) or one line's id; absent = the whole order. */
+  on?: string;
   gst: boolean;
   pst: boolean;
   /** This tax is off only because the customer is exempt, so it returns when the order moves to one who isn't. */
@@ -71,9 +73,20 @@ const isFlat = (line: OrderLine): boolean => line.source === FLAT_SOURCE && (lin
 /** The work and parts a percentage is taken off: not discounts, not price adjustments. */
 const isPriced = (line: OrderLine): boolean => line.kind !== "discount" && !isFlat(line);
 
-function pricedBase(doc: OrderDoc): { all: number; gst: number; pst: number } {
+/** The priced lines a discount is taken off. */
+function discounted(doc: OrderDoc, discount: OrderLine): OrderLine[] {
+  const { on, jobId } = discount;
+  const priced = doc.lines.filter(isPriced);
+  if (!on) return priced;
+  return priced.filter((l) => (on === "job" ? l.jobId === jobId : l.id === on));
+}
+
+/** The lines a discount may be pointed at: its job's work, or any work for one outside a job. */
+export const discountTargets = (doc: OrderDoc, discount: OrderLine): OrderLine[] => doc.lines.filter((l) => isPriced(l) && (!discount.jobId || l.jobId === discount.jobId));
+
+function pricedBase(lines: OrderLine[]): { all: number; gst: number; pst: number } {
   const base = { all: 0, gst: 0, pst: 0 };
-  for (const line of doc.lines.filter(isPriced)) {
+  for (const line of lines) {
     const amount = lineAmount(line);
     base.all += amount;
     if (line.gst) base.gst += amount;
@@ -84,17 +97,77 @@ function pricedBase(doc: OrderDoc): { all: number; gst: number; pst: number } {
 
 const percentOff = (base: number, percent: number): number => Math.round((base * percent) / 100);
 
-/** Percentage discounts carry the amount the lines add up to now. The same doc when nothing moved. */
+const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
+
+/**
+ * What the discounts on a line or a job take from each line of work, and what
+ * is left of it. Line discounts go first, then job ones, so the order of the
+ * rows doesn't matter; none takes more than is left.
+ */
+function targetedCuts(doc: OrderDoc): { cuts: Map<string, Map<string, number>>; left: Map<string, number> } {
+  const left = new Map(doc.lines.filter(isPriced).map((l) => [l.id, lineAmount(l)]));
+  const cuts = new Map<string, Map<string, number>>();
+  const targeted = doc.lines.filter((l) => l.on).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const d of [...targeted.filter((l) => l.on !== "job"), ...targeted.filter((l) => l.on === "job")]) {
+    const targets = discounted(doc, d);
+    const open = sum(targets.map((t) => left.get(t.id) ?? 0));
+    let off = Math.min(open, d.percent !== undefined ? percentOff(pricedBase(targets).all, d.percent) : -lineAmount(d));
+    let rest = open;
+    const cut = new Map<string, number>();
+    for (const t of [...targets].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      const has = left.get(t.id) ?? 0;
+      const part = rest ? Math.round((off * has) / rest) : 0;
+      cut.set(t.id, part);
+      left.set(t.id, has - part);
+      off -= part;
+      rest -= has;
+    }
+    cuts.set(d.id, cut);
+  }
+  return { cuts, left };
+}
+
+/** The work a whole-order percentage comes off: what the line and job discounts left of it. */
+function openBase(doc: OrderDoc, left: Map<string, number>): { all: number; gst: number; pst: number } {
+  return pricedBase(doc.lines.filter(isPriced).map((l) => ({ ...l, qty: 1, unitCents: left.get(l.id) ?? 0 })));
+}
+
+/**
+ * Discounts follow what they are on: a percentage carries the amount its lines
+ * add up to now; one on a line or a job shows what it really takes and the
+ * taxes it lowers, and goes when its line does. The same doc when nothing moved.
+ */
 export function syncPercent(doc: OrderDoc): OrderDoc {
-  if (!doc.lines.some((l) => l.percent !== undefined)) return doc;
-  const { all } = pricedBase(doc);
-  let moved = false;
-  const lines = doc.lines.map((l) => {
-    if (l.percent === undefined) return l;
-    const unitCents = 0 - percentOff(all, l.percent);
-    if (l.unitCents === unitCents && l.qty === 1) return l;
-    moved = true;
-    return { ...l, qty: 1, unitCents };
+  if (!doc.lines.some((l) => l.percent !== undefined || l.on !== undefined)) return doc;
+  const kept = doc.lines.filter((l) => !l.on || l.on === "job" || discounted(doc, l).length);
+  const trimmed = { ...doc, lines: kept };
+  const { cuts, left } = targetedCuts(trimmed);
+  const open = openBase(trimmed, left).all;
+  let moved = kept.length !== doc.lines.length;
+  // With line or job discounts on the order, a whole-order amount can't take what they already did.
+  let room = kept.some((l) => l.on) ? open - sum(kept.filter((l) => l.percent !== undefined && !l.on).map((l) => percentOff(open, l.percent!))) : Infinity;
+  const lines = kept.map((l) => {
+    if (l.percent === undefined && l.on === undefined) {
+      if (room === Infinity || l.kind !== "discount" || l.source === FLAT_SOURCE) return l;
+      const off = Math.min(Math.max(0, room), -lineAmount(l));
+      room -= off;
+      if (off === -lineAmount(l)) return l;
+      moved = true;
+      return { ...l, qty: 1, unitCents: 0 - off };
+    }
+    let next = l;
+    const off = l.on ? sum([...cuts.get(l.id)!.values()]) : percentOff(open, l.percent!);
+    if (-lineAmount(l) !== off) next = { ...l, qty: 1, unitCents: 0 - off };
+    const targets = l.on ? discounted(trimmed, l) : [];
+    if (targets.length) {
+      const gst = targets.some((t) => t.gst);
+      const pst = targets.some((t) => t.pst);
+      const gstExempted = !gst && targets.some((t) => t.gstExempted);
+      const pstExempted = !pst && targets.some((t) => t.pstExempted);
+      if (next.gst !== gst || next.pst !== pst || !!next.gstExempted !== gstExempted || !!next.pstExempted !== pstExempted) next = withTax(next, gst, pst, { gst: gstExempted, pst: pstExempted });
+    }
+    if (next !== l) moved = true;
+    return next;
   });
   return moved ? { ...doc, lines } : doc;
 }
@@ -103,14 +176,24 @@ export function totalsOf(doc: OrderDoc): Totals {
   let subtotal = 0;
   let gstBase = 0;
   let pstBase = 0;
-  const priced = pricedBase(doc);
+  const { cuts, left } = targetedCuts(doc);
+  const open = openBase(doc, left);
+  const byId = new Map(doc.lines.map((l) => [l.id, l]));
   for (const line of doc.lines) {
     const amount = lineAmount(line);
     subtotal += amount;
+    // A discount on a line or job lowers each tax by what it takes from the lines that pay it.
+    if (line.on) {
+      for (const [id, part] of cuts.get(line.id) ?? []) {
+        if (byId.get(id)?.gst) gstBase -= part;
+        if (byId.get(id)?.pst) pstBase -= part;
+      }
+      continue;
+    }
     // A percentage comes off each taxed base in the same proportion, whatever the line's own tax boxes say.
     if (line.percent !== undefined) {
-      gstBase -= percentOff(priced.gst, line.percent);
-      pstBase -= percentOff(priced.pst, line.percent);
+      gstBase -= percentOff(open.gst, line.percent);
+      pstBase -= percentOff(open.pst, line.percent);
       continue;
     }
     if (line.gst) gstBase += amount;
@@ -147,6 +230,7 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
     jobs.push({ id, title: text(job.title, 120) });
   }
   const out: OrderLine[] = [];
+  const on: Array<[OrderLine, string]> = [];
   const ids = new Set<string>();
   for (const [index, item] of lines.entries()) {
     const row = item as Record<string, unknown> | null;
@@ -165,7 +249,7 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
     let id = text(row.id, 40) || newLineId();
     while (ids.has(id)) id = newLineId();
     ids.add(id);
-    out.push({
+    const line: OrderLine = {
       id,
       kind,
       description: text(row.description, 200),
@@ -179,7 +263,14 @@ export function readDoc(raw: unknown): { doc: OrderDoc } | { error: string } {
       ...(row.pst === false && row.pstExempted === true ? { pstExempted: true as const } : {}),
       ...(jobs.some((j) => j.id === row.jobId) ? { jobId: row.jobId as string } : {}),
       ...(text(row.source, 40) && (text(row.source, 40) !== FLAT_SOURCE || kind === "discount" || kind === "fee") ? { source: text(row.source, 40) } : {}),
-    });
+    };
+    out.push(line);
+    if (kind === "discount" && row.on !== undefined && row.on !== null && row.on !== "") on.push([line, text(row.on, 40)]);
+  }
+  for (const [line, target] of on) {
+    // A target that isn't there is an error: without it the discount would fall on the whole order.
+    if (target === "job" ? !line.jobId : !discountTargets({ lines: out }, line).some((l) => l.id === target)) return { error: `第 ${out.indexOf(line) + 1} 行折扣对应的项目不存在` };
+    line.on = target;
   }
   return { doc: syncPercent({ lines: out, ...(jobs.length ? { jobs } : {}) }) };
 }
@@ -277,10 +368,16 @@ const taxNoteOf = (g: TaxGroup): string => (g.gst && g.pst ? "（含税项目）
 /** What each tax treatment of the work still charges, after the discounts already on the order. */
 function chargedGroups(doc: OrderDoc): TaxGroup[] {
   const work = taxGroups(doc.lines.filter(isPriced)).filter((g) => g.base > 0);
-  const gross = work.reduce((sum, g) => sum + g.base, 0);
-  const percentOff = -doc.lines.filter((l) => l.percent !== undefined).reduce((sum, l) => sum + lineAmount(l), 0);
-  const left = doc.lines.filter((l) => l.kind === "discount" && l.percent === undefined);
-  const charged = work.map((g) => ({ ...g, base: g.base - Math.round((percentOff * g.base) / gross) }));
+  const left = doc.lines.filter((l) => l.kind === "discount" && l.percent === undefined && !l.on);
+  const sameTax = (l: OrderLine, g: TaxGroup) => l.gst === g.gst && l.pst === g.pst && !!l.gstExempted === !!g.gstExempted && !!l.pstExempted === !!g.pstExempted;
+  const { left: remains } = targetedCuts(doc);
+  const openAll = openBase(doc, remains).all;
+  const percentOffAll = -sum(doc.lines.filter((l) => l.percent !== undefined && !l.on).map(lineAmount));
+  // Line and job discounts come off their own lines; a whole-order percentage comes off what is left, in proportion.
+  const charged = work.map((g) => {
+    const rest = sum(doc.lines.filter((l) => isPriced(l) && sameTax(l, g)).map((l) => remains.get(l.id) ?? 0));
+    return { ...g, base: rest - (openAll ? Math.round((percentOffAll * rest) / openAll) : 0) };
+  });
   // A discount goes to the work taxed exactly like it (exemptions included) before work that only taxes alike today.
   for (const exact of [true, false]) {
     for (const g of charged) {
@@ -363,7 +460,10 @@ export type DiscountScope = "all" | "labor" | "parts";
 export function percentDiscountLines(doc: OrderDoc, percent: number, scope: DiscountScope, description?: string): OrderLine[] {
   if (!(percent > 0 && percent <= 100)) return [];
   const what = scope === "labor" ? "工时" : scope === "parts" ? "零件" : "整单";
-  const groups = taxGroups(doc.lines.filter((l) => isPriced(l) && (scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part"))));
+  // Off what the line and job discounts have left.
+  const { left } = targetedCuts(doc);
+  const inScope = doc.lines.filter((l) => isPriced(l) && (scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part")));
+  const groups = taxGroups(inScope.map((l) => ({ ...l, qty: 1, unitCents: left.get(l.id) ?? 0 })));
   const several = groups.length > 1;
   return groups.flatMap((g) => {
     const off = Math.round((g.base * percent) / 100);
