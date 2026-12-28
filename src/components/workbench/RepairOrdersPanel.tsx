@@ -560,19 +560,31 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
   const shownPrice = line.percent === undefined ? (Math.abs(line.unitCents) / 100).toFixed(2) : String(line.percent);
   const [price, setPrice] = useState(shownPrice);
   const [qty, setQty] = useState(String(line.qty));
+  // Says why a typed number was put back, so it is never changed without a word.
+  const [refused, setRefused] = useState("");
   const commitPrice = () => {
     if (line.percent !== undefined) {
       const percent = Math.round(Number(price) * 100) / 100;
       if (!(percent > 0 && percent <= 100)) return setPrice(shownPrice);
       return onChange({ ...line, percent, description: percentName(line.description, percent) });
     }
-    const value = Math.round(Math.abs(Number(price)) * 100);
-    if (!Number.isFinite(value)) return setPrice((Math.abs(line.unitCents) / 100).toFixed(2));
+    const typed = Math.round(Number(price) * 100);
+    // A discount line is negative anyway, so a typed minus sign is fine there only.
+    if (!Number.isFinite(typed) || (typed < 0 && line.kind !== "discount")) {
+      setRefused(typed < 0 ? "单价不能是负数，降价请加折扣行" : "单价要填数字");
+      return setPrice(shownPrice);
+    }
+    setRefused("");
+    const value = Math.abs(typed);
     onChange({ ...line, unitCents: line.kind === "discount" ? -value : value });
   };
   const commitQty = () => {
     const value = Math.round(Number(qty) * 100) / 100;
-    if (!(value > 0) || value > 9999) return setQty(String(line.qty));
+    if (!(value > 0) || value > 9999) {
+      setRefused("数量要大于 0，不超过 9999");
+      return setQty(String(line.qty));
+    }
+    setRefused("");
     onChange({ ...line, qty: value });
   };
   const discount = line.kind === "discount";
@@ -610,7 +622,7 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
         </select>
       </td>
       <td className="px-1 py-1">
-        <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
+        <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} maxLength={200} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
         {line.kind === "labor" && (
           <select aria-label={`第 ${index + 1} 行工时来源`} disabled={locked} value={line.source ?? ""} onChange={(e) => onChange({ ...line, source: e.target.value || undefined })} className={`${input} mt-1 text-xs`}>
             <option value="">工时来源：店内</option>
@@ -621,7 +633,7 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           </select>
         )}
         {line.kind === "part" && (
-          <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} mt-1 w-full text-xs`} />
+          <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} maxLength={60} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} mt-1 w-full text-xs`} />
         )}
       </td>
       <td className="px-1 py-1">
@@ -638,6 +650,11 @@ function LineRow({ line, index, onChange, onRemove, locked }: { line: OrderLine;
           )}
           <input aria-label={percent ? `第 ${index + 1} 行折扣百分比` : `第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} ${percent ? "w-16" : "w-24"} text-right`} />
         </span>
+        {refused && (
+          <p role="alert" className="mt-1 max-w-[9rem] text-xs text-[color:var(--cm-bad)]">
+            {refused}
+          </p>
+        )}
       </td>
       <td className="px-1 py-1 text-center">
         {percent ? (
@@ -1299,7 +1316,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
 
       <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="border-b border-ink-100">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2">
-          <span>{[header.customerName || "还没选客户", header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer} km`].filter(Boolean).join(" · ")}</span>
+          <span>{[header.customerName || "还没选客户", header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
           <span className="text-xs text-ink-500">客户与车辆详情</span>
         </summary>
       {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
@@ -1400,7 +1417,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                         <td colSpan={6} className="px-2 py-1.5">
                           {job ? (
                             <span className="flex flex-wrap items-center gap-1.5">
-                              <input aria-label="维修项目名称" disabled={locked} value={job.title} placeholder="维修项目，例如 换前刹车片和碟" onChange={(e) => renameJob(job.id, e.target.value)} className={`${input} min-w-0 flex-1 font-semibold`} />
+                              <input aria-label="维修项目名称" maxLength={120} disabled={locked} value={job.title} placeholder="维修项目，例如 换前刹车片和碟" onChange={(e) => renameJob(job.id, e.target.value)} className={`${input} min-w-0 flex-1 font-semibold`} />
                               {!locked &&
                                 (["labor", "part"] as LineKind[]).map((kind) => (
                                   <button key={kind} type="button" onClick={() => addLine(kind, job.id)} className={btn}>

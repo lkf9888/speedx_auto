@@ -5,7 +5,7 @@ import { bridgeErrorText, callAlldata, type LaborTimes } from "@/lib/workbench/a
 import { dollars, lineAmount, newLineId, type OrderJob, type OrderLine } from "@/lib/repair-orders/doc";
 import type { HoursSuggestion } from "@/lib/repair-orders/labor";
 import type { OrderSummary } from "@/lib/repair-orders/order";
-import { STATUS_LABEL } from "@/lib/repair-orders/order";
+import { orderNo, STATUS_LABEL } from "@/lib/repair-orders/order";
 import { LABOR } from "@/lib/pricing/rules";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -323,7 +323,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
               return (
                 <li key={o.id} className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate">
-                    RO-{o.number} · {o.customerName || "未填客户"} · {o.vehicle || "未填车辆"} {o.plate} · {STATUS_LABEL[o.status]}
+                    {orderNo(o.number)} · {o.customerName || "未填客户"} · {o.vehicle || "未填车辆"} {o.plate} · {STATUS_LABEL[o.status]}
                     {other && <span className="ml-1 text-[color:var(--cm-bad)]">车不一致（VIN 不同）</span>}
                     {car.vin && o.vin.toUpperCase() === car.vin && <span className="ml-1 text-[color:var(--cm-ok)]">VIN 一致</span>}
                   </span>

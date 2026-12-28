@@ -146,6 +146,14 @@ describe("orders API", () => {
     expect((await save(1, d)).status).toBe(409);
   });
 
+  it("finds an order by its number as printed", async () => {
+    const store = new MemoryOrderStore();
+    await created(store);
+    for (const search of ["SX-1001", "sx1001", "RO-1001", "1001"]) {
+      expect((await store.list({ search, status: "", limit: 10 })).map((o) => o.number)).toEqual([1001]);
+    }
+  });
+
   it("a big cut needs the owner", async () => {
     const store = new MemoryOrderStore();
     const order = await created(store);

@@ -494,7 +494,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
         <b className="text-base">🔩 查询和订购零件</b>
-        <div role="tablist" aria-label="查询类型" className="ml-2 mr-auto flex gap-1">
+        <div role="tablist" aria-label="查询类型" className="ml-2 mr-auto flex flex-wrap gap-1 whitespace-nowrap">
           {(
             [
               ["parts", "新零件查询"],
