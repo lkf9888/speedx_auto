@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dollars } from "@/lib/repair-orders/doc";
 import type { ShareView } from "@/lib/repair-orders/share-link";
 import type { Order } from "@/lib/repair-orders/order";
@@ -15,6 +15,49 @@ const main = "w-full rounded-lg bg-emerald-700 px-4 py-3 text-base font-semibold
 const second = "w-full rounded-lg border border-ink-200 px-4 py-2.5 text-sm font-semibold text-ink-800 disabled:opacity-40";
 
 type Answer = { view?: ShareView; href?: string; message?: string };
+type Printable = { order?: Order; settings?: DocSettings; gstNumber?: string; message?: string };
+
+/** The whole document as it prints, shrunk to the width of the screen. */
+function OrderDocument({ data, kind }: { data: Required<Omit<Printable, "message">>; kind: OrderPdfKind }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    let watch: ResizeObserver | undefined;
+    void import("@/lib/repair-orders/order-pdf").then(({ buildOrderPage, invoiceLogoUrl }) => {
+      const holder = box.current;
+      if (!live || !holder) return;
+      const page = buildOrderPage(data.order, kind, data.gstNumber, new Date(), invoiceLogoUrl(), { settings: data.settings });
+      page.style.transformOrigin = "top left";
+      holder.replaceChildren(page);
+      const fit = () => {
+        const scale = Math.min(1, holder.clientWidth / 794) || 1;
+        page.style.transform = `scale(${scale})`;
+        holder.style.height = page.offsetHeight ? `${page.offsetHeight * scale}px` : "";
+      };
+      fit();
+      if (typeof ResizeObserver !== "undefined") {
+        watch = new ResizeObserver(fit);
+        watch.observe(holder);
+        watch.observe(page);
+      }
+    });
+    return () => {
+      live = false;
+      watch?.disconnect();
+    };
+  }, [data, kind]);
+  return <div ref={box} data-testid="order-document" className="order-document overflow-hidden rounded-md bg-white shadow-sm" />;
+}
+
+/** Printing gives the document alone, at its real size. */
+const PRINT_CSS = `@media print {
+  @page { margin: 0; }
+  body { background: #fff; }
+  main > :not(.order-document) { display: none !important; }
+  main { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .order-document { height: auto !important; overflow: visible !important; box-shadow: none !important; }
+  .order-document > div { transform: none !important; min-height: 0 !important; margin: 0 auto; }
+}`;
 
 /** The customer's page for one order, always as the shop has it now. */
 export function CustomerOrder({ token }: { token: string }) {
@@ -29,6 +72,23 @@ export function CustomerOrder({ token }: { token: string }) {
   const [back, setBack] = useState<"paid" | "failed" | null>(null);
   /** What was owed on coming back from Clover: the button stays away only while that is unchanged. */
   const [paying, setPaying] = useState<number | null>(null);
+  const [printed, setPrinted] = useState<(Required<Omit<Printable, "message">> & { kind: OrderPdfKind }) | null>(null);
+  const shownKind: OrderPdfKind | null = !view ? null : view.status === "estimate" ? "estimate" : view.paidCents > 0 && view.balanceCents <= 0 ? "receipt" : "invoice";
+  // Anything that changes what is printed: an edit, a status, money.
+  const stamp = view && `${view.version}:${view.status}:${view.paidCents}:${view.totals.total}`;
+
+  useEffect(() => {
+    if (!shownKind) return;
+    let live = true;
+    void fetch(`${url}?pdf=${shownKind}`, { cache: "no-store" })
+      .then(async (r) => (await r.json().catch(() => ({}))) as Printable)
+      // Without it the summary below stays.
+      .then((data) => live && setPrinted(data.order && data.settings ? { order: data.order, settings: data.settings, gstNumber: data.gstNumber ?? "", kind: shownKind } : null))
+      .catch(() => live && setPrinted(null));
+    return () => {
+      live = false;
+    };
+  }, [url, shownKind, stamp]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -110,13 +170,26 @@ export function CustomerOrder({ token }: { token: string }) {
   const kind: OrderPdfKind = estimate ? "estimate" : "invoice";
   const a = view.answer?.version === view.version ? view.answer : null;
   return (
-    <main className="mx-auto max-w-xl space-y-4 px-4 py-6 sm:py-10">
-      <header>
+    <main className="mx-auto max-w-[826px] space-y-4 px-4 py-6 sm:py-10">
+      <style>{PRINT_CSS}</style>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
         <p className="text-xs font-semibold tracking-wide text-ink-500">SPEEDX AUTO · 速驰汽车</p>
         <h1 className="mt-1 text-xl font-bold">
           {estimate ? "维修报价 Estimate" : paidUp ? "收据 Receipt" : "账单 Invoice"} SX-{view.number}
         </h1>
         {(view.vehicle || view.plate) && <p className="mt-1 text-sm text-ink-600">{[view.vehicle, view.plate].filter(Boolean).join(" · ")}</p>}
+        </div>
+        {printed && (
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void download(printed.kind)} className="rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
+              {PDF_LABEL[printed.kind]}
+            </button>
+            <button type="button" onClick={() => window.print()} className="rounded-lg border border-ink-200 bg-white px-4 py-2.5 text-sm font-semibold text-ink-800">
+              打印 Print
+            </button>
+          </div>
+        )}
       </header>
 
       {back === "paid" && (
@@ -126,6 +199,9 @@ export function CustomerOrder({ token }: { token: string }) {
       )}
       {back === "failed" && view.owes && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">付款没有成功，可以再试一次。The payment did not go through — you can try again.</p>}
 
+      {printed ? (
+        <OrderDocument data={printed} kind={printed.kind} />
+      ) : (
       <section className={card}>
         <ul className="divide-y divide-ink-100" data-testid="share-lines">
           {view.lines.map((l, i) => (
@@ -166,6 +242,7 @@ export function CustomerOrder({ token }: { token: string }) {
           {PDF_LABEL[kind]}
         </button>
       </section>
+      )}
 
       {a && (
         <p role="status" className={`rounded-xl px-4 py-3 text-sm ${a.approved ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
@@ -228,14 +305,7 @@ export function CustomerOrder({ token }: { token: string }) {
         </section>
       )}
 
-      {paidUp && !estimate && !view.changed && (
-        <section className={card}>
-          <p className="mb-3 text-sm text-emerald-800">✅ 这张单已经付清了，谢谢！This order is fully paid — thank you!</p>
-          <button type="button" disabled={busy} onClick={() => void download("receipt")} className={main}>
-            {PDF_LABEL.receipt}
-          </button>
-        </section>
-      )}
+      {paidUp && !estimate && !view.changed && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">✅ 这张单已经付清了，谢谢！This order is fully paid — thank you!</p>}
     </main>
   );
 }
