@@ -112,7 +112,7 @@ export function sendContactRequest(config: WhatsAppConfig, to: string, prompt: s
 export async function fetchMedia(config: WhatsAppConfig, mediaId: string, fetchImpl: typeof fetch = fetch): Promise<Response | null> {
   const headers = authHeaders(config);
   const base = config.apiKey360 ? D360 : GRAPH;
-  const info = await fetchImpl(`${base}/${encodeURIComponent(mediaId)}`, { headers, signal: AbortSignal.timeout(15_000) });
+  const info = await fetchImpl(`${base}/${encodeURIComponent(mediaId)}`, { headers, redirect: "error", signal: AbortSignal.timeout(15_000) });
   const link = ((await info.json().catch(() => null)) as { url?: unknown } | null)?.url;
   if (!info.ok || typeof link !== "string") return null;
   let url: URL;
@@ -124,7 +124,7 @@ export async function fetchMedia(config: WhatsAppConfig, mediaId: string, fetchI
   // Our key only ever goes to the provider: Meta's file host, reached through 360dialog when that is the provider.
   if (url.protocol !== "https:" || !(url.hostname === "lookaside.fbsbx.com" || url.hostname.endsWith(".fbcdn.net") || url.hostname.endsWith(".whatsapp.net"))) return null;
   const target = config.apiKey360 ? `${D360}${url.pathname}${url.search}` : url.toString();
-  const file = await fetchImpl(target, { headers, signal: AbortSignal.timeout(30_000) });
+  const file = await fetchImpl(target, { headers, redirect: "error", signal: AbortSignal.timeout(30_000) });
   return file.ok ? file : null;
 }
 

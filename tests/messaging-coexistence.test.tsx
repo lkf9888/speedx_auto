@@ -152,6 +152,42 @@ describe("AI drafts", () => {
   });
 });
 
+describe("review fixes", () => {
+  it("keeps a reassigned number's new owner out of the old chat, and follows an account to its new number", async () => {
+    const { store, deps } = setup();
+    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, userId: "CA.a", at: NOW, text: "hi" });
+    await receiveFromCustomer(deps, "whatsapp", { id: "m2", from: CUSTOMER, userId: "CA.b", at: NOW, text: "hi" });
+    expect(await store.snapshot()).toHaveLength(2);
+    await receiveFromCustomer(deps, "whatsapp", { id: "m3", from: "+16045550999", userId: "CA.a", at: NOW, text: "new phone" });
+    expect((await store.findByMessageId("m3"))?.website?.phone).toBe("+16045550999");
+  });
+
+  it("files two first messages arriving together in one chat", async () => {
+    const { store, deps } = setup();
+    await Promise.all(["m1", "m2"].map((id) => receiveFromCustomer(deps, "whatsapp", { id, from: CUSTOMER, at: NOW, text: id })));
+    expect(await store.snapshot()).toHaveLength(1);
+  });
+
+  it("applies STOP from a hidden-number message to the number too", async () => {
+    const { store, deps } = setup();
+    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, userId: "CA.a", at: NOW, text: "hi" });
+    await receiveFromCustomer(deps, "whatsapp", { id: "m2", from: "", userId: "CA.a", at: NOW, text: "STOP" });
+    expect(await store.isOptedOut(CUSTOMER)).toBe(true);
+  });
+
+  it("hides numbers written for any country, and emails again after a failed email", async () => {
+    const { store, deps, now } = setup();
+    const client = reply("ok");
+    const { deps: draft, mails } = drafting(store, now, client);
+    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, at: now(), text: "call 138 0013 8000" });
+    const id = (await only(store)).id;
+    await handleCustomerMessage({ ...draft, mailer: async () => Promise.reject(new Error("smtp")) }, id);
+    await handleCustomerMessage(draft, id);
+    expect(mails).toHaveLength(1);
+    expect(JSON.stringify(vi.mocked(client.beta.messages.create).mock.calls)).not.toContain("0013 8000");
+  });
+});
+
 describe("staff controls", () => {
   const staff = (store: ConversationStore, extra: Partial<MessagingHttpDeps> = {}): MessagingHttpDeps => ({ user: async () => ({ email: "kevin@speedx.ca" }) as never, store: () => store, env: () => ENV, log: () => undefined, ...extra });
   const action = (name: string) => new Request("https://x", { method: "POST", body: JSON.stringify({ action: name }) });

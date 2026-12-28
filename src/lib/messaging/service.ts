@@ -90,7 +90,8 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
   if (!c.website?.phone && !hiddenId) throw fail("no_phone");
   const phone = hiddenId || toE164(c.website?.phone ?? "");
   if (!phone) throw fail("bad_phone");
-  if (c.messaging?.optedOut || (await deps.store.isOptedOut(phone))) throw fail("opted_out");
+  const userId = c.messaging?.whatsappUserId;
+  if (c.messaging?.optedOut || (await deps.store.isOptedOut(phone)) || (userId && (await deps.store.isOptedOut(userId)))) throw fail("opted_out");
 
   const whatsapp = deps.whatsapp === undefined ? whatsappConfig() : deps.whatsapp;
   const sms = hiddenId ? null : deps.sms === undefined ? smsConfig() : deps.sms;
@@ -105,8 +106,9 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
   await deps.store.change(conversationId, staffEmail, (conv) => {
     if (conv.turns.some((t) => t.id === turnId)) return;
     conv.turns.push(turn);
-    // Answered: the waiting draft is done with.
-    if (conv.messaging?.draft) delete conv.messaging.draft;
+    // From here it is a phone chat (kept longer). Answered: the waiting draft is done with.
+    conv.messaging = { ...conv.messaging };
+    delete conv.messaging.draft;
     delete conv.archived;
   });
 
@@ -140,10 +142,15 @@ export async function sendToCustomer(deps: MessagingDeps, conversationId: string
 // Providers sometimes deliver the same message twice at once: one at a time per provider id.
 const inflight = new Map<string, Promise<void>>();
 
+// Inbound messages are filed one at a time: two first messages arriving together must find one chat, not make two.
+let filing: Promise<unknown> = Promise.resolve();
+
 function once(key: string, work: () => Promise<void>): Promise<void> {
   const running = inflight.get(key);
   if (running) return running;
-  const started = work().finally(() => inflight.delete(key));
+  const queued = filing.then(work);
+  filing = queued.catch(() => undefined);
+  const started = queued.finally(() => inflight.delete(key));
   inflight.set(key, started);
   return started;
 }
@@ -194,7 +201,12 @@ async function findCustomer(deps: MessagingDeps, phone: string, userId?: string)
     const byId = (await deps.store.snapshot()).filter((c) => c.messaging?.whatsappUserId === userId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     if (byId) return byId;
   }
-  return phone ? deps.store.findByPhone((p) => samePhone(p, phone)) : null;
+  if (!phone) return null;
+  const byPhone = (await deps.store.snapshot())
+    // A number that changed hands has a different WhatsApp account: that is another person, with another chat.
+    .filter((c) => c.website?.phone && samePhone(c.website.phone, phone) && !(userId && c.messaging?.whatsappUserId && c.messaging.whatsappUserId !== userId))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return byPhone[0] ?? null;
 }
 
 async function receive(deps: MessagingDeps, channel: MessageChannel, message: CustomerMessage): Promise<void> {
@@ -205,7 +217,8 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Cu
   const id = existing?.id ?? newPhoneConversationId();
   const stop = isStopWord(message.text);
   if (stop) {
-    for (const key of [phone, message.userId]) if (key) await deps.store.setOptedOut(key);
+    const known = [phone, message.userId, toE164(existing?.website?.phone ?? ""), existing?.messaging?.whatsappUserId];
+    for (const key of new Set(known)) if (key) await deps.store.setOptedOut(key);
   }
   const at = message.at || now();
   const turn: Turn = {
@@ -227,7 +240,8 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Cu
       if (conv.turns.some((t) => t.delivery?.id === message.id)) return;
       conv.turns.push(turn);
       if (!conv.website) conv.website = { name: message.name || NO_NAME, phone, locale: "en", consentAt: now() };
-      else if (!conv.website.phone && phone) conv.website.phone = phone;
+      // The same WhatsApp account can move to a new number: replies follow it.
+      else if (phone && !(conv.website.phone && samePhone(conv.website.phone, phone))) conv.website.phone = phone;
       if (!conv.title) conv.title = message.text.replace(/\s+/g, " ").trim().slice(0, 60);
       const messaging: Messaging = {
         ...conv.messaging,

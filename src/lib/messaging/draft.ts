@@ -64,7 +64,7 @@ export function splitForDraft(c: Conversation): { waiting: Turn[]; history: Chat
     // What the website AI said, what was sent to the phone and what the customer wrote; not staff's own questions to the workbench AI.
     .filter((t) => isCustomer(t) || t.channel || (t.role === "assistant" && t.source === "website"))
     .slice(-MAX_HISTORY)
-    .map((t): ChatTurn => ({ role: isCustomer(t) ? "user" : "assistant", text: redactContact(t.text.slice(0, MAX_TEXT)) }));
+    .map((t): ChatTurn => ({ role: isCustomer(t) ? "user" : "assistant", text: hideNumbers(t.text.slice(0, MAX_TEXT)) }));
   while (history.length && history[0].role !== "user") history.shift();
   return { waiting: turns.slice(start), history };
 }
@@ -81,6 +81,9 @@ export function cardText(card: EstimateCard): string {
   const discount = card.discount ? ` (${card.discount.label})` : "";
   return `${head}: ${range} ${zh ? "（税前）" : "before tax"}${discount}`;
 }
+
+/** Phone chats: any long run of digits is taken for a number, whatever country it is written for. */
+const hideNumbers = (text: string) => redactContact(text).replace(/\+?\d(?:[\s().-]{0,2}\d){6,}/g, "[number]");
 
 const PHONE_NOTE =
   "This conversation is on the customer's WhatsApp or text messages, not the website: you already have their number, so never ask for contact details, and never mention buttons, cards or forms on a page (prices are added as text under your reply). A staff member reads your reply before it is sent. Don't confirm appointments or promise times; say the shop will confirm. Keep it short.";
@@ -106,7 +109,7 @@ async function writeDraft(deps: DraftDeps, c: Conversation, waiting: Turn[], his
   const result = await runChat(
     deps.client,
     deps.catalog(),
-    { history, message: redactContact(waiting.map((t) => t.text).join("\n").slice(0, MAX_TEXT)), locale: c.website?.locale ?? "en", vehicleKey: c.vehicle?.key ?? null },
+    { history, message: hideNumbers(waiting.map((t) => t.text).join("\n").slice(0, MAX_TEXT)), locale: c.website?.locale ?? "en", vehicleKey: c.vehicle?.key ?? null },
     () => undefined,
     () => `E${randomBytes(4).toString("hex")}`,
     { ...base, turnContext: (request, earlier, vehicle) => `${base.turnContext(request, earlier, vehicle)}\n${PHONE_NOTE}` },
@@ -159,12 +162,13 @@ async function alert(deps: DraftDeps, conversationId: string, waiting: Turn[], h
   if (!c) return;
   const recent = c.messaging?.alertedAt !== undefined && now() - c.messaging.alertedAt < ALERT_EVERY_MS;
   if (recent && !handoff) return;
-  await deps.store.change(conversationId, WEBSITE_CUSTOMER, (conv) => {
-    conv.messaging = { ...conv.messaging, alertedAt: now() };
-  });
   await deps.mailer({
     subject: `客人消息待回复${handoff ? `（${handoff}）` : ""}：${c.website?.name || "客人"}`,
     text: [waiting.map((t) => t.text).join("\n").slice(0, 500), drafted ? "AI 草稿已备好，请到工作台检查后发送。" : "这条没有 AI 草稿，请到工作台回复。", "https://repair.speedxrental.com/workbench"].join("\n\n"),
+  });
+  // Only once it really went: a mail failure is tried again with the next message.
+  await deps.store.change(conversationId, WEBSITE_CUSTOMER, (conv) => {
+    conv.messaging = { ...conv.messaging, alertedAt: now() };
   });
 }
 
