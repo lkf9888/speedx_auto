@@ -168,6 +168,15 @@ describe("ALLDATA extension", () => {
     expect(alldata.calls.every((c) => c.method === "GET")).toBe(true);
   });
 
+  it("finds the car behind a plate with one GET", async () => {
+    alldata.respond = () => ({ status: 200, json: { alldataVehicles: { vin: "1FTFW1E46LFB22180", results: [{ carid: 1, description: "2020 Ford F 150" }] } } });
+    expect((await ask("plateLookup", { plate: "ab123c", province: "BC" })).result).toEqual({ status: "ok", vin: "1FTFW1E46LFB22180", description: "2020 Ford F 150" });
+    expect(alldata.calls.map((c) => [c.method, c.path.split("?")[0]])).toEqual([["GET", "/ADAG/car-lookup/v3/licenseplate"]]);
+    alldata.respond = () => ({ status: 404, json: null });
+    expect((await ask("plateLookup", { plate: "ZZ000Z", province: "BC" })).result).toEqual({ status: "not_found" });
+    expect((await ask("plateLookup", { plate: "a&b", province: "BC" })).error?.code).toBe("bad_request");
+  });
+
   it("reports a signed-out ALLDATA", async () => {
     alldata.respond = () => ({ status: 401, json: { error: { errorCode: 1015 } } });
     expect((await ask("searchDocuments", { search: "953" })).error?.code).toBe("not_signed_in");

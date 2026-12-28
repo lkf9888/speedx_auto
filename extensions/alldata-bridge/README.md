@@ -89,3 +89,7 @@ WorldPac、Westcan、Lordco 都没有本地货时，Fixdesk 会去 RockAuto 查�
 
 Fixdesk 的“零件”页有 RockAuto 查价。点“加进 RockAuto 购物车”确认后，扩展在后台打开一个 RockAuto 标签页（用这台电脑的 Chrome 自己的购物车和登录），按那一行自己的“Add to Cart”，读回购物车里的数量后关掉。
 扩展从不打开结账、不选付款方式、不下单。运费、付款和 Place Order 由员工在 https://www.rockauto.com/en/cart/ 自己完成。
+
+## 车牌查车（1.7.0 起）
+
+按车牌查车时先走这台电脑的 ALLDATA（和它 “Select Vehicle” 的 Plate 页是同一个只读请求）；没装扩展、没登录或查不到时，退回服务器的 CarsXE（按次付费）。
