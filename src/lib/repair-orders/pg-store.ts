@@ -382,7 +382,11 @@ export class PgOrderStore implements OrderStore {
     if (!r) return null;
     const versions = await c.query(`SELECT version, doc, note, created_by, created_at FROM repair_order_version WHERE order_id = $1 ORDER BY version`, [id]);
     const payments = await c.query(`SELECT * FROM repair_order_payment WHERE order_id = $1 ORDER BY created_at, id`, [id]);
-    const events = await c.query(`SELECT kind, detail, created_by, created_at FROM repair_order_event WHERE order_id = $1 ORDER BY id DESC LIMIT 100`, [id]);
+    const events = await c.query(// The newest hundred, plus every one that decides what is owed, agreed or still linked: those must never drop off.
+      `SELECT kind, detail, created_by, created_at FROM repair_order_event WHERE order_id = $1
+         AND (kind IN ('edited', 'status', 'customer_approved', 'share_link', 'archived', 'deleted', 'restored')
+           OR id IN (SELECT id FROM repair_order_event WHERE order_id = $1 ORDER BY id DESC LIMIT 100))
+       ORDER BY id DESC`, [id]);
     return {
       id: r.id,
       number: r.number,

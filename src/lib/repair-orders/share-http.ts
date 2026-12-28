@@ -60,8 +60,11 @@ function shareView(order: Order, hash: string, deps: ShareDeps, gstNumber: strin
   const balance = balanceCents(order);
   const changed = changedSince(order);
   const owes = order.status !== "estimate" && !changed && balance > 0;
+  const seen = customerView(order, gstNumber);
   return {
-    ...customerView(order, gstNumber),
+    ...seen,
+    // No name or reason: the order may have belonged to someone else when it was answered.
+    answer: seen.answer && { ...seen.answer, name: "", reason: "" },
     expires: shareLive(order, hash, deps.now())?.expires ?? "",
     paidCents: paidCents(order.payments),
     balanceCents: balance,

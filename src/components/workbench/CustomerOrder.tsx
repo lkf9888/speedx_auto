@@ -27,6 +27,8 @@ export function CustomerOrder({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [back, setBack] = useState<"paid" | "failed" | null>(null);
+  /** What was owed on coming back from Clover: the button stays away only while that is unchanged. */
+  const [paying, setPaying] = useState<number | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -42,6 +44,8 @@ export function CustomerOrder({ token }: { token: string }) {
           setBack(returned);
           if (!body.view) return setGone(body.message ?? "这个链接打不开。This link cannot be opened.");
           setView(body.view);
+          const owed = body.view.balanceCents;
+          if (returned === "paid") setPaying((was) => was ?? owed);
           // Back from Clover: the webhook may take a few seconds to record the payment.
           if (returned === "paid" && body.view.balanceCents > 0 && ++tries < 6) timer = setTimeout(() => void load(), 3000);
         })
@@ -165,7 +169,7 @@ export function CustomerOrder({ token }: { token: string }) {
 
       {a && (
         <p role="status" className={`rounded-xl px-4 py-3 text-sm ${a.approved ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-          {a.approved ? `✅ ${a.name} 已于 ${when(a.at)} 同意。Approved — thank you.` : `${a.name} 于 ${when(a.at)} 没有同意${a.reason ? `（${a.reason}）` : ""}。店里会联系您。We will contact you.`}
+          {a.approved ? `✅ 已于 ${when(a.at)} 同意。Approved — thank you.` : `已于 ${when(a.at)} 回复不同意，店里会联系您。We will contact you.`}
         </p>
       )}
       {error && (
@@ -209,7 +213,7 @@ export function CustomerOrder({ token }: { token: string }) {
         </form>
       )}
 
-      {view.owes && back !== "paid" && (
+      {view.owes && !(back === "paid" && view.balanceCents === paying) && (
         <section className={card}>
           {view.canPay ? (
             <>

@@ -921,7 +921,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   /** The bill-by-email step, holding the address it starts with. */
   const [billTo, setBillTo] = useState<string | null>(null);
   /** The customer link just made: shown so it can be copied by hand or cancelled. */
-  const [shared, setShared] = useState({ url: "", copied: false, at: 0 });
+  const [shared, setShared] = useState({ url: "", copied: false });
+  const [openedAt] = useState(() => Date.now());
   const { incoming, onTaken } = links;
   const added = useRef(0);
   useEffect(() => {
@@ -1200,7 +1201,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const url = `${local ? window.location.origin : BASE_URL}/ro/${reply.link.token}`;
     if (how === "preview") {
       if (tab) tab.location.href = url;
-      else setShared({ url, copied: false, at: Date.now() });
+      else setShared({ url, copied: false });
       return;
     }
     let copied = true;
@@ -1209,7 +1210,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     } catch {
       copied = false;
     }
-    setShared({ url, copied, at: Date.now() });
+    setShared({ url, copied });
   }
   async function cancelLink() {
     if (!window.confirm("取消后客人手上的链接都打不开了，确定吗？")) return;
@@ -1217,7 +1218,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     setBusy(true);
     const reply = await call(`/api/workbench/orders/${order!.id}`, { action: "share_link", cancel: true });
     setBusy(false);
-    if (take(reply)) setShared({ url: "", copied: false, at: 0 });
+    if (take(reply)) setShared({ url: "", copied: false });
   }
 
   /** The customer card saves on its own: unsaved lines and notes stay on screen. */
@@ -1230,8 +1231,12 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     const kept = { doc, notes: edited.notes };
     setBusy(true);
     setSaving(true);
-    const ok = take(await call(`/api/workbench/orders/${id}`, { action: "header", header: changed }), "客人和车辆已保存");
-    if (ok) {
+    const answer = await call(`/api/workbench/orders/${id}`, { action: "header", header: changed });
+    const ok = take(answer, "客人和车辆已保存");
+    if (ok && answer.order!.version !== order!.version) {
+      // A colleague saved lines meanwhile: theirs stay; ours are offered back, never written over them.
+      if (docDirty) setStale({ version: order!.version, doc: kept.doc, header: { ...headerOf(answer.order!), notes: kept.notes } });
+    } else if (ok) {
       setDoc(kept.doc);
       setHeader((now) => (now ? { ...now, notes: kept.notes } : now));
     }
@@ -1352,10 +1357,10 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       )}
       </div>
 
-      {shared.url && !shelf && hasShareLink(order, new Date(shared.at)) && (
+      {!shelf && hasShareLink(order, new Date(openedAt)) && (
         <p className="mx-4 mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-600">
-          <span>{shared.copied ? "已复制" : "复制这个链接"}（{SHARE_DAYS} 天有效，总是显示最新内容）</span>
-          <input aria-label="客户链接" readOnly value={shared.url} onFocus={(e) => e.target.select()} className={`${input} min-w-0 flex-1`} />
+          <span>{!shared.url ? "这张单有在用的客户链接" : shared.copied ? "已复制" : "复制这个链接"}（{SHARE_DAYS} 天有效，总是显示最新内容）</span>
+          {shared.url && <input aria-label="客户链接" readOnly value={shared.url} onFocus={(e) => e.target.select()} className={`${input} min-w-0 flex-1`} />}
           <button type="button" disabled={busy} onClick={() => void cancelLink()} className={btn}>
             取消所有链接
           </button>
