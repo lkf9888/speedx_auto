@@ -53,7 +53,7 @@ describe("find_parts", () => {
     const out = await runWorkbenchTool(api, "find_parts", { vehicle_key: encodeVehicleKey(vehicle()), part: "brake rotor", position: "Front" }, () => "W-1", null);
     expect(asked).toEqual([expect.objectContaining({ categoryCode: "N1896", positionID: -1 })]);
     const [card] = quotes(out.events);
-    expect(card).toMatchObject({ kind: "labor", supplier: "worldpac", labor: null, service: "Brake Rotor（只查零件）", position: "Front" });
+    expect(card).toMatchObject({ kind: "labor", supplier: "worldpac", labor: null, service: "Disc Brake Rotor（只查零件）", position: "Front" });
     expect(card.options.map((o) => [o.partNumber, o.customerTotal, o.unitCost])).toEqual([["R-F", 120, 60]]);
     expect(card.notes[0]).toContain("不含工时");
   });

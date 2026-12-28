@@ -7,21 +7,22 @@ import { staffPartsByName, type CatalogApi, type VehicleRef } from "@/lib/worldp
 
 const car = (n: number): VehicleRef => ({ baseVehicleId: n, label: "2020 Ford F-150", attributes: [] });
 
-/** One "Engine" subcategory holding an oil pan and a rod bearing; prices only what `priced` lists. */
-function api(priced: string[], asked: string[][] = []): CatalogApi {
+/** Eight subcategories; only the last one holds `hidden`, the first holds an oil pan and a rod bearing. */
+function api(hidden: string): CatalogApi {
+  const subs = Array.from({ length: 8 }, (_, i) => ({ code: `C${i + 1}`, description: i ? `Group ${i + 1}` : "Engine Oil" }));
   return {
     get: async <T,>() => ({}) as T,
     post: async <T,>(path: string, data: unknown) => {
       const body = data as { categoryType?: string; categoryCode?: string; partTypes?: Array<{ categoryCode: string }> };
       if (path === "category/details") {
         if (body.categoryType === "") return { replacementParts: [{ code: "S1", description: "Engine" }] } as T;
-        if (body.categoryCode === "S1") return { replacementParts: [{ code: "C1", description: "Engine Parts" }] } as T;
-        return { partTypes: [{ code: "N5562", description: "Oil Pan" }, { code: "N999", description: "Rod Bearing" }] } as T;
+        if (body.categoryCode === "S1") return { replacementParts: subs } as T;
+        if (body.categoryCode === "C1") return { partTypes: [{ code: "X1", description: "Oil Pan" }, { code: "X2", description: "Rod Bearing" }] } as T;
+        return { partTypes: body.categoryCode === "C8" ? [{ code: "X8", description: hidden }] : [] } as T;
       }
       if (path !== "pna360_cat") return {} as T;
-      const codes = body.partTypes!.map((p) => p.categoryCode);
-      asked.push(codes);
-      return { applications: [], quotes: [{ productQuotes: codes.filter((c) => priced.includes(c)).map((c) => ({ categoryCode: c, partDescription: c, manufacturerPart: c, listPrice: 10, qtyAvailable: 1 })) }] } as T;
+      const code = body.partTypes![0].categoryCode;
+      return { applications: [], quotes: [{ productQuotes: code === "X8" ? [{ categoryCode: code, partDescription: hidden, manufacturerPart: code, listPrice: 10, qtyAvailable: 1 }] : [] }] } as T;
     },
   };
 }
@@ -33,17 +34,16 @@ describe("parts by known type", () => {
     expect(knownPartTypes("wheel bearing", "Rear")).toEqual([1672, 61902]);
   });
 
-  it("asks by id, and never answers engine oil with an oil pan", async () => {
-    const asked: string[][] = [];
-    expect(await staffPartsByName(api(["N5562", "N999"], asked), car(1), "Engine Oil", null)).toMatchObject({ status: "not_found" });
-    expect(asked).toEqual([["N12138"]]);
-    expect(await staffPartsByName(api(["N999"]), car(2), "Wheel Bearing", null)).toMatchObject({ status: "not_found" });
-    expect(await staffPartsByName(api(["N12138"]), car(3), "Engine Oil", null)).toMatchObject({ status: "ok", categoryCode: "N12138" });
+  it("never answers with the wrong part, and looks in every subcategory before giving up", async () => {
+    expect(await staffPartsByName(api("Muffler"), car(1), "Engine Oil", null)).toMatchObject({ status: "not_found" });
+    expect(await staffPartsByName(api("Muffler"), car(2), "Wheel Bearing", null)).toMatchObject({ status: "not_found" });
+    expect(await staffPartsByName(api("Motor Oil"), car(3), "Engine Oil", null)).toMatchObject({ status: "ok", partName: "Motor Oil" });
+    expect(await staffPartsByName(api("Battery"), car(4), "Battery", null)).toMatchObject({ status: "ok", categoryCode: "X8" });
   });
 
   it("still sends Westcan and Lordco the id when WorldPac has nothing", async () => {
     const catalog = (): CatalogApi => ({
-      ...api([]),
+      ...api("Muffler"),
       get: async <T,>() => ({ vehicles: [{ baseVehicleID: 4, vehicleAttributes: [["Year", "2020"], ["Make", "Ford"], ["Model", "F-150"]].map(([key, value], i) => ({ name: { key }, value: { key: i + 1, value } })) }] }) as T,
     });
     const found = await (await handleParts(new Request("http://x/api/workbench/parts?vin=1FTFW1E46LFB22180&q=Engine+Oil"), { user: async () => ({ email: "s@example.com" }), catalog })).json();
