@@ -266,6 +266,14 @@ export function OrderCustomerBox({
     const clickedOn = identity;
     dropLookup();
     setBusy(true);
+    // Write over the record as it is now, not as this page loaded it: a colleague may have filled it in since.
+    const fresh = (await call(`/api/workbench/customers?id=${encodeURIComponent(customer!.id)}`)).customer;
+    const now = fresh?.vehicles.find((v) => v.id === car.id);
+    if (!now || now.plate) {
+      setBusy(false);
+      return setError(now?.plate ? `这辆车刚记上了车牌 ${now.plate}，请刷新后核对` : "没读到这辆车，请再试");
+    }
+    car = now;
     const answer = await call("/api/workbench/customers", { id: customer!.id, vehicleId: car.id, vehicle: { description: car.description || form.description, plate: form.plate, vin: car.vin || form.vin, odometer: car.odometer } });
     setBusy(false);
     const saved = answer.customer;
@@ -522,7 +530,7 @@ export function OrderCustomerBox({
           {twin && mode === "car" && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-[color:var(--cm-warn)]">
               这位客户已经有同车牌或 VIN 的车：{carName(twin)}
-              {!twin.plate && form.plate.trim() && (
+              {!twin.plate && form.plate.trim() && !customer!.vehicles.some((v) => bare(v.plate) === bare(form.plate)) && (
                 <button type="button" disabled={busy} onClick={() => void fillPlate(twin)} className={primary}>
                   把车牌 {form.plate.trim().toUpperCase()} 补到这辆车
                 </button>
