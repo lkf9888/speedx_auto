@@ -83,7 +83,8 @@ export function cardText(card: EstimateCard): string {
 }
 
 /** Phone chats: any long run of digits is taken for a number, whatever country it is written for. */
-const hideNumbers = (text: string) => redactContact(text).replace(/\+?\d(?:[\s().-]{0,2}\d){6,}/g, "[number]");
+// NFKC turns full-width digits into ordinary ones.
+const hideNumbers = (text: string) => redactContact(text.normalize("NFKC")).replace(/\+?\p{Nd}(?:[\s().-]{0,2}\p{Nd}){6,}/gu, "[number]");
 
 const PHONE_NOTE =
   "This conversation is on the customer's WhatsApp or text messages, not the website: you already have their number, so never ask for contact details, and never mention buttons, cards or forms on a page (prices are added as text under your reply). A staff member reads your reply before it is sent. Don't confirm appointments or promise times; say the shop will confirm. Keep it short.";
@@ -161,13 +162,25 @@ async function alert(deps: DraftDeps, conversationId: string, waiting: Turn[], h
   const c = await deps.store.get(conversationId);
   if (!c) return;
   const recent = c.messaging?.alertedAt !== undefined && now() - c.messaging.alertedAt < ALERT_EVERY_MS;
-  if (recent && !handoff) return;
+  if ((recent || alerting.has(conversationId)) && !handoff) return;
+  alerting.add(conversationId);
+  try {
+    await sendAlert(deps, c, waiting, handoff, drafted);
+  } finally {
+    alerting.delete(conversationId);
+  }
+}
+
+const alerting = new Set<string>();
+
+async function sendAlert(deps: DraftDeps, c: Conversation, waiting: Turn[], handoff: string | undefined, drafted: boolean): Promise<void> {
+  const now = deps.now ?? Date.now;
   await deps.mailer({
     subject: `客人消息待回复${handoff ? `（${handoff}）` : ""}：${c.website?.name || "客人"}`,
     text: [waiting.map((t) => t.text).join("\n").slice(0, 500), drafted ? "AI 草稿已备好，请到工作台检查后发送。" : "这条没有 AI 草稿，请到工作台回复。", "https://repair.speedxrental.com/workbench"].join("\n\n"),
   });
   // Only once it really went: a mail failure is tried again with the next message.
-  await deps.store.change(conversationId, WEBSITE_CUSTOMER, (conv) => {
+  await deps.store.change(c.id, WEBSITE_CUSTOMER, (conv) => {
     conv.messaging = { ...conv.messaging, alertedAt: now() };
   });
 }

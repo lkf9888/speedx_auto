@@ -162,6 +162,18 @@ describe("review fixes", () => {
     expect((await store.findByMessageId("m3"))?.website?.phone).toBe("+16045550999");
   });
 
+  it("never leaves a reassigned or old number on a chat that would send to it", async () => {
+    const { store, deps } = setup();
+    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, userId: "CA.a", at: NOW, text: "hi" });
+    await receiveFromCustomer(deps, "whatsapp", { id: "m2", from: CUSTOMER, userId: "CA.b", at: NOW + 1, text: "hi" });
+    expect((await store.findByMessageId("m1"))?.website?.phone).toBe("");
+    await receiveFromCustomer(deps, "whatsapp", { id: "m3", from: "+16045550999", userId: "CA.a", at: NOW + 2, text: "new phone" });
+    await receiveFromCustomer(deps, "whatsapp", { id: "m4", from: "+16045550111", userId: "CA.a", at: NOW - 5, text: "late" });
+    expect((await store.findByMessageId("m3"))?.website?.phone).toBe("+16045550999");
+    await recordPhoneReply(deps, { id: "e1", to: "+16045550222", userId: "CA.a", at: NOW + 3, text: "hello" });
+    expect((await store.findByMessageId("m3"))?.website?.phone).toBe("+16045550222");
+  });
+
   it("files two first messages arriving together in one chat", async () => {
     const { store, deps } = setup();
     await Promise.all(["m1", "m2"].map((id) => receiveFromCustomer(deps, "whatsapp", { id, from: CUSTOMER, at: NOW, text: id })));
@@ -179,12 +191,13 @@ describe("review fixes", () => {
     const { store, deps, now } = setup();
     const client = reply("ok");
     const { deps: draft, mails } = drafting(store, now, client);
-    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, at: now(), text: "call 138 0013 8000" });
+    await receiveFromCustomer(deps, "whatsapp", { id: "m1", from: CUSTOMER, at: now(), text: "call 138 0013 8000 或 １３９００１３９０００" });
     const id = (await only(store)).id;
     await handleCustomerMessage({ ...draft, mailer: async () => Promise.reject(new Error("smtp")) }, id);
     await handleCustomerMessage(draft, id);
     expect(mails).toHaveLength(1);
     expect(JSON.stringify(vi.mocked(client.beta.messages.create).mock.calls)).not.toContain("0013 8000");
+    expect(JSON.stringify(vi.mocked(client.beta.messages.create).mock.calls)).not.toContain("13900139000");
   });
 });
 

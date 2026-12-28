@@ -177,6 +177,8 @@ export function recordPhoneReply(deps: MessagingDeps, echo: Omit<EchoMessage, "k
         if (conv.turns.some((t) => t.delivery?.id === echo.id)) return;
         conv.turns.push({ id: newTurnId(), role: "user", text: echo.text, author: PHONE_STAFF, at, quotes: [], source: "website", channel: "whatsapp", delivery: { status: "sent", id: echo.id }, ...(echo.media ? { media: echo.media } : {}) });
         if (!conv.website) conv.website = { name: NO_NAME, phone: echo.to, locale: "en" };
+        // Staff wrote to this account on a new number: the workbench follows.
+        else if (echo.to && echo.userId && echo.userId === conv.messaging?.whatsappUserId && at >= (conv.messaging.lastWhatsAppInboundAt ?? 0)) conv.website.phone = echo.to;
         if (!conv.title) conv.title = echo.text.replace(/\s+/g, " ").trim().slice(0, 60);
         const messaging: Messaging = { ...conv.messaging, whatsappWorks: true, aiPaused: true, pausedByPhoneAt: at, ...(echo.userId ? { whatsappUserId: echo.userId } : {}) };
         delete messaging.draft;
@@ -207,6 +209,21 @@ async function findCustomer(deps: MessagingDeps, phone: string, userId?: string)
     .filter((c) => c.website?.phone && samePhone(c.website.phone, phone) && !(userId && c.messaging?.whatsappUserId && c.messaging.whatsappUserId !== userId))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   return byPhone[0] ?? null;
+}
+
+/** A number now used by another WhatsApp account: older chats of the previous owner must not send to it. */
+async function releaseNumber(deps: MessagingDeps, phone: string, userId: string): Promise<void> {
+  const chats = await deps.store.snapshot();
+  const owned = (c: Conversation) => Boolean(c.website?.phone && samePhone(c.website.phone, phone));
+  const newest = (list: Conversation[]) => Math.max(0, ...list.map((c) => c.messaging?.lastWhatsAppInboundAt ?? 0));
+  const mine = newest(chats.filter((c) => c.messaging?.whatsappUserId === userId && owned(c)));
+  for (const c of chats) {
+    const other = c.messaging?.whatsappUserId;
+    if (!other || other === userId || !owned(c) || newest([c]) > mine) continue;
+    await deps.store.change(c.id, WEBSITE_CUSTOMER, (conv) => {
+      if (conv.website) conv.website.phone = "";
+    });
+  }
 }
 
 async function receive(deps: MessagingDeps, channel: MessageChannel, message: CustomerMessage): Promise<void> {
@@ -241,7 +258,8 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Cu
       conv.turns.push(turn);
       if (!conv.website) conv.website = { name: message.name || NO_NAME, phone, locale: "en", consentAt: now() };
       // The same WhatsApp account can move to a new number: replies follow it.
-      else if (phone && !(conv.website.phone && samePhone(conv.website.phone, phone))) conv.website.phone = phone;
+      // Only its newest message says where it is now: a delayed one from the old number doesn't.
+      else if (phone && (!conv.website.phone || (at >= (conv.messaging?.lastWhatsAppInboundAt ?? 0) && !samePhone(conv.website.phone, phone)))) conv.website.phone = phone;
       if (!conv.title) conv.title = message.text.replace(/\s+/g, " ").trim().slice(0, 60);
       const messaging: Messaging = {
         ...conv.messaging,
@@ -261,6 +279,7 @@ async function receive(deps: MessagingDeps, channel: MessageChannel, message: Cu
     },
     true,
   );
+  if (message.userId && phone) await releaseNumber(deps, phone, message.userId);
   if (!stop) deps.onCustomerMessage?.(id, turn.id);
 }
 
