@@ -178,6 +178,15 @@ describe("orders API", () => {
     expect((await act({ action: "reverse", paymentId: paid.order.payments[0].id })).message).toBe("这一笔已经撤销过了");
   });
 
+  it("won't strike a payment that was already refunded past", async () => {
+    const store = new MemoryOrderStore();
+    const order = await created(store);
+    const act = async (body: unknown) => (await (await handleOrder(post(body), order.id, deps(store, owner))).json()) as { order: Order; message?: string };
+    const paid = await act({ action: "payment", amount: 100, method: "cash" });
+    await act({ action: "refund", amount: 30, method: "cash" });
+    expect((await act({ action: "reverse", paymentId: paid.order.payments[0].id })).message).toContain("退过款");
+  });
+
   it("only the owner voids, and only with no money held", async () => {
     const store = new MemoryOrderStore();
     const order = await created(store);

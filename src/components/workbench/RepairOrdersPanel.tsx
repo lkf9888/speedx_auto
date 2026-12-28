@@ -114,6 +114,8 @@ const FILTERS: Array<{ value: string; label: string }> = [
 const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const who = (email: string) => (isAgent(email) ? `🤖 ${agentName(email)}` : email.split("@")[0]);
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
+/** 已保存: nothing left to do, so it must not look faded. */
+const savedButton = "rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
 
@@ -1308,23 +1310,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
               </select>
             </label>
           )}
-          {!isNew && !shelf && !order.fleet && order.status !== "void" && (
-            <>
-              <button type="button" disabled={busy} onClick={() => void customerLink("copy")} className={btn}>
-                🔗 复制客户链接
-              </button>
-              <button type="button" disabled={busy} onClick={() => void customerLink("preview")} className={btn}>
-                预览
-              </button>
-            </>
-          )}
-          {!isNew && !shelf && (
-            <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={btn}>
-              ✉ 发给客人
-            </button>
-          )}
           {!locked && (
-            <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={primary}>
+            <button type="button" onClick={() => void save()} disabled={busy || !dirty} className={busy || dirty || isNew ? primary : savedButton}>
               {busy ? "保存中…" : dirty || isNew ? "保存" : "已保存"}
             </button>
           )}
@@ -1620,19 +1607,42 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                 </button>
               )}
               {!isNew && (
-                <div role="group" aria-label="单据" className="flex flex-col items-start gap-1.5">
-                  {(
-                    [
-                      ["estimate", "估价单 PDF"],
-                      ["invoice", "发票 PDF"],
-                      ["receipt", "收据 PDF"],
-                    ] as const
-                  ).map(([kind, label]) => (
-                    <button key={kind} type="button" disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
-                      {pdfBusy === kind ? "生成中…" : label}
-                    </button>
-                  ))}
-                  {!shop.gstNumber && <span className="text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
+                <div role="group" aria-label="单据" className="space-y-2 rounded-xl border border-ink-200 p-3">
+                  {!shelf && (
+                    <>
+                      <p className="text-xs font-semibold text-ink-700">发给客人</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {!order.fleet && order.status !== "void" && (
+                          <>
+                            <button type="button" disabled={busy} onClick={() => void customerLink("copy")} className={`${btn} col-span-2`}>
+                              🔗 复制客户链接
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => void customerLink("preview")} className={btn}>
+                              预览
+                            </button>
+                          </>
+                        )}
+                        <button type="button" onClick={async () => (await keptWork()) && setOutgoing("customer")} className={btn}>
+                          ✉ 发给客人
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <p className="text-xs font-semibold text-ink-700">下载 PDF</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ["estimate", "估价单 PDF", "估价单"],
+                        ["invoice", "发票 PDF", "发票"],
+                        ["receipt", "收据 PDF", "收据"],
+                      ] as const
+                    ).map(([kind, label, short]) => (
+                      <button key={kind} type="button" aria-label={label} title={label} disabled={locked || pdfBusy !== null || (kind === "receipt" && paid <= 0)} onClick={() => void pdf(kind)} className={btn}>
+                        {pdfBusy === kind ? "生成中…" : short}
+                      </button>
+                    ))}
+                  </div>
+                  {!shop.gstNumber && <span className="block text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
                 </div>
               )}
               {!isNew && !order.fleet && (
@@ -1740,6 +1750,17 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                 }
                 return act({ action: "payment", ...payment }, "已记收款");
               }}
+              onRemove={
+                // An older draft waiting to be brought back would be dropped by the answer.
+                locked || stale
+                  ? undefined
+                  : (p) => {
+                      if (!window.confirm(`取消这笔 ${dollars(p.amountCents)} 的收款记录（记错了才取消）？`)) return;
+                      // act saves unsaved work first.
+                      void act({ action: "reverse", paymentId: p.id }, "已取消这笔收款");
+                    }
+              }
+              canRemove={(p) => isOwner || p.by === me}
               who={who}
               when={when}
             />
