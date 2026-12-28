@@ -19,6 +19,13 @@ describe("payments on the order itself", () => {
     expect(onPay).toHaveBeenCalledWith({ amount: 20, method: "card", note: "部分款" });
     await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
   });
+  it("strikes a payment typed by mistake, never one paid online", () => {
+    const onRemove = vi.fn();
+    render(<PaymentStrip {...props} onPay={vi.fn()} onRemove={onRemove} payments={[paid({}), paid({ id: "b", amountCents: 500, by: "clover" })]} />);
+    fireEvent.click(screen.getByRole("button", { name: "取消这笔 $100.00" }));
+    expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
+    expect(screen.queryByRole("button", { name: "取消这笔 $5.00" })).toBeNull();
+  });
   it("offers the rest in one step once the work is done", () => {
     render(<PaymentStrip {...props} finished onPay={vi.fn()} payments={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "+ 收尾款并结单" }));

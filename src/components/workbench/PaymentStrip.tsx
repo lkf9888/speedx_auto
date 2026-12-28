@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { dollars } from "@/lib/repair-orders/doc";
 import { METHOD_LABEL, PAYMENT_METHODS, type Payment, type PaymentMethod } from "@/lib/repair-orders/order";
+import { CLOVER_BY } from "@/lib/repair-orders/payment-link";
 
 const input = "rounded-md border border-ink-200 px-2 py-1 text-sm focus:border-brand-400 focus:outline-none";
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -33,12 +34,15 @@ interface Props {
   /** For an order that doesn't exist yet: save it first. */
   onSaveFirst: () => void;
   onPay: (payment: { amount: number; method: PaymentMethod; note: string }) => Promise<boolean>;
+  /** Takes a payment typed in by mistake off the order (a reversal stays on file). */
+  onRemove?: (payment: Payment) => void;
+  canRemove?: (payment: Payment) => boolean;
   who: (email: string) => string;
   when: (at: string) => string;
 }
 
 /** 收款记录 on the order itself, so whoever takes over sees what was paid without asking. */
-export function PaymentStrip({ payments, balance, canTake, unsaved, busy, startOpen, finished, onSaveFirst, onPay, who, when }: Props) {
+export function PaymentStrip({ payments, balance, canTake, unsaved, busy, startOpen, finished, onSaveFirst, onPay, onRemove, canRemove, who, when }: Props) {
   const [open, setOpen] = useState(startOpen);
   const usual: Kind = finished ? "尾款" : payments.length ? "部分款" : "定金";
   const [kind, setKind] = useState<Kind>(usual);
@@ -83,7 +87,15 @@ export function PaymentStrip({ payments, balance, canTake, unsaved, busy, startO
                 {METHOD_LABEL[p.method]} · {who(p.by)} · {when(p.receivedAt)}
                 {(said || p.reference) && <span className="block text-xs text-ink-600">{[said, p.reference].filter(Boolean).join(" · ")}</span>}
               </span>
-              <b className={`tabular-nums ${p.amountCents < 0 ? "text-[color:var(--cm-bad)]" : ""}`}>{dollars(p.amountCents)}</b>
+              <span className="flex shrink-0 items-center gap-2">
+                <b className={`tabular-nums ${p.amountCents < 0 ? "text-[color:var(--cm-bad)]" : ""}`}>{dollars(p.amountCents)}</b>
+                {/* Money paid online really arrived: that is refunded, not struck out. */}
+                {onRemove && p.amountCents > 0 && p.by !== CLOVER_BY && p.method !== "stripe" && (canRemove?.(p) ?? true) && (
+                  <button type="button" aria-label={`取消这笔 ${dollars(p.amountCents)}`} title="记错了，取消这笔" disabled={busy} onClick={() => onRemove(p)} className="rounded-full px-1.5 text-base leading-none text-ink-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40">
+                    ×
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}
