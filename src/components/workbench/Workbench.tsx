@@ -39,7 +39,7 @@ import { linesFromJobs } from "@/lib/repair-orders/from-quote";
 import { StaffQuoteCard } from "./StaffQuoteCard";
 import { bridgeErrorText, callAlldata, BridgeError } from "@/lib/workbench/alldata-bridge";
 import type { ChannelsReady } from "@/lib/messaging/plan";
-import { ChannelBadge, CustomerMessageBox } from "./CustomerMessageBox";
+import { ChannelBadge, CustomerMessageBox, PhoneMediaView } from "./CustomerMessageBox";
 import { HELD_GREY, HeldNotice, LogEvent, WebsiteEstimateCard, WebsiteVisitorBar } from "./WebsiteCards";
 import { FollowChip, FollowFilterBar, FollowStatusControl, FollowSummaryPanel, OverdueTag, type FollowFilter } from "./FollowStatus";
 import { isOverdue } from "@/lib/workbench/follow-status";
@@ -913,6 +913,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     <span className="flex items-baseline justify-between gap-2">
                       <span data-testid="conversation-title" className="truncate text-[0.95rem] text-[color:var(--wb-text)]">
                         {c.callback && <span className="mr-1 rounded bg-red-600 px-1 text-xs font-semibold text-white">要回电</span>}
+                        {c.phone && <span className="mr-1 rounded bg-[color:var(--cm-accent)] px-1 text-xs font-semibold text-white">{c.phone === "draft" ? "有草稿" : "待回复"}</span>}
                         {c.unsent && (
                           <span data-testid="unsent-tag" title="客人没看到被扣住的回复和报价：要先留电话或邮箱" className="mr-1 rounded bg-neutral-300 px-1 text-xs font-semibold text-neutral-700">
                             {c.unsent === "all" ? "未发出" : "部分未发出"}
@@ -1101,6 +1102,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   <div className="wa-bubble wa-bubble-in max-w-[85%] sm:max-w-[70%]" data-testid="customer-message">
                     <p className="text-xs font-semibold text-[#c2410c]">🌐 {active.website?.name || "网站客人"}</p>
                     {turn.attachments?.length ? <SentFiles files={turn.attachments} /> : null}
+                    {turn.media && <PhoneMediaView conversationId={active.id} media={turn.media} />}
                     {turn.text && <p className="whitespace-pre-wrap">{turn.text}</p>}
                     <ChannelBadge turn={turn} />
                     <Meta at={turn.at} />
@@ -1112,6 +1114,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     <p className="text-xs font-semibold" style={{ color: nameColour(turn.author) }}>
                       {turn.author === email ? "你" : staffName(turn.author)}
                     </p>
+                    {turn.media && <PhoneMediaView conversationId={active.id} media={turn.media} />}
                     <p className="whitespace-pre-wrap">{turn.text}</p>
                     <ChannelBadge turn={turn} />
                     <Meta at={turn.at} />
@@ -1244,11 +1247,12 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
             <div ref={endRef} />
           </main>
 
-          {active.website?.phone && currentId && (
+          {(active.website?.phone || active.messaging?.whatsappUserId) && currentId && (
             <CustomerMessageBox
               key={active.id}
               conversation={active}
               ready={channels}
+              onChanged={(next) => patchLocal(next.id, () => next)}
               onSent={(turn) => patchLocal(active.id, (c) => ({ ...c, turns: [...c.turns, turn] }))}
             />
           )}

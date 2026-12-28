@@ -19,6 +19,10 @@ export function plannedChannel(c: Conversation, ready: ChannelsReady, now = Date
   const m = c.messaging;
   if (m?.optedOut) return { channel: null, note: "客人回复过退订，不能再发消息。" };
   const open = m?.lastWhatsAppInboundAt !== undefined && now - m.lastWhatsAppInboundAt < WINDOW_MS;
+  if (!c.website?.phone && m?.whatsappUserId) {
+    if (ready.whatsapp && open) return { channel: "whatsapp", note: "WhatsApp：客人没有公开号码，24 小时内可以直接聊。" };
+    return { channel: null, note: "客人没有公开号码，超过 24 小时或 WhatsApp 没设置好，发不了。" };
+  }
   if (ready.whatsapp && !m?.smsOnly) {
     if (open) return { channel: "whatsapp", note: "WhatsApp：客人 24 小时内回复过，可以直接聊。" };
     if (ready.whatsappTemplate) return { channel: "whatsapp", note: "WhatsApp：先发一条模板消息，客人回复后就能自由聊天。没有 WhatsApp 的号码会自动改发短信。" };

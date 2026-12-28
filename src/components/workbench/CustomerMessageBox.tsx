@@ -21,19 +21,36 @@ export function ChannelBadge({ turn }: { turn: Pick<Turn, "channel" | "delivery"
   );
 }
 
+/** A customer's photo, voice note or file from their phone channel. */
+export function PhoneMediaView({ conversationId, media }: { conversationId: string; media: NonNullable<Turn["media"]> }) {
+  const src = `/api/workbench/conversations/${encodeURIComponent(conversationId)}/media/${encodeURIComponent(media.id)}`;
+  if (media.kind === "image" || media.kind === "sticker")
+    // eslint-disable-next-line @next/next/no-img-element
+    return <a href={src} target="_blank" rel="noreferrer"><img src={src} alt="客人发来的照片" loading="lazy" className="max-h-56 rounded-lg" /></a>;
+  if (media.kind === "audio") return <audio controls preload="none" src={src} aria-label="客人发来的语音" className="max-w-full" />;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="text-sm text-[color:var(--wb-link)] underline">
+      打开客人发来的{media.kind === "video" ? "视频" : "文件"}
+    </a>
+  );
+}
+
 /**
  * Staff write to the customer's phone: WhatsApp when the number is on it,
- * SMS when it isn't. Each press of the button sends exactly one message; the
- * AI never writes here.
+ * SMS when it isn't. Each press of the button sends exactly one message. The AI
+ * may leave a draft here; it goes out only if staff press send.
  */
 export function CustomerMessageBox({
   conversation,
   ready,
   onSent,
+  onChanged,
 }: {
   conversation: Conversation;
   ready: ChannelsReady | null;
   onSent: (turn: Turn) => void;
+  /** The chat's messaging settings changed (drafts paused, draft dropped). */
+  onChanged?: (conversation: Conversation) => void;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,6 +59,28 @@ export function CustomerMessageBox({
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const plan = ready ? plannedChannel(conversation, ready) : null;
   const blocked = !ready || !plan?.channel;
+  const draft = conversation.messaging?.draft;
+  const paused = Boolean(conversation.messaging?.aiPaused);
+  const hiddenNumber = !conversation.website?.phone && Boolean(conversation.messaging?.whatsappUserId);
+
+  async function change(action: "pause" | "resume" | "drop_draft" | "request_phone") {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/workbench/conversations/${encodeURIComponent(conversation.id)}/messaging`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = (await response.json().catch(() => null)) as { conversation?: Conversation; message?: string } | null;
+      if (response.ok && data?.conversation) onChanged?.(data.conversation);
+      else setError(data?.message ?? "没成功，请再试一次。");
+    } catch {
+      setError("网络出错。");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function send() {
     const body = text.trim();
@@ -75,6 +114,26 @@ export function CustomerMessageBox({
       <p data-testid="channel-plan" className="text-[11px] text-[color:var(--wb-muted)]">
         {plan ? plan.note : "正在查 WhatsApp 和短信有没有设置好…"}
       </p>
+      <div className="mt-1 flex flex-wrap gap-3 text-[11px]">
+        <button type="button" disabled={busy} onClick={() => void change(paused ? "resume" : "pause")} className="text-[color:var(--wb-link)] underline disabled:opacity-50">
+          {paused ? "AI 草稿已暂停，点此恢复" : "暂停这个客人的 AI 草稿"}
+        </button>
+        {hiddenNumber && (
+          <button type="button" disabled={busy || blocked} onClick={() => void change("request_phone")} className="text-[color:var(--wb-link)] underline disabled:opacity-50">
+            请客人分享电话号码
+          </button>
+        )}
+      </div>
+      {draft && (
+        <div data-testid="ai-draft" className="mt-1 rounded-lg border border-dashed border-[color:var(--cm-accent)] bg-white px-3 py-2">
+          <p className="text-[11px] font-semibold text-[color:var(--wb-icon)]">AI 草稿（还没发给客人）{draft.handoff && <span className="ml-1 text-red-700">请仔细看：{draft.handoff}</span>}</p>
+          <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm">{draft.text}</p>
+          <div className="mt-1 flex gap-3 text-xs">
+            <button type="button" disabled={busy} onClick={() => setText(draft.text)} className="font-semibold text-[color:var(--wb-link)] underline">放进输入框</button>
+            <button type="button" disabled={busy} onClick={() => void change("drop_draft")} className="text-[color:var(--wb-muted)] underline">不用这条</button>
+          </div>
+        </div>
+      )}
       <div className="mt-1 flex items-end gap-2">
         <textarea
           value={text}
