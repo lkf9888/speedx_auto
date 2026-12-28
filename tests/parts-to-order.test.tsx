@@ -42,6 +42,9 @@ describe("待加清单", () => {
     render(<AddTray lines={[pad]} car={{ ...car, vin: "" }} forOrder="" onRemove={() => {}} onClear={() => {}} onSend={onSend} />);
     fireEvent.click(screen.getByRole("button", { name: "查工时" }));
     fireEvent.click(await screen.findByRole("button", { name: "采用 1.2 h" }));
+    expect(screen.queryByRole("button", { name: "采用 1.2 h" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开工时列表（可加加项）" }));
+    expect(screen.getByRole("button", { name: "采用 1.2 h" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "加到现有工单" }));
     fireEvent.click(await screen.findByRole("button", { name: "选这张" }));
     const [orderId, lines, jobs] = onSend.mock.calls[0];

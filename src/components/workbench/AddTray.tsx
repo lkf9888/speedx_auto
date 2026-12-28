@@ -43,6 +43,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
   const [guess, setGuess] = useState<{ hours: number; note: string } | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [folded, setFolded] = useState(false);
   const [pick, setPick] = useState<"" | "existing" | "new">("");
   const [search, setSearch] = useState("");
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
@@ -66,11 +67,14 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
     setGuess(null);
     setNotes([]);
     setBusy(false);
+    setFolded(false);
   }, [subject]);
 
   function take(value: number, from: string, add = false) {
     setHours(String(Math.round(((add ? Number(hours) || 0 : 0) + value) * 100) / 100));
     setSource(from);
+    // Picking the job time closes the lists; add-ons leave them open for the next one.
+    if (!add) setFolded(true);
     if (!job) setJob(`更换 ${lookup}`.trim());
   }
 
@@ -98,6 +102,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
     setPast(null);
     setAlldata(null);
     setGuess(null);
+    setFolded(false);
     const mine = ++asked.current;
     setBusy(true);
     try {
@@ -236,48 +241,55 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
         </label>
       </div>
       {(!hoursOk || !rateOk) && <p role="alert" className="text-[color:var(--cm-bad)]">小时和工时费要大于 0，最多两位小数。</p>}
-      {past && (
-        <div>
-          <p className="font-semibold">本店历史{past.length ? "" : "：没有同类工时"}</p>
-          <ul className="space-y-1">{past.map((s) => suggestion(`${s.sameCar}${s.hours}`, `${s.sameCar ? "同车型" : "其他车型"} · ${s.text}（${s.count} 次）`, s.hours, "本店历史"))}</ul>
-        </div>
-      )}
-      {alldata?.status === "no_vehicle" && <p>ALLDATA 认不出这个 VIN。</p>}
-      {alldata?.status === "need_car" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span>ALLDATA 要选具体车型：</span>
-          {alldata.cars.map((c) => (
-            <button key={c.carId} type="button" onClick={() => void alldataTimes({ carId: c.carId })} className={btn}>
-              {c.description}
-            </button>
-          ))}
-        </div>
-      )}
-      {alldata?.status === "ok" && (
-        <div className="space-y-1">
-          <p className="font-semibold">ALLDATA 标准工时 · {alldata.vehicle}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {alldata.components.map((c) => (
-              <button key={c.id} type="button" aria-pressed={c.id === alldata.componentId} onClick={() => void alldataTimes({ carId: alldata.carId, componentId: c.id })} className={c.id === alldata.componentId ? primary : btn}>
-                {c.name}
-              </button>
-            ))}
-            {!alldata.components.length && <span>没有找到“{lookup}”，换个英文零件名。</span>}
-          </div>
-          {alldata.operations && <ul className="space-y-1">{alldata.operations.map((o, i) => suggestion(`${i}`, `${o.addOn ? "加项 · " : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
-          {alldata.operations?.length === 0 && <p>ALLDATA 这个零件没有工时。</p>}
-        </div>
-      )}
-      {past && !busy && (
-        <button type="button" onClick={() => void estimate()} className={btn}>
-          AI 估一下
+      {folded && (
+        <button type="button" onClick={() => setFolded(false)} className={btn}>
+          展开工时列表（可加加项）
         </button>
       )}
-      {guess && (
-        <ul>
-          {suggestion("ai", `AI 估算，未核实 · ${guess.note}`, guess.hours, "AI 估算")}
-        </ul>
-      )}
+      <div hidden={folded} className="space-y-2">
+        {past && (
+          <div>
+            <p className="font-semibold">本店历史{past.length ? "" : "：没有同类工时"}</p>
+            <ul className="space-y-1">{past.map((s) => suggestion(`${s.sameCar}${s.hours}`, `${s.sameCar ? "同车型" : "其他车型"} · ${s.text}（${s.count} 次）`, s.hours, "本店历史"))}</ul>
+          </div>
+        )}
+        {alldata?.status === "no_vehicle" && <p>ALLDATA 认不出这个 VIN。</p>}
+        {alldata?.status === "need_car" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>ALLDATA 要选具体车型：</span>
+            {alldata.cars.map((c) => (
+              <button key={c.carId} type="button" onClick={() => void alldataTimes({ carId: c.carId })} className={btn}>
+                {c.description}
+              </button>
+            ))}
+          </div>
+        )}
+        {alldata?.status === "ok" && (
+          <div className="space-y-1">
+            <p className="font-semibold">ALLDATA 标准工时 · {alldata.vehicle}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {alldata.components.map((c) => (
+                <button key={c.id} type="button" aria-pressed={c.id === alldata.componentId} onClick={() => void alldataTimes({ carId: alldata.carId, componentId: c.id })} className={c.id === alldata.componentId ? primary : btn}>
+                  {c.name}
+                </button>
+              ))}
+              {!alldata.components.length && <span>没有找到“{lookup}”，换个英文零件名。</span>}
+            </div>
+            {alldata.operations && <ul className="space-y-1">{alldata.operations.map((o, i) => suggestion(`${i}`, `${o.addOn ? "加项 · " : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
+            {alldata.operations?.length === 0 && <p>ALLDATA 这个零件没有工时。</p>}
+          </div>
+        )}
+        {past && !busy && (
+          <button type="button" onClick={() => void estimate()} className={btn}>
+            AI 估一下
+          </button>
+        )}
+        {guess && (
+          <ul>
+            {suggestion("ai", `AI 估算，未核实 · ${guess.note}`, guess.hours, "AI 估算")}
+          </ul>
+        )}
+      </div>
       {notes.map((n, i) => (
         <p key={i} role="status" className="text-[color:var(--cm-bad)]">
           {n}
