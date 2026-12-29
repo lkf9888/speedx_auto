@@ -8,7 +8,7 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://repair.speedxrental.com/*", "https://desk.speedxauto.co/workbench*", "http://localhost/*"],
+      "matches": ["https://repair.speedxrental.com/*", "https://desk.speedxauto.co/workbench", "https://desk.speedxauto.co/workbench?*", "https://desk.speedxauto.co/workbench/*", "http://localhost/*"],
       "js": ["bridge.js"],
       "run_at": "document_start"
     }
