@@ -1,6 +1,6 @@
 # FIXDESK（Chrome 扩展）
 
-让 Fixdesk（repair.speedxrental.com）用**这台电脑上已登录的 ALLDATA** 做三件事：
+让 Fixdesk（desk.speedxauto.co/workbench，旧网址 repair.speedxrental.com 也行）用**这台电脑上已登录的 ALLDATA** 做三件事：
 
 - 把 Fixdesk 里核对好的估价单草稿建成 ALLDATA 估价单（Estimate）
 - 查 ALLDATA 历史单据（估价单 / 工单 / 发票）
@@ -84,6 +84,8 @@ WorldPac、Westcan、Lordco 都没有本地货时，Fixdesk 会去 RockAuto 查�
 ## 更新
 
 扩展代码有更新时，把新文件覆盖到同一个文件夹，然后在 `chrome://extensions` 里点这个扩展的刷新按钮。
+
+- 1.8.0 起支持新网址 desk.speedxauto.co。更早的版本只认旧网址，在新网址上 ALLDATA、Westcan / Lordco 和 RockAuto 都连不上。
 
 ## RockAuto 加进购物车（1.5.0 起）
 

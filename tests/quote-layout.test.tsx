@@ -90,6 +90,7 @@ describe("the logo path", () => {
   it("uses the staff subdomain's own path there, and the public file everywhere else (shared conversations)", async () => {
     const { defaultLogoUrl } = await import("@/lib/workbench/quote-pdf");
     expect(defaultLogoUrl("repair.speedxrental.com")).toBe("/workbench/logo-wide.png");
+    expect(defaultLogoUrl("desk.speedxauto.co")).toBe("/workbench/logo-wide.png");
     expect(defaultLogoUrl("speedxrental.com")).toBe("/images/logo-wide.png");
     expect(defaultLogoUrl("localhost")).toBe("/images/logo-wide.png");
   });

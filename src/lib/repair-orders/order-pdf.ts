@@ -93,7 +93,7 @@ export interface OrderPdfExtra {
   settings?: DocSettings;
 }
 
-export const invoiceLogoUrl = (host = typeof window === "undefined" ? "" : window.location.hostname) => (/^repair\./i.test(host) ? "/workbench/logo-invoice.png" : "/images/logo-invoice.png");
+export const invoiceLogoUrl = (host = typeof window === "undefined" ? "" : window.location.hostname) => (/^(repair|desk)\./i.test(host) ? "/workbench/logo-invoice.png" : "/images/logo-invoice.png");
 
 export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: string, now = new Date(), logoUrl = invoiceLogoUrl(), extra: OrderPdfExtra = {}): HTMLElement {
   const shop = extra.settings ?? DEFAULT_DOC_SETTINGS;
