@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { PlatinumNav } from "@/components/workbench/PlatinumNav";
+import { ViewOnly } from "@/components/workbench/ViewOnly";
 import { Workbench } from "@/components/workbench/Workbench";
 import { carManagerConfig, carManagerEnabled } from "@/lib/workbench/car-manager-auth";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
@@ -27,6 +28,7 @@ export default async function WorkbenchPage() {
   return (
     <>
       <PlatinumNav mods={user.mods} />
+      {user.viewOnly && <ViewOnly />}
       {workbench}
     </>
   );

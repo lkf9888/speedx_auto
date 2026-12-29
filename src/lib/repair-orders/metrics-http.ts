@@ -5,7 +5,7 @@
  * Signed-in staff only. Counts and times only: no customer or car details.
  */
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { firstWeek, sinceFor, weeklyMetrics } from "./metrics";
 import type { OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
@@ -17,7 +17,7 @@ export interface MetricsDeps {
 }
 
 const defaultDeps: MetricsDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getOrderStore(),
   now: () => new Date(),
 };

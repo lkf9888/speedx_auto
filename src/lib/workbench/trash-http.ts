@@ -10,7 +10,7 @@ import { getOrderStore } from "@/lib/repair-orders/store-access";
 import type { StaffUser } from "./access";
 import type { Conversation } from "./conversation-types";
 import { ConversationError, getConversationStore, type ConversationStore } from "./conversations";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { getTrashStore, type TrashStore } from "./trash";
 
 export interface TrashDeps {
@@ -20,7 +20,7 @@ export interface TrashDeps {
   chats: () => ConversationStore | null;
 }
 
-const defaultDeps: TrashDeps = { user: (request) => signedInStaff(request.headers), trash: getTrashStore, orders: getOrderStore, chats: getConversationStore };
+const defaultDeps: TrashDeps = { user: (request) => staffFor(request), trash: getTrashStore, orders: getOrderStore, chats: getConversationStore };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" } });
 const refuse = (message: string, status = 400) => json({ error: "invalid", message }, status);

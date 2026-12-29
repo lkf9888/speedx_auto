@@ -1,6 +1,6 @@
 /** POST /api/workbench/orders/import {invoices, dryRun} — owner only; see alldata-import.ts. */
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { MAX_BATCH, runImport } from "./alldata-import";
 import type { OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
@@ -13,7 +13,7 @@ export interface ImportDeps {
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
-export async function handleAlldataImport(request: Request, deps: ImportDeps = { user: (r) => signedInStaff(r.headers), store: () => getOrderStore() }): Promise<Response> {
+export async function handleAlldataImport(request: Request, deps: ImportDeps = { user: (r) => staffFor(r), store: () => getOrderStore() }): Promise<Response> {
   const user = await deps.user(request);
   if (!user) return json({ error: "unauthorized" }, 401);
   if (user.role !== "owner") return json({ error: "forbidden", message: "导入要老板账号" }, 403);

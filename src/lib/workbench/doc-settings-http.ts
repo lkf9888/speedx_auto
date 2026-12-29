@@ -6,7 +6,7 @@
 import type { StaffUser } from "./access";
 import { DEFAULT_DOC_SETTINGS, readDocSettings, type DocSettings } from "./doc-settings";
 import { cloudflareKv, type KvClient } from "./kv";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 const KEY = "settings:documents";
 
@@ -24,7 +24,7 @@ export interface DocSettingsDeps {
 }
 
 const defaultDeps: DocSettingsDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   kv: () => cloudflareKv(),
   log: (entry) => console.info("workbench settings", JSON.stringify(entry)),
 };

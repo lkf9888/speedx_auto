@@ -4,7 +4,7 @@
  * staff member's email.
  */
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { getMemoryStore, MemoryError, type MemoryStore } from "./memory";
 
 export interface MemoryDeps {
@@ -14,7 +14,7 @@ export interface MemoryDeps {
 }
 
 const defaultDeps: MemoryDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getMemoryStore(),
   log: (entry) => console.info("workbench memory", JSON.stringify(entry)),
 };

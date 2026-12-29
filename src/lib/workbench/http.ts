@@ -11,7 +11,7 @@ import { RateLimiter } from "@/lib/repair-chat/rate-limit";
 import type { CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi, worldpacAvailable } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { attachmentBlocks, parseAttachments, type WorkbenchAttachment } from "./attachments";
 import { WORKBENCH_PROFILE, type WorkbenchEvent } from "./assistant";
 import { getMemoryStore, memoryPrompt, type MemoryNote, type MemoryStore } from "./memory";
@@ -156,7 +156,7 @@ async function loadNotes(deps: WorkbenchDeps): Promise<MemoryNote[]> {
 let anthropic: MessagesClient | null = null;
 
 const defaultDeps: WorkbenchDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   client: () => (anthropic ??= new Anthropic()),
   catalog: () => getCatalogApi(),
   // Per staff member, generous: it's a work tool, but it still spends money.

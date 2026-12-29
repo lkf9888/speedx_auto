@@ -25,6 +25,8 @@ export interface StaffUser {
   via?: "account";
   /** Account sign-ins only: the platform modules this member may switch to (drives the Platinum nav bar). */
   mods?: string[];
+  /** Account sign-ins only: chebot lets this member look, not change (staff-roster.ts refuses their writes). */
+  viewOnly?: boolean;
 }
 
 interface AccessConfig {

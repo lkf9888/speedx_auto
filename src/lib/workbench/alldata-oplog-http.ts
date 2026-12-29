@@ -4,7 +4,7 @@
  */
 import type { StaffUser } from "./access";
 import { echoToServerLog, getOpLogStore, OpLogError, type OpLogStore } from "./alldata-oplog";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 export interface OpLogDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -12,7 +12,7 @@ export interface OpLogDeps {
   echo: (entry: Parameters<typeof echoToServerLog>[0]) => void;
 }
 
-const defaultDeps: OpLogDeps = { user: (request) => signedInStaff(request.headers), store: () => getOpLogStore(), echo: echoToServerLog };
+const defaultDeps: OpLogDeps = { user: (request) => staffFor(request), store: () => getOpLogStore(), echo: echoToServerLog };
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });

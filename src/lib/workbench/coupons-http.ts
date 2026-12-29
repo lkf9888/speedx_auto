@@ -7,7 +7,7 @@
  */
 import { couponConfig, getCouponStore, normalizeCode, usable, type Coupon, type CouponStore } from "@/lib/repair-chat/coupon";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 export interface CouponDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -19,7 +19,7 @@ export interface CouponDeps {
 }
 
 const defaultDeps: CouponDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getCouponStore(),
   ownerOnly: () => couponConfig().redeemOwnerOnly,
   log: (entry) => console.info("website coupon", JSON.stringify(entry)),

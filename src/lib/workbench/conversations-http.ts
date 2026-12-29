@@ -3,7 +3,7 @@
  * staff member sees. Changes are logged with the staff member's email.
  */
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { ConversationError, getConversationStore, type ConversationStore } from "./conversations";
 import { getTrashStore, type TrashStore } from "./trash";
 import { isGateId } from "./alldata-gates";
@@ -23,7 +23,7 @@ export interface ConversationDeps {
 }
 
 const defaultDeps: ConversationDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getConversationStore(),
   log: (entry) => console.info("workbench conversation", JSON.stringify(entry)),
 };

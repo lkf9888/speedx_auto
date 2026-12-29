@@ -9,7 +9,7 @@
  *   POST {action:"delete", id} | {action:"delete_vehicle", id, vehicleId}            owner only, 30 days in 删除记录
  */
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { getTrashStore, type TrashStore } from "@/lib/workbench/trash";
 import { readCustomer, readVehicle, type CustomerRecord } from "./customers";
 import { OrderError, type OrderStore } from "./store";
@@ -22,7 +22,7 @@ export interface CustomersDeps {
   trash?: TrashStore | null;
 }
 
-const defaultDeps: CustomersDeps = { user: (request) => signedInStaff(request.headers), store: () => getOrderStore() };
+const defaultDeps: CustomersDeps = { user: (request) => staffFor(request), store: () => getOrderStore() };
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });

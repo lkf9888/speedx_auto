@@ -162,6 +162,13 @@ describe("workbench sign-in with both paths", () => {
     expect(await run("kevin@x.ca", { ...ON } as NodeJS.ProcessEnv)).toBeNull();     // no owners configured: still default deny
   });
 
+  it("view only is read from the token's list; a list that is not one is refused", async () => {
+    const who = (view: unknown) => signedInStaff(bearer(token(K, good({ role: "staff", ...(view === undefined ? {} : { view }) }))), { env: ON, verify: access(null), carManager: deps([K]), now: () => NOW });
+    expect(await who(["repair"])).toMatchObject({ viewOnly: true });
+    for (const v of [undefined, [], ["gps"]]) expect((await who(v))?.viewOnly, JSON.stringify(v)).toBeUndefined();
+    for (const v of ["repair", [1], {}]) expect(await who(v), JSON.stringify(v)).toBeNull();
+  });
+
   it("switch on, Bearer token: membership decides — admin is an owner, staff is staff, no email list involved", async () => {
     const admin = await signedInStaff(bearer(token(K, good({ role: "admin" }))), { env: ON, verify: access(null), carManager: deps([K]), now: () => NOW });
     const staff = await signedInStaff(bearer(token(K, good({ role: "staff" }))), { env: ON, verify: access(null), carManager: deps([K]), now: () => NOW });

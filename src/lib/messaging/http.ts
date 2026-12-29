@@ -9,7 +9,7 @@
  * The two webhooks are public but check the provider's signature, and refuse when it is missing.
  */
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { getConversationStore, type ConversationStore } from "@/lib/workbench/conversations";
 import { toE164 } from "./phone";
 import { scheduleDraft } from "./draft";
@@ -31,7 +31,7 @@ export interface MessagingHttpDeps {
 }
 
 const defaultDeps: MessagingHttpDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getConversationStore(),
   env: () => process.env,
   log: (entry) => console.info("messaging", JSON.stringify(entry)),

@@ -17,7 +17,7 @@ import { summarizeEstimateForModel, type EstimateCard } from "@/lib/repair-chat/
 import { matchScript } from "@/lib/repair-chat/script";
 import { BASE_URL } from "@/lib/site-routes";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { WORKBENCH_MODEL } from "./assistant";
 import type { Conversation } from "./conversation-types";
 import { ConversationError, getConversationStore, type ConversationStore } from "./conversations";
@@ -38,7 +38,7 @@ export interface FollowUpDeps {
 let anthropic: MessagesClient | null = null;
 
 const defaultDeps: FollowUpDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   conversations: () => getConversationStore(),
   store: () => getFollowUpStore(),
   rules: () => getHouseRulesStore(),

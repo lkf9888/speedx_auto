@@ -4,7 +4,7 @@
  * edited here.
  */
 import type { StaffUser } from "./access";
-import { cleanEmail, forgetStaffCache, getStaffRoster, ownerEmails, signedInStaff, StaffRosterError, type StaffMember, type StaffRoster } from "./staff-roster";
+import { cleanEmail, forgetStaffCache, getStaffRoster, ownerEmails, staffFor, StaffRosterError, type StaffMember, type StaffRoster } from "./staff-roster";
 
 export interface StaffDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -14,7 +14,7 @@ export interface StaffDeps {
 }
 
 const defaultDeps: StaffDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   roster: () => getStaffRoster(),
   owners: () => ownerEmails(),
   log: (entry) => console.info("workbench staff", JSON.stringify(entry)),
