@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ViewOnly } from "@/components/workbench/ViewOnly";
 import { carManagerUser, verifyCarManagerToken, type CarManagerClaims } from "@/lib/workbench/car-manager-auth";
+import { callAlldata } from "@/lib/workbench/alldata-bridge";
 import { isChange, staffFor } from "@/lib/workbench/staff-roster";
 
 vi.mock("@/lib/workbench/car-manager-auth", async (real) => ({ ...(await real<object>()), carManagerUser: vi.fn(), verifyCarManagerToken: vi.fn() }));
@@ -41,6 +42,10 @@ describe("the notice on the page", () => {
     await window.fetch("/api/workbench/cart"); await window.fetch("/api/workbench/tires", { method: "POST" }); expect(send).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByText("save"));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("没有保存")); expect(send).toHaveBeenCalledTimes(2);
+    // the extension writes to ALLDATA without passing our server, so the page refuses that too
+    const post = vi.spyOn(window, "postMessage");
+    for (const op of ["createDraft", "createEstimate", "saveDocument", "convertDocument", "cartAdd", "rockautoCartAdd"] as const) await expect(callAlldata(op, {} as never), op).rejects.toMatchObject({ code: "view_only" });
+    expect(post).not.toHaveBeenCalled();
     unmount(); expect(window.fetch).toBe(send);
   });
 });

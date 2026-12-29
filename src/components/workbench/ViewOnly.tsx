@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { setBridgeViewOnly } from "@/lib/workbench/alldata-bridge";
 
 const LOOKUPS = ["/api/workbench/tires", "/api/workbench/parts/check", "/api/workbench/parts/labor-estimate"];
 const TEXT = "你的权限是只能查看，这次修改没有保存。需要修改的话，请联系门店管理员。";
@@ -22,7 +23,9 @@ export function ViewOnly() {
       return Promise.resolve(Response.json({ error: "view_only", message: TEXT }, { status: 403 }));
     };
     window.fetch = guarded;
+    setBridgeViewOnly(true);
     return () => {
+      setBridgeViewOnly(false);
       if (window.fetch === guarded) window.fetch = send;
     };
   }, []);

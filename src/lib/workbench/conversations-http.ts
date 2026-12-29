@@ -72,7 +72,9 @@ export async function handleConversation(request: Request, id: string, deps: Con
   if (!/^c[a-z0-9]{6,40}$/.test(id)) return json({ error: "invalid" }, 400);
   try {
     if (request.method === "GET") {
-      const conversation = await store.get(id);
+      const found = await store.get(id);
+      // Live links are for those who may send them. A copy: the store keeps handing out the same object.
+      const conversation = found && user.viewOnly ? { ...found, shares: undefined } : found;
       return conversation ? json({ conversation, pending: store.pending.get(id) ?? null }) : json({ error: "not_found" }, 404);
     }
     if (request.method === "DELETE") {
