@@ -6,8 +6,8 @@ describe("sitemap", () => {
     const entries = sitemap();
     const urls = entries.map((entry) => entry.url);
 
-    expect(entries).toHaveLength(42);
-    expect(new Set(urls).size).toBe(42);
+    expect(entries).toHaveLength(45);
+    expect(new Set(urls).size).toBe(45);
     expect(urls).toContain(
       "https://speedxrental.com/zh-TW/auto-repair/suspension",
     );
@@ -42,7 +42,7 @@ describe("sitemap", () => {
     expect(repairPages).toHaveLength(18);
     const hub = /\/auto-repair$/;
     const suspension = /\/auto-repair\/suspension$/;
-    expect(repairPages.filter((entry) => hub.test(entry.url)).every((entry) => entry.lastModified === "2026-12-10")).toBe(true);
+    expect(repairPages.filter((entry) => hub.test(entry.url)).every((entry) => entry.lastModified === "2026-12-29")).toBe(true);
     expect(repairPages.filter((entry) => suspension.test(entry.url)).every((entry) => entry.lastModified === "2026-11-12")).toBe(true);
     expect(repairPages.filter((entry) => !hub.test(entry.url) && !suspension.test(entry.url)).every((entry) => entry.lastModified === "2026-10-13")).toBe(true);
     expect(priceGuides.map((entry) => entry.lastModified)).toEqual(["2026-10-13", "2026-10-13", "2026-10-13"]);

@@ -44,6 +44,7 @@ export const routePaths = {
   repairSuspension: "/auto-repair/suspension",
   repairTeslaEv: "/auto-repair/tesla-ev",
   repairPrices: "/auto-repair/prices",
+  fleet: "/fleet",
   services: "/services",
   about: "/about",
   contact: "/contact",
@@ -62,7 +63,8 @@ export const repairRouteKeys: Record<RepairServiceSlug, RouteKey> = {
 
 /** Routes whose content changed after CONTENT_LAST_MODIFIED. */
 export const routeLastModified: Partial<Record<RouteKey, string>> = {
-  autoRepair: "2026-12-10",
+  autoRepair: "2026-12-29",
+  fleet: "2026-12-29",
   repairMaintenance: "2026-10-13",
   repairBrakes: "2026-10-13",
   repairDiagnostics: "2026-10-13",
