@@ -53,7 +53,7 @@ export interface Coupon {
   expiresAt: string;
   /** The last four digits, or the email's domain, so staff can tell whose it is at the counter. */
   hint: string;
-  /** The website visit it was issued in, to find the conversation. */
+  /** The workbench conversation it was issued in (before 2026-12-29: the visit's session id). */
   thread?: string;
   /** How the code reached the customer; "none" when nothing could be sent (staff then send it). */
   sentVia?: "sms" | "email" | "none";

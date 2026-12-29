@@ -22,8 +22,11 @@ export interface SharedConversation {
   createdBy: string;
   createdAt: number;
   expiresAt: number;
-  conversation: Conversation;
+  conversation: SharedSnapshot;
 }
+
+/** What a link shows: the conversation without its id, which nobody outside the team needs. */
+export type SharedSnapshot = Omit<Conversation, "id">;
 
 export class ShareError extends Error {
   constructor(
@@ -42,8 +45,9 @@ export const isShareToken = (token: unknown): token is string => typeof token ==
  * memory suggestions and ALLDATA draft details (customer, VIN, shop notes)
  * aren't shown, so they aren't sent either.
  */
-export function snapshot(conversation: Conversation): Conversation {
-  const copy = structuredClone(conversation);
+export function snapshot(conversation: Conversation): SharedSnapshot {
+  const copy: SharedSnapshot & { id?: string } = structuredClone(conversation);
+  delete copy.id;
   delete copy.shares;
   // Where the customer stands with the shop is for staff only; a link goes to people outside the team.
   delete copy.followStatus;
@@ -106,6 +110,8 @@ export class ShareStore {
     try {
       const record = JSON.parse(raw) as SharedConversation;
       if (record.token !== token || !(record.expiresAt > this.now())) return null;
+      // Links made before 2026-12-29 still hold the id.
+      delete (record.conversation as { id?: string }).id;
       return record;
     } catch {
       return null;

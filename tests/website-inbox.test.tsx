@@ -11,7 +11,7 @@ import { WebsiteInbox, websiteConversationId } from "@/lib/workbench/website-inb
 import { historyFromTurns } from "@/lib/workbench/http";
 import { WebsiteEstimateCard, WebsiteVisitorBar } from "@/components/workbench/WebsiteCards";
 
-const thread = "ab".repeat(16);
+const thread = `s2${"ab".repeat(16)}`;
 const card = {
   id: "E-1A2B3C4D",
   kind: "tires",
@@ -94,7 +94,7 @@ describe("website inbox", () => {
     await store.append("cstafflast", "kevin@speedx.ca", [], undefined, "last");
     const ids = (await store.list()).map((c) => c.id);
     expect(ids).toHaveLength(MAX_CONVERSATIONS);
-    expect(ids.filter((id) => id.startsWith("cw"))).toEqual([]);
+    expect(ids.filter((id) => id.startsWith("cv"))).toEqual([]);
     expect(ids).toContain("cstaff0");
   });
 

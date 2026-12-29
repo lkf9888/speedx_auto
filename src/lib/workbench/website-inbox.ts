@@ -8,15 +8,25 @@
  * and phone or books a time. Name and phone are stored for staff on the
  * conversation, never in a turn, so they never reach the workbench AI.
  */
+import { createHash } from "node:crypto";
 import type { EstimateCard } from "@/lib/repair-chat/pricing";
 import { ConversationError, getConversationStore, newTurnId, type ConversationStore } from "./conversations";
 import { ASSISTANT, WEBSITE_CUSTOMER, type Turn, type Vehicle, type WebsiteVisitor } from "./conversation-types";
 
 const TITLE_LENGTH = 60;
+/** Staff read this first in a visit that went on under a new session id (see readSessionId). */
+const MOVED = "客人接着之前的网站对话继续聊；之前的内容在另一条网站咨询里";
 
-/** One website visit, across server restarts (the browser keeps its first session id). */
+/**
+ * One website visit, across server restarts (the browser keeps its first session id).
+ *
+ * The session id is the customer's key to the chat, and staff see this id, so it must not lead back to the session id:
+ * it is a one-way hash. No secret is needed, since a session id is 128 random bits and can't be guessed and checked.
+ * Conversations from before 2026-12-29 keep their old id, "cw" + the session id itself; those session ids are no longer
+ * accepted (see readSessionId).
+ */
 export function websiteConversationId(thread: string): string {
-  return `cw${thread.replace(/[^a-f0-9]/g, "").slice(0, 32)}`;
+  return `cv${createHash("sha256").update(`speedx-website-conversation-v1:${thread}`).digest("hex").slice(0, 32)}`;
 }
 
 export interface WebsiteContact {
@@ -45,6 +55,8 @@ export interface WebsiteExchange {
   /** The car the public assistant settled on, when it found one this turn. */
   vehicle?: Vehicle;
   failed?: boolean;
+  /** The browser came with a session id that is no longer accepted: the earlier part is in another conversation. */
+  moved?: boolean;
 }
 
 function visitor(contact: WebsiteContact, previous?: WebsiteVisitor, now = Date.now(), createdAt = now): WebsiteVisitor {
@@ -68,6 +80,12 @@ function visitor(contact: WebsiteContact, previous?: WebsiteVisitor, now = Date.
     // The form's consent line (WhatsApp / SMS replies) is shown with the number; remember when it was given.
     ...(previous?.consentAt ? { consentAt: previous.consentAt } : contact.phone ? { consentAt: now } : {}),
   };
+}
+
+/** First in the conversation, also when the coupon's note got there before it. */
+function markMoved(c: { turns: Turn[] }, at: number): void {
+  if (c.turns.some((turn) => turn.event && turn.text === MOVED)) return;
+  c.turns.unshift({ id: newTurnId(), role: "assistant", text: MOVED, author: ASSISTANT, at, quotes: [], source: "website", event: true, localOnly: true });
 }
 
 const log = (error: unknown) =>
@@ -119,6 +137,7 @@ export class WebsiteInbox {
         id,
         WEBSITE_CUSTOMER,
         (c) => {
+          if (entry.moved) markMoved(c, at - 1);
           c.turns.push(question, answer, ...notes);
           c.website = visitor(entry.contact, c.website, this.now(), c.createdAt);
           if (entry.vehicle) c.vehicle = entry.vehicle;
@@ -157,9 +176,10 @@ export class WebsiteInbox {
 
   /**
    * The customer left contact details, or booked a time. `released`: the server really had a held reply and sent it to
-   * them now (not so after a restart, which loses it). Never throws.
+   * them now (not so after a restart, which loses it). `moved`: the browser's session id is no longer accepted, so
+   * the contact starts a new conversation. Never throws.
    */
-  async contact(thread: string, contact: WebsiteContact, released = true): Promise<void> {
+  async contact(thread: string, contact: WebsiteContact, released = true, moved = false): Promise<void> {
     await this.store
       .change(websiteConversationId(thread), WEBSITE_CUSTOMER, (c) => {
         c.website = visitor(contact, c.website, this.now(), c.createdAt);
@@ -173,8 +193,9 @@ export class WebsiteInbox {
           const lost = "客人留了联系方式，但被扣住的回复在服务重启时丢了，客人没有看到";
           if (!c.turns.some((turn) => turn.event && turn.text === lost)) c.turns.push(note(lost));
         }
+        if (moved) markMoved(c, this.now());
         delete c.archived;
-      })
+      }, moved)
       .catch((error) => {
         // A visit with no saved question yet has nothing to update.
         if (!(error instanceof ConversationError && error.kind === "not_found")) log(error);
