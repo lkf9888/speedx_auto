@@ -16,6 +16,16 @@ export const IDLE_FOLLOW_UP_MS = 10 * 60 * 1000;
 const MAX_SESSIONS = 1000;
 const MAX_TRANSCRIPT = 80;
 
+/**
+ * A session id as the browser sends it back; null when there is none to use. `retired`: an id from before 2026-12-29
+ * (bare hex). Those could be read off the workbench's conversation ids, so they no longer prove who is asking: the visit
+ * goes on under a new id, in a new conversation.
+ */
+export function readSessionId(raw: unknown): { id: string | null; retired: boolean } {
+  if (typeof raw !== "string") return { id: null, retired: false };
+  return /^s2[a-f0-9]{32}$/.test(raw) ? { id: raw, retired: false } : { id: null, retired: /^[a-f0-9]{32}$/.test(raw) };
+}
+
 export type FinishReason = "left_page" | "idle" | "server_restart";
 
 export interface TranscriptLine {
@@ -91,7 +101,7 @@ export class SessionStore {
       if (oldest) void this.finish(oldest, "idle");
     }
     const at = this.now().toISOString();
-    const id = randomBytes(16).toString("hex");
+    const id = `s2${randomBytes(16).toString("hex")}`;
     const session: ChatSession = {
       id,
       thread: options.thread || id,

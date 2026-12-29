@@ -43,7 +43,7 @@ function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
 
 describe("parseBody", () => {
   it("accepts a well-formed request", () => {
-    expect(parseBody(validBody)).toEqual({ ...validBody, photos: [] });
+    expect(parseBody(validBody)).toEqual({ ...validBody, moved: false, photos: [] });
   });
 
   it("rejects unknown locales, oversized messages, and bad history", () => {
@@ -54,8 +54,8 @@ describe("parseBody", () => {
   });
 
   it("accepts no contact details yet, but rejects malformed ones", () => {
-    expect(parseBody({ ...validBody, lead: undefined })).toEqual({ ...validBody, lead: null, photos: [] });
-    expect(parseBody({ ...validBody, lead: null })).toEqual({ ...validBody, lead: null, photos: [] });
+    expect(parseBody({ ...validBody, lead: undefined })).toEqual({ ...validBody, lead: null, moved: false, photos: [] });
+    expect(parseBody({ ...validBody, lead: null })).toEqual({ ...validBody, lead: null, moved: false, photos: [] });
     // The name is optional on the website forms; staff see a placeholder.
     expect(parseBody({ ...validBody, lead: { name: "", phone: "7789170710" } })?.lead).toEqual({ name: "未留姓名", phone: "7789170710" });
     expect(parseBody({ ...validBody, lead: { phone: "7789170710" } })?.lead).toEqual({ name: "未留姓名", phone: "7789170710" });
@@ -281,7 +281,7 @@ describe("follow-up sessions", () => {
       sessions,
     });
     const { sessionId } = (await opened.json()) as { sessionId: string };
-    expect(sessionId).toMatch(/^[a-f0-9]{32}$/);
+    expect(sessionId).toMatch(/^s2[a-f0-9]{32}$/);
 
     const chat = await handleChat(request({ ...validBody, sessionId }), deps({ sessions }));
     const lines = (await chat.text()).trim().split("\n").map((l) => JSON.parse(l));
@@ -302,7 +302,7 @@ describe("follow-up sessions", () => {
   it("ignores finish requests for unknown or malformed sessions", async () => {
     const { sessions, finished } = recordingSessions();
     expect((await handleFinish(request({ sessionId: "nope" }), { sessions })).status).toBe(204);
-    expect((await handleFinish(request({ sessionId: "b".repeat(32) }), { sessions })).status).toBe(204);
+    expect((await handleFinish(request({ sessionId: `s2${"b".repeat(32)}` }), { sessions })).status).toBe(204);
     expect(finished).toHaveLength(0);
   });
 });

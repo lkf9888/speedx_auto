@@ -22,7 +22,7 @@ import { cleanLeadSource } from "@/lib/lead-source";
 import { isBookable, bookableDays, parseClosedDates, shopNow, SLOT_TIMES } from "@/lib/repair-chat/booking";
 import { composeBookingEmail, composeCallbackEmail, createFollowUpHandler, createMailer, type Mailer } from "@/lib/repair-chat/followup";
 import { RateLimiter } from "@/lib/repair-chat/rate-limit";
-import { SessionStore, type ChatSession } from "@/lib/repair-chat/session";
+import { readSessionId, SessionStore, type ChatSession } from "@/lib/repair-chat/session";
 import { registerShutdownFlush } from "@/lib/repair-chat/shutdown";
 import {
   DAILY_OPEN_LIMIT,
@@ -34,7 +34,7 @@ import { forCustomer, type EstimateCard } from "@/lib/repair-chat/pricing";
 import type { ChatEvent } from "@/lib/repair-chat/tools";
 import type { CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi, worldpacAvailable } from "@/lib/worldpac/api";
-import { getWebsiteInbox, type WebsiteInbox } from "@/lib/workbench/website-inbox";
+import { getWebsiteInbox, websiteConversationId, type WebsiteInbox } from "@/lib/workbench/website-inbox";
 
 const MAX_HISTORY = 30;
 const MAX_MESSAGE = 1500;
@@ -70,6 +70,8 @@ export interface ChatRequestBody {
   /** Absent until the visitor gives name and phone. */
   lead: Lead | null;
   sessionId: string | null;
+  /** The browser sent a session id that is no longer accepted. */
+  moved: boolean;
   /** Photos the customer attached to this message (VIN plate, tire sidewall, warning light); never stored. */
   photos: WorkbenchAttachment[];
 }
@@ -102,9 +104,8 @@ export function parseBody(raw: unknown): ChatRequestBody | null {
   if (history.length > 0 && history[0].role !== "user") return null;
   const vehicleKey =
     typeof body.vehicleKey === "string" && body.vehicleKey.length <= 2000 ? body.vehicleKey : null;
-  const sessionId =
-    typeof body.sessionId === "string" && /^[a-f0-9]{32}$/.test(body.sessionId) ? body.sessionId : null;
-  return { locale: body.locale, history, message, vehicleKey, lead, sessionId, photos: attached };
+  const { id: sessionId, retired: moved } = readSessionId(body.sessionId);
+  return { locale: body.locale, history, message, vehicleKey, lead, sessionId, moved, photos: attached };
 }
 
 export function isConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -197,7 +198,7 @@ async function ensureCoupon(session: ChatSession, lead: Lead, deps: Pick<RouteDe
   if (!store) return none;
   session.couponChecked = true;
   try {
-    const issued = await store.issue(lead, session.thread);
+    const issued = await store.issue(lead, websiteConversationId(session.thread));
     if (!issued) return none;
     session.coupon = issued.coupon;
     if (!issued.fresh) return none;
@@ -410,7 +411,7 @@ export async function handleLead(
   if (!trusted(request, deps.allowlist) && deps.limiter.check(ip)) {
     return Response.json({ error: "busy" }, { status: 429 });
   }
-  const sessionId = typeof raw?.sessionId === "string" && /^[a-f0-9]{32}$/.test(raw.sessionId) ? raw.sessionId : null;
+  const { id: sessionId, retired: moved } = readSessionId(raw?.sessionId);
   // "Call me back" from the chat, not the "your estimate is ready" form.
   const callback = raw?.reason === "callback";
   const source = cleanLeadSource(raw?.source);
@@ -424,7 +425,7 @@ export async function handleLead(
   // The $10 welcome coupon for this contact, before the held estimates are priced below.
   const couponDelivered = (await ensureCoupon(session, lead, deps)).delivered;
   // Whether a held reply really goes out to the customer now (a session lost to a restart has none).
-  await deps.inbox?.()?.contact(session.thread, { ...lead, locale, ...(callback ? { callback: true } : {}) }, Boolean(session.pending));
+  await deps.inbox?.()?.contact(session.thread, { ...lead, locale, ...(callback ? { callback: true } : {}) }, Boolean(session.pending), moved);
   if (firstTime) {
     await deps.notify({ type: "lead_started", lead, locale, at, ...(source ? { source } : {}) });
     await Promise.all(session.estimates.map((card) => deps.notify(estimateLeadEvent(lead, locale, card))));
@@ -498,9 +499,8 @@ export async function handleFinish(request: Request, deps: Pick<RouteDeps, "sess
   } catch {
     id = null;
   }
-  if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
-    void deps.sessions.finish(id, "left_page");
-  }
+  const sessionId = readSessionId(id).id;
+  if (sessionId) void deps.sessions.finish(sessionId, "left_page");
   return new Response(null, { status: 204 });
 }
 
@@ -603,6 +603,7 @@ export async function handleChat(request: Request, deps: RouteDeps): Promise<Res
             contactOffered: contactOfferedNow,
             vehicle,
             failed,
+            moved: request_.moved,
           }),
         );
       };
@@ -787,8 +788,7 @@ export async function handleBooking(
     return Response.json({ error: "busy" }, { status: 429 });
   }
 
-  const sessionId = typeof raw?.sessionId === "string" && /^[a-f0-9]{32}$/.test(raw.sessionId) ? raw.sessionId : null;
-  const session = deps.sessions.get(sessionId);
+  const session = deps.sessions.get(readSessionId(raw?.sessionId).id);
   if (session) {
     deps.sessions.recordBooking(session.id, { date, time });
     await deps.inbox?.()?.contact(session.thread, { ...lead, locale, booking: { date, time } });
