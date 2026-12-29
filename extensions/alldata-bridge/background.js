@@ -1,6 +1,6 @@
 // FIXDESK — background worker.
 //
-// The repair workbench (repair.speedxrental.com) asks for a small, fixed set
+// The repair workbench (desk.speedxauto.co/workbench, or repair.speedxrental.com) asks for a small, fixed set
 // of ALLDATA Shop Manager operations. Each one runs as a same-origin request
 // inside this computer's own signed-in my.alldata.com tab, exactly like the
 // Shop Manager web app's own requests. The extension never sees or stores the
@@ -9,7 +9,8 @@
 
 const ALLDATA = "https://my.alldata.com";
 const SHOPMGR = "/ADAG/shopmgr/";
-const ALLOWED_PAGES = [/^https:\/\/repair\.speedxrental\.com\//, /^http:\/\/localhost(:\d+)?\//];
+const WORKBENCH_PAGES = [/^https:\/\/repair\.speedxrental\.com\//, /^https:\/\/desk\.speedxauto\.co\/workbench(?:[/?#]|$)/];
+const ALLOWED_PAGES = [...WORKBENCH_PAGES, /^http:\/\/localhost(:\d+)?\//];
 
 // The shop's defaults in ALLDATA (same as its "Create New Document" button): technician Jason, service writer Kevin.
 const DEFAULT_TECHNICIAN_ID = 270227;
@@ -29,7 +30,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.url || !ALLOWED_PAGES.some((page) => page.test(sender.url))) return false;
   const op = OPS[message && message.op];
   // Adding to a cart is only ever asked by the real workbench, not by a localhost dev page.
-  if ((op === OPS.cartAdd || op === OPS.rockautoCartAdd) && !/^https:\/\/repair\.speedxrental\.com\//.test(sender.url)) {
+  if ((op === OPS.cartAdd || op === OPS.rockautoCartAdd) && !WORKBENCH_PAGES.some((page) => page.test(sender.url))) {
     sendResponse({ ok: false, error: { code: "bad_request", message: "not allowed from this page" } });
     return false;
   }

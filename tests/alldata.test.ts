@@ -143,6 +143,11 @@ describe("ALLDATA extension", () => {
     alldata.respond = () => ({ status: 200, json: {} });
     expect((await ask("status", {})).result).toEqual({ version: "1.0.1", signedIn: true });
     expect((await ask("status", {}, "http://localhost:3000/workbench")).ok).toBe(true);
+    for (const page of ["https://desk.speedxauto.co/workbench", "https://desk.speedxauto.co/workbench/orders/7?x=1"]) expect((await ask("status", {}, page)).ok).toBe(true);
+    for (const page of ["https://desk.speedxauto.co/gps", "https://desk.speedxauto.co/workbenchx", "https://desk.speedxauto.co.evil.example/workbench", "https://app.speedxauto.co/workbench"]) expect((await ask("status", {}, page)).error?.code).toBe("ignored");
+    // Carts: the real workbench only (a bad request from there gets past the page check, a localhost page does not).
+    expect((await ask("cartAdd", {}, "http://localhost:3000/workbench")).error).toMatchObject({ code: "bad_request", message: "not allowed from this page" });
+    expect((await ask("cartAdd", {}, "https://desk.speedxauto.co/workbench")).error).not.toMatchObject({ message: "not allowed from this page" });
     expect((await ask("deleteEverything", {})).error?.code).toBe("bad_request");
   });
 
