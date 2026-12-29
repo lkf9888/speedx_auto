@@ -516,22 +516,18 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
                 setMenu({ order: o, x: e.clientX, y: e.clientY });
               }}
             >
-              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-4 pr-1 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
-                <span className="min-w-0 flex-1">
-                  <span className="font-semibold">{orderNo(o.number)}</span>
-                  <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
-                  {o.fleet && <span className="ml-2 rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
-                  <span className="ml-2 text-xs text-ink-500">{when(o.updatedAt)}</span>
-                  <span className="block truncate text-xs text-ink-600">{[[o.customerName, o.customerPhone].filter(Boolean).join(" · ") || "未填客人", o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
-                </span>
-                <span className="shrink-0 text-right tabular-nums">
-                  <span className="block font-semibold">{dollars(o.totalCents)}</span>
-                  {o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 && (
-                    <span className="block text-xs">
-                      {o.paidCents > 0 && <span className="block text-[color:var(--cm-ok)]">已付 {dollars(o.paidCents)}</span>}
-                      <span className="block text-[color:var(--cm-bad)]">欠 {dollars(o.totalCents - o.paidCents)}</span>
-                    </span>
-                  )}
+              <button type="button" data-testid="order-row" aria-current={o.id === selected || undefined} onClick={() => onOpen(o.id)} className={`flex min-w-0 flex-1 items-center py-2.5 pl-4 pr-1 text-left hover:bg-slate-50 ${o.id === selected ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
+                <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-semibold">{orderNo(o.number)}</span>
+                    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+                    {o.fleet && <span className="whitespace-nowrap rounded-full bg-[color:var(--cm-accent-soft)] px-2 py-0.5 text-xs text-[color:var(--cm-accent-d)]">🚗 车队</span>}
+                  </span>
+                  <span className="text-right font-semibold tabular-nums">{dollars(o.totalCents)}</span>
+                  <span className="truncate text-xs text-ink-600">{[o.customerName, o.customerPhone].filter(Boolean).join(" · ") || "未填客人"}</span>
+                  <span className="text-right text-xs tabular-nums text-[color:var(--cm-bad)]">{o.status !== "void" && !o.fleet && o.totalCents - o.paidCents !== 0 ? `欠 ${dollars(o.totalCents - o.paidCents)}` : ""}</span>
+                  <span className="truncate text-xs text-ink-500">{[o.vehicle, o.plate].filter(Boolean).join(" · ")}</span>
+                  <span className="text-right text-xs tabular-nums text-ink-500">{when(o.updatedAt)}</span>
                 </span>
               </button>
               <button
@@ -611,8 +607,8 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
     }
   };
   return (
-    <tr data-testid="order-line" className={discount ? "bg-[color:var(--cm-ok-bg)]" : undefined}>
-      <td className="px-2 py-1 text-xs text-ink-500">{index + 1}</td>
+    <tr data-testid="order-line" className={`[&>td]:align-top ${discount ? "bg-[color:var(--cm-ok-bg)]" : ""}`}>
+      <td className="px-2 py-1 text-xs leading-9 text-ink-500">{index + 1}</td>
       <td className="px-1 py-1">
         <select
           aria-label={`第 ${index + 1} 行类型`}
@@ -627,7 +623,7 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
             }
             onChange(next);
           }}
-          className={`${input} w-[4.5rem]`}
+          className={`${input} h-9 w-[4.5rem]`}
         >
           {LINE_KINDS.map((k) => (
             <option key={k} value={k}>
@@ -636,8 +632,7 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
           ))}
         </select>
       </td>
-      <td className="px-1 py-1">
-        <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} maxLength={200} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} w-full min-w-[10rem]`} />
+      <td className="w-32 px-1 py-1">
         {discount && (
           <select
             aria-label={`第 ${index + 1} 行折扣对象`}
@@ -648,20 +643,20 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
               if (!next.on) delete (next as OrderLine).on;
               onChange(next);
             }}
-            className={`${input} mt-1 max-w-full text-xs`}
+            className={`${input} h-9 w-full text-xs`}
           >
-            <option value="">折扣对象：整单</option>
-            {line.jobId && <option value="job">折扣对象：本项目全部</option>}
+            <option value="">整单</option>
+            {line.jobId && <option value="job">本项目全部</option>}
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
-                折扣对象：{KIND_LABEL[t.kind]} {t.description}
+                {KIND_LABEL[t.kind]} {t.description}
               </option>
             ))}
           </select>
         )}
         {line.kind === "labor" && (
-          <select aria-label={`第 ${index + 1} 行工时来源`} disabled={locked} value={line.source ?? ""} onChange={(e) => onChange({ ...line, source: e.target.value || undefined })} className={`${input} mt-1 text-xs`}>
-            <option value="">工时来源：店内</option>
+          <select aria-label={`第 ${index + 1} 行工时来源`} disabled={locked} value={line.source ?? ""} onChange={(e) => onChange({ ...line, source: e.target.value || undefined })} className={`${input} h-9 w-full text-xs`}>
+            <option value="">店内</option>
             <option value="ALLDATA">ALLDATA</option>
             <option value="WorldPac">WorldPac</option>
             <option value="本店历史">本店历史</option>
@@ -669,22 +664,25 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
           </select>
         )}
         {line.kind === "part" && (
-          <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} maxLength={60} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} mt-1 w-full text-xs`} />
+          <input aria-label={`第 ${index + 1} 行零件号`} disabled={locked} maxLength={60} value={line.partNumber} placeholder="零件号" onChange={(e) => onChange({ ...line, partNumber: e.target.value })} className={`${input} h-9 w-full text-xs`} />
         )}
       </td>
       <td className="px-1 py-1">
-        <input aria-label={`第 ${index + 1} 行${line.kind === "labor" ? "工时" : "数量"}`} disabled={locked || percent} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={commitQty} className={`${input} w-16 text-right`} />
+        <input aria-label={`第 ${index + 1} 行描述`} disabled={locked} maxLength={200} value={line.description} onChange={(e) => onChange({ ...line, description: e.target.value })} className={`${input} h-9 w-full min-w-[10rem]`} />
+      </td>
+      <td className="px-1 py-1">
+        <input aria-label={`第 ${index + 1} 行${line.kind === "labor" ? "工时" : "数量"}`} disabled={locked || percent} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={commitQty} className={`${input} h-9 w-16 text-right`} />
       </td>
       <td className="px-1 py-1">
         <span className="flex items-center gap-0.5">
           {discount && <span className="text-[color:var(--cm-ok)]">−</span>}
           {discount && (
-            <select aria-label={`第 ${index + 1} 行折扣方式`} disabled={locked} value={percent ? "%" : "$"} onChange={(e) => setUnit(e.target.value)} className={`${input} px-1`}>
+            <select aria-label={`第 ${index + 1} 行折扣方式`} disabled={locked} value={percent ? "%" : "$"} onChange={(e) => setUnit(e.target.value)} className={`${input} h-9 px-1`}>
               <option value="$">$</option>
               <option value="%">%</option>
             </select>
           )}
-          <input aria-label={percent ? `第 ${index + 1} 行折扣百分比` : `第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} ${percent ? "w-16" : "w-24"} text-right`} />
+          <input aria-label={percent ? `第 ${index + 1} 行折扣百分比` : `第 ${index + 1} 行单价`} disabled={locked} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={commitPrice} onKeyDown={(e) => e.key === "Enter" && commitPrice()} className={`${input} h-9 ${percent ? "w-16" : "w-24"} text-right`} />
         </span>
         {refused && (
           <p role="alert" className="mt-1 max-w-[9rem] text-xs text-[color:var(--cm-bad)]">
@@ -692,7 +690,7 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
           </p>
         )}
       </td>
-      <td className="px-1 py-1 text-center">
+      <td className="whitespace-nowrap px-1 py-1 text-center leading-9">
         {percent || line.on ? (
           <span className="text-xs text-ink-500">按项目计税</span>
         ) : (
@@ -708,8 +706,8 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
           </>
         )}
       </td>
-      <td className={`px-2 py-1 text-right tabular-nums ${discount ? "font-semibold text-[color:var(--cm-ok)]" : ""}`}>{dollars(lineAmount(line))}</td>
-      <td className="px-1 py-1 text-right">
+      <td className={`px-2 py-1 text-right leading-9 tabular-nums ${discount ? "font-semibold text-[color:var(--cm-ok)]" : ""}`}>{dollars(lineAmount(line))}</td>
+      <td className="px-1 py-1 text-right leading-9">
         {!locked && (
           <button type="button" onClick={onRemove} aria-label={`删除第 ${index + 1} 行`} className="rounded px-2 text-ink-400 hover:text-[color:var(--cm-bad)]">
             ✕
@@ -821,6 +819,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   /** The less used actions, folded under the header. */
   /** Customer and car: open while they are still being filled in, else one line. */
   const [opened, setDetailsOpen] = useState<boolean | null>(null);
+  const [fleetOpen, setFleetOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<OrderPdfKind | null>(null);
   const loaded = useRef(false);
   const [customer, setCustomer] = useState<CustomerRecord | null>(null);
@@ -1402,7 +1401,21 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
       <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} data-testid="order-details" className="rounded-xl border border-ink-200 bg-white">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3">
           <b>客人和车辆</b>
-          <span className={`${btn} ml-auto`}>{detailsOpen ? "收起" : "编辑"}</span>
+          <span className="ml-auto flex items-center gap-1.5">
+            {!isNew && !order.fleet && !locked && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault(); // the header folds the card; this button must not
+                  setFleetOpen(true);
+                }}
+                className={btn}
+              >
+                🚗 设为车队车（内部单）
+              </button>
+            )}
+            <span className={btn}>{detailsOpen ? "收起" : "编辑"}</span>
+          </span>
           <span className="w-full text-ink-700">{[header.customerName || (header.customerPhone ? "临时客人" : "还没选客户"), header.customerPhone, header.vehicle, header.plate, header.odometer && `${header.odometer.replace(/\s*(km|公里)$/i, "")} km`].filter(Boolean).join(" · ")}</span>
         </summary>
       {!order.fleet && <OrderCustomerBox key={`${booked}:${readFor}`} customer={record} vehicleId={header.vehicleId} locked={locked} onPick={pickCustomer} onClear={clearCustomer} />}
@@ -1452,6 +1465,8 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
         </div>
       )}
       </details>
+
+      {!isNew && !order.fleet && fleetOpen && <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} onClose={() => setFleetOpen(false)} />}
 
       <section aria-label="工单内容" className="rounded-xl border border-ink-200 bg-white">
 
@@ -1508,11 +1523,12 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
             </div>
           )}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[46rem] text-left">
+            <table className="w-full min-w-[52rem] text-left">
               <thead className="border-b border-ink-200 text-xs text-ink-500">
                 <tr>
                   <th className="px-2 py-1">#</th>
                   <th className="px-1 py-1">类型</th>
+                  <th className="px-1 py-1">来源 / 零件号</th>
                   <th className="px-1 py-1">描述</th>
                   <th className="px-1 py-1">数量/工时</th>
                   <th className="px-1 py-1">单价</th>
@@ -1526,7 +1542,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                   <Fragment key={job?.id ?? "loose"}>
                     {(job || (doc.jobs?.length ?? 0) > 0) && (
                       <tr data-testid="job-row" className="bg-slate-50">
-                        <td colSpan={6} className="px-2 py-1.5">
+                        <td colSpan={7} className="px-2 py-1.5">
                           {job ? (
                             <span className="flex flex-wrap items-center gap-1.5">
                               <input aria-label="维修项目名称" maxLength={120} disabled={locked} value={job.title} placeholder="维修项目，例如 换前刹车片和碟" onChange={(e) => renameJob(job.id, e.target.value)} className={`${input} min-w-0 flex-1 font-semibold`} />
@@ -1564,7 +1580,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                 ))}
                 {doc.lines.length === 0 && !doc.jobs?.length && (
                   <tr>
-                    <td colSpan={8} className="px-2 py-4 text-center text-ink-500">
+                    <td colSpan={9} className="px-2 py-4 text-center text-ink-500">
                       还没有明细，用下面的按钮加维修项目或一行。
                     </td>
                   </tr>
@@ -1647,11 +1663,6 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
                     ))}
                   </div>
                   {!shop.gstNumber && <span className="block text-xs text-[color:var(--cm-warn)]">发票上还没有 GST 号（服务器设置 SHOP_GST_NUMBER 后会印上）</span>}
-                </div>
-              )}
-              {!isNew && !order.fleet && (
-                <div className="-mx-4 -mt-3">
-                  <FleetBox order={order} locked={locked} busy={busy} dirty={dirty} onAct={act} />
                 </div>
               )}
             </div>
@@ -2378,14 +2389,15 @@ function FleetBox({
   busy,
   dirty,
   onAct,
+  onClose,
 }: {
   order: Order;
   locked: boolean;
   busy: boolean;
   dirty: boolean;
   onAct: (body: Record<string, unknown>, ok: string) => Promise<unknown>;
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [q, setQ] = useState(order.plate);
   const [cars, setCars] = useState<FleetCarChoice[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -2426,24 +2438,15 @@ function FleetBox({
     );
   }
   if (locked) return null;
-  if (!open) {
-    return (
-      <div className="mx-4 mt-3">
-        <button type="button" onClick={() => setOpen(true)} className={btn}>
-          🚗 设为车队车（内部单）
-        </button>
-      </div>
-    );
-  }
   return (
-    <div data-testid="fleet-box" className="mx-4 mt-3 rounded-xl border border-[color:var(--cm-line)] p-3 text-xs">
+    <div data-testid="fleet-box" className="rounded-xl border border-[color:var(--cm-line)] bg-white p-3 text-xs">
       <form onSubmit={(e) => void search(e)} className="flex flex-wrap items-center gap-2">
         <label htmlFor="fleet-car-search">TATO 里找车</label>
         <input id="fleet-car-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="车牌、昵称或车型" className={`${input} min-w-0 flex-1`} />
         <button type="submit" disabled={searching || !q.trim()} className={primary}>
           {searching ? "找…" : "找"}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className={btn}>
+        <button type="button" onClick={onClose} className={btn}>
           取消
         </button>
       </form>
