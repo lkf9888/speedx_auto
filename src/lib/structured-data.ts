@@ -116,7 +116,7 @@ export function buildStructuredData(
         name: company.name,
         alternateName: "SPEEDX AUTO 速驰汽车",
         // The repair side of the business lives on this page.
-        url: canonical,
+        url: absoluteRouteUrl(input.locale, "autoRepair"),
         logo: `${BASE_URL}/logo.png`,
         image: `${BASE_URL}/logo.png`,
         telephone: company.phoneDisplay,

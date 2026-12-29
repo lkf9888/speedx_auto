@@ -19,6 +19,7 @@ const routeSuffixes = [
   "/auto-repair/suspension",
   "/auto-repair/tesla-ev",
   "/auto-repair/prices",
+  "/fleet",
   "/services",
   "/about",
   "/contact",

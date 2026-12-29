@@ -27,7 +27,7 @@ describe("rental site (speedxrental.com) once the domains are split", () => {
   it("sends every other old address to speedxauto.co, query string kept", () => {
     const company = (path: string, search = "") => ({ kind: "redirect", url: `https://speedxauto.co${path}${search}` });
     for (const locale of ["en", "zh-CN", "zh-TW"]) {
-      for (const page of ["hosting", "auto-repair", "auto-repair/maintenance", "auto-repair/brakes", "auto-repair/diagnostics", "auto-repair/suspension", "auto-repair/tesla-ev", "auto-repair/prices", "services", "about", "contact", "privacy", "lp/winter-tires", "lp/tesla-ev"]) {
+      for (const page of ["hosting", "auto-repair", "auto-repair/maintenance", "auto-repair/brakes", "auto-repair/diagnostics", "auto-repair/suspension", "auto-repair/tesla-ev", "auto-repair/prices", "fleet", "services", "about", "contact", "privacy", "lp/winter-tires", "lp/tesla-ev"]) {
         expect(decide("speedxrental.com", `/${locale}/${page}`, "?utm_source=x&gclid=1")).toEqual(company(`/${locale}/${page}`, "?utm_source=x&gclid=1"));
       }
     }

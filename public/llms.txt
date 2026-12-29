@@ -27,6 +27,7 @@ Auto repair pages (the same pages exist under /zh-CN/ and /zh-TW/):
 - [Suspension and steering](https://speedxrental.com/en/auto-repair/suspension)
 - [Tesla and EV repair](https://speedxrental.com/en/auto-repair/tesla-ev)
 - [Real repair price examples](https://speedxrental.com/en/auto-repair/prices)
+- [Fleet vehicle maintenance and repair](https://speedxrental.com/en/fleet)
 
 Auto repair facts (details and price examples on the auto repair page):
 

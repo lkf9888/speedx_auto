@@ -27,7 +27,7 @@ export type RepairLeadKind = keyof typeof repairLeadConversionDestinations;
 export const HOSTING_LEAD_CONVERSION_DESTINATION: string | null = "AW-625073096/Emp3CLW_-rcdEMi3h6oC";
 
 export type ContactMethod = "whatsapp" | "phone" | "wechat" | "email";
-export type ContactIntent = "hosting" | "auto_repair" | "turo_host_repair" | "general";
+export type ContactIntent = "hosting" | "auto_repair" | "turo_host_repair" | "fleet_repair" | "general";
 export type ContactPlacement = "hero" | "middle" | "footer" | "sticky_mobile" | "chat" | "chat_gate";
 
 export interface ContactClickEvent {
@@ -48,6 +48,9 @@ export function contactIntentForPath(pagePath: string): ContactIntent {
   }
   if (/\/(?:en|zh-CN|zh-TW)\/auto-repair(?:\/|$)/.test(pagePath)) {
     return "auto_repair";
+  }
+  if (/\/(?:en|zh-CN|zh-TW)\/fleet(?:\/|$)/.test(pagePath)) {
+    return "fleet_repair";
   }
   return "general";
 }
