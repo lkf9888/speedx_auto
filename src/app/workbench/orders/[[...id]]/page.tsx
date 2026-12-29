@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { OrderDesk } from "@/components/workbench/OrderDesk";
 import { PlatinumNav } from "@/components/workbench/PlatinumNav";
+import { ViewOnly } from "@/components/workbench/ViewOnly";
 import { signedInStaff } from "@/lib/workbench/staff-roster";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export default async function OrdersPage({ params }: { params: Promise<{ id?: st
   return (
     <>
       {user.via === "account" && user.mods && <PlatinumNav mods={user.mods} />}
+      {user.viewOnly && <ViewOnly />}
       <OrderDesk me={user.email} openId={id[0] ?? null} isOwner={user.role === "owner"} />
     </>
   );

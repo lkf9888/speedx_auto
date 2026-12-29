@@ -4,7 +4,7 @@
  * `?peek=1` returns the last results without checking anything (the header dot).
  */
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { getStatusMonitor, type StatusMonitor } from "./status";
 
 export interface StatusDeps {
@@ -13,7 +13,7 @@ export interface StatusDeps {
 }
 
 const defaultDeps: StatusDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   monitor: getStatusMonitor,
 };
 

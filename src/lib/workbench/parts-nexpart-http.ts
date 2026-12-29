@@ -9,7 +9,7 @@ import { getLordcoClient, getWestcanClient, lordcoServerConfigured, westcanServe
 import { westcanLookup, type WestcanLookup } from "@/lib/westcan/nexpart";
 import { decodeVehicleKey } from "@/lib/worldpac/catalog";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 type Supplier = "westcan" | "lordco";
 const SERVER_TIMEOUT_MS = 30_000;
@@ -22,7 +22,7 @@ export interface NexpartPartsDeps {
 }
 
 const defaultDeps: NexpartPartsDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   client: (supplier) => {
     if (supplier === "westcan") return westcanServerConfigured() ? getWestcanClient() : null;
     return lordcoServerConfigured() ? getLordcoClient() : null;

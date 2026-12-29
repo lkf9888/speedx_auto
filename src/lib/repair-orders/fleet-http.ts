@@ -8,7 +8,7 @@
  */
 import { getTatoClient, TatoError, type FleetCar, type TatoClient } from "@/lib/tato/client";
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { OrderError, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
 
@@ -19,7 +19,7 @@ export interface FleetDeps {
 }
 
 const defaultDeps: FleetDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getOrderStore(),
   tato: getTatoClient,
 };

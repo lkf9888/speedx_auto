@@ -5,7 +5,7 @@
  */
 import { BASE_URL } from "@/lib/site-routes";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { ConversationError, getConversationStore, type ConversationStore } from "./conversations";
 import { getShareStore, isShareToken, ShareError, type ShareStore } from "./shares";
 
@@ -17,7 +17,7 @@ export interface ShareDeps {
 }
 
 const defaultDeps: ShareDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   conversations: () => getConversationStore(),
   shares: () => getShareStore(),
   log: (entry) => console.info("workbench share", JSON.stringify(entry)),

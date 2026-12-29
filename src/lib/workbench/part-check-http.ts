@@ -8,7 +8,7 @@ import { fallbackOptions, type MessagesClient } from "@/lib/repair-chat/agent";
 import type { StaffUser } from "./access";
 import { WORKBENCH_MODEL } from "./assistant";
 import { withPosition, type PartPosition } from "./part-names";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 export interface PartCheckDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -18,7 +18,7 @@ export interface PartCheckDeps {
 let anthropic: MessagesClient | null = null;
 
 const defaultDeps: PartCheckDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   client: () => (process.env.ANTHROPIC_API_KEY ? (anthropic ??= new Anthropic({ timeout: 30_000, maxRetries: 1 })) : null),
 };
 

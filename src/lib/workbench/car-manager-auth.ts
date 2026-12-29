@@ -55,6 +55,8 @@ export interface CarManagerClaims {
   mods: string[];
   ver: number;
   cost: boolean;
+  /** Of `mods`, the ones this member may only look at. Absent: none. */
+  view?: string[];
   exp: number;
 }
 
@@ -297,7 +299,7 @@ export async function verifyCarManagerToken(
     const audiences = Array.isArray(p.aud) ? p.aud : [p.aud];
     if (!audiences.includes(MODULE)) return null;
     const seconds = (deps.now?.() ?? Date.now()) / 1000;
-    const { sub, sid, tid, role, mods, ver, cost, exp, nbf, iat } = p;
+    const { sub, sid, tid, role, mods, ver, cost, exp, nbf, iat, view } = p;
     if (sid !== undefined && (typeof sid !== "string" || !UUID.test(sid))) return null;
     if (typeof exp !== "number" || exp + LEEWAY_S < seconds || exp > seconds + MAX_LIFETIME_S) return null;
     // The service issues 15-minute tokens: when it says when it issued one, a longer life is not ours.
@@ -307,10 +309,11 @@ export async function verifyCarManagerToken(
     if (typeof sub !== "string" || !UUID.test(sub)) return null;
     if (role !== "admin" && role !== "staff") return null;
     if (!Array.isArray(mods) || !mods.every((m) => typeof m === "string") || !mods.includes(MODULE)) return null;
+    if (view !== undefined && (!Array.isArray(view) || !view.every((m) => typeof m === "string"))) return null;
     if (typeof ver !== "number" || !Number.isInteger(ver) || ver < 1) return null;
     // The workbench shows account (cost) prices, so a member without the cost flag does not get in.
     if (cost !== true) return null;
-    const claims: CarManagerClaims = { sub, sid: sid as string | undefined, tid: config.tenantId, role, mods: mods as string[], ver, cost: true, exp };
+    const claims: CarManagerClaims = { sub, sid: sid as string | undefined, tid: config.tenantId, role, mods: mods as string[], ver, cost: true, exp, ...(view ? { view: view as string[] } : {}) };
     if (!(await (deps.recheck ?? ((c) => sharedRecheck(config).check(c)))(claims))) return null;
     return claims;
   } catch (error) {
@@ -325,5 +328,5 @@ export const navModules = (mods: readonly string[]): string[] => NAV_MODULES.fil
 
 /** The workbench user for a verified token. The token carries no email, so the id stands in wherever one is logged. */
 export function carManagerUser(claims: CarManagerClaims): StaffUser {
-  return { email: `${claims.sub}@account.invalid`, role: claims.role === "admin" ? "owner" : "staff", via: "account", mods: navModules(claims.mods) };
+  return { email: `${claims.sub}@account.invalid`, role: claims.role === "admin" ? "owner" : "staff", via: "account", mods: navModules(claims.mods), ...(claims.view?.includes(MODULE) ? { viewOnly: true } : {}) };
 }

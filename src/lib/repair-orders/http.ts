@@ -13,7 +13,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessagesClient } from "@/lib/repair-chat/agent";
 import type { StaffUser } from "@/lib/workbench/access";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { getTrashStore, type TrashStore } from "@/lib/workbench/trash";
 import { proposeOrderEdit, scrubDocForAi, scrubForAi, type OrderEditProposal } from "./ai";
 import { dollars, needsOwner, ownerThreshold, priceCut, readDoc, toCents, totalsOf, type OrderDoc } from "./doc";
@@ -78,7 +78,7 @@ let anthropic: MessagesClient | undefined;
 export { getOrderStore };
 
 const defaultDeps: OrdersDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   store: () => getOrderStore(),
   propose: (doc, message) => proposeOrderEdit((anthropic ??= new Anthropic() as unknown as MessagesClient), doc, message),
   shop: () => ({ gstNumber: process.env.SHOP_GST_NUMBER?.trim() ?? "" }),

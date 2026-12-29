@@ -7,12 +7,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { fallbackOptions, type MessagesClient } from "@/lib/repair-chat/agent";
 import { WORKBENCH_MODEL } from "./assistant";
 import type { PartCheckDeps } from "./part-check-http";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 let anthropic: MessagesClient | null = null;
 
 const defaultDeps: PartCheckDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   client: () => (process.env.ANTHROPIC_API_KEY ? (anthropic ??= new Anthropic({ timeout: 30_000, maxRetries: 1 })) : null),
 };
 

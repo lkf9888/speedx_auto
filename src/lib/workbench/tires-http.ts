@@ -14,7 +14,7 @@ import { getWheelmartClient, type WheelmartClient } from "@/lib/wheelmart/client
 import type { StaffUser } from "./access";
 import { brandTireOptions, staffTires, WORKBENCH_MODEL } from "./assistant";
 import type { StaffTireOption } from "./quote";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 export interface TireDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -26,7 +26,7 @@ export interface TireDeps {
 let anthropic: MessagesClient | null = null;
 
 const defaultDeps: TireDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   dt: () => (dtTireConfigured() ? getDtTireClient() : null),
   wheelmart: getWheelmartClient,
   client: () => (process.env.ANTHROPIC_API_KEY ? (anthropic ??= new Anthropic({ timeout: 30_000, maxRetries: 1 })) : null),

@@ -142,7 +142,7 @@ export const CART_URLS: Record<CartSupplier, string> = {
   lordco: "https://1000027.nexpart.com/cart.php",
 };
 
-export type BridgeErrorCode = "network_error" | "alldata_changed" | "document_locked" | "document_changed" | "not_installed" | "not_signed_in" | "timeout" | "alldata_error" | "bad_request" | "westcan_not_signed_in" | "westcan_error" | "nexpart_error" | "rockauto_error";
+export type BridgeErrorCode = "view_only" | "network_error" | "alldata_changed" | "document_locked" | "document_changed" | "not_installed" | "not_signed_in" | "timeout" | "alldata_error" | "bad_request" | "westcan_not_signed_in" | "westcan_error" | "nexpart_error" | "rockauto_error";
 
 export class BridgeError extends Error {
   constructor(readonly code: BridgeErrorCode, message: string = code) {
@@ -152,6 +152,7 @@ export class BridgeError extends Error {
 }
 
 export const BRIDGE_ERRORS: Record<BridgeErrorCode, string> = {
+  view_only: "你的权限是只能查看，没有执行。需要的话，请联系门店管理员。",
   network_error: "和 ALLDATA 的连接断了。",
   alldata_changed: "ALLDATA 返回的内容和预期不一样（可能改版了），已停止，没有继续。请把这个情况告诉 Kevin。",
   document_locked: "这张单在 ALLDATA 里已经锁定（发票或已作废），不能修改。",
@@ -209,12 +210,21 @@ export function bridgeInstalled(timeoutMs = 1500): Promise<boolean> {
   return installed;
 }
 
+/** What a member who may only look can still ask the extension: reading and searching. Anything else, new operations included, is refused. */
+const READ_OPS: ReadonlySet<string> = new Set(["status", "searchDocuments", "searchCustomers", "readDocument", "readTaxSettings", "laborTimes", "plateLookup", "openPdf", "westcanSearch", "rockautoSearch"]);
+let viewOnly = false;
+/** Set by the page of a view-only member: the extension writes to ALLDATA and supplier carts without passing our server. */
+export function setBridgeViewOnly(on: boolean) {
+  viewOnly = on;
+}
+
 /** Forget the cached answer (tests). */
 export function resetBridge() {
   installed = null;
 }
 
 export async function callAlldata<K extends keyof BridgeOps>(op: K, args: BridgeOps[K]["args"], timeoutMs = 45_000): Promise<BridgeOps[K]["result"]> {
+  if (viewOnly && !READ_OPS.has(op)) throw new BridgeError("view_only");
   if (!(await bridgeInstalled())) throw new BridgeError("not_installed");
   const id = nextId();
   const answer = reply(id, "response", timeoutMs);

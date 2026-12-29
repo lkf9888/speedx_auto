@@ -6,7 +6,7 @@ import { addToWorldpacCart } from "@/lib/worldpac/cart";
 import { decodeVehicleKey, type CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 
 export interface CartDeps {
   user: (request: Request) => Promise<StaffUser | null>;
@@ -16,7 +16,7 @@ export interface CartDeps {
 }
 
 const defaultDeps: CartDeps = {
-  user: (request) => signedInStaff(request.headers),
+  user: (request) => staffFor(request),
   catalog: () => getCatalogApi(),
   log: (entry) => console.info("workbench cart", JSON.stringify(entry)),
 };

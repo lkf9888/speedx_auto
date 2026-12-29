@@ -8,7 +8,7 @@
  */
 import type { EstimateCard } from "@/lib/repair-chat/pricing";
 import type { StaffPartOption } from "@/lib/worldpac/catalog";
-import { signedInStaff } from "@/lib/workbench/staff-roster";
+import { staffFor } from "@/lib/workbench/staff-roster";
 import { getConversationStore, type ConversationStore } from "@/lib/workbench/conversations";
 import { ASSISTANT, type Turn } from "@/lib/workbench/conversation-types";
 import { cloudflareKv } from "@/lib/workbench/kv";
@@ -50,7 +50,7 @@ type Holder = { [RUNNING]?: Promise<DemoSeedResult> };
 export async function handleDemoSeed(request: Request, env: NodeJS.ProcessEnv = process.env): Promise<Response> {
   const notFound = () => new Response("Not found", { status: 404 });
   if (!demoSeedAllowed(env)) return notFound();
-  const user = await signedInStaff(request.headers, { env });
+  const user = await staffFor(request, { env });
   const orders = getOrderStore(env);
   const conversations = getConversationStore();
   const kv = cloudflareKv(env);

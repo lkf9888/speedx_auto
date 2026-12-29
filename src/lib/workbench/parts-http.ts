@@ -8,7 +8,7 @@ import { applyVehicleDetails, encodeVehicleKey, identifyByVin, identifyByYearMak
 import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { etaLabel } from "./quote";
-import { signedInStaff } from "./staff-roster";
+import { staffFor } from "./staff-roster";
 import { knownPartTypes } from "./part-types";
 import { nexpartCategory } from "./westcan";
 
@@ -17,7 +17,7 @@ export interface PartsDeps {
   catalog: () => CatalogApi;
 }
 
-const defaultDeps: PartsDeps = { user: (request) => signedInStaff(request.headers), catalog: () => getCatalogApi() };
+const defaultDeps: PartsDeps = { user: (request) => staffFor(request), catalog: () => getCatalogApi() };
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });

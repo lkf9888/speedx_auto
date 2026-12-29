@@ -199,3 +199,14 @@ export async function signedInStaff(headers: Headers, access: RosterAccess = {})
     return null;
   }
 }
+
+/** POSTs that only look something up (no record is made), so a view-only member may use them. */
+const LOOKUPS = new Set(["/api/workbench/tires", "/api/workbench/parts/check", "/api/workbench/parts/labor-estimate"]);
+export const isChange = (request: Pick<Request, "method" | "url">): boolean =>
+  request.method !== "GET" && request.method !== "HEAD" && !(request.method === "POST" && LOOKUPS.has(new URL(request.url).pathname));
+
+/** Who may make this API request, or null. Every workbench API asks here, so a view-only member can change nothing. */
+export async function staffFor(request: Request, access: RosterAccess = {}): Promise<StaffUser | null> {
+  const user = await signedInStaff(request.headers, access);
+  return user?.viewOnly && isChange(request) ? null : user;
+}
