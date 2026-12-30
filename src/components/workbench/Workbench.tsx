@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { dateLocale, t, lang } from "@/lib/workbench/lang";
 import { ACCEPTED_TYPES, attachmentKind, MAX_ATTACHMENTS } from "@/lib/workbench/attachments";
 import { prepareAttachment, type PreparedAttachment } from "@/lib/workbench/prepare-attachment";
 import type { AlldataCreated, AlldataDraft } from "@/lib/workbench/alldata-draft";
@@ -47,20 +48,20 @@ import { isOverdue } from "@/lib/workbench/follow-status";
 type Turn = SharedTurn;
 
 const STATUS: Record<string, string> = {
-  thinking: "思考中…",
-  vehicle: "正在查车…",
-  services: "正在查维修项目…",
-  estimate: "正在查工时和零件价格…",
+  thinking: t("思考中…"),
+  vehicle: t("正在查车…"),
+  services: t("正在查维修项目…"),
+  estimate: t("正在查工时和零件价格…"),
 };
 
-const STARTERS = ["2019 Toyota Camry LE 前刹车片", "225/65R17 四季胎，四条", "225/65R17 米其林冬季胎", "2018 Honda Civic LX 换机油"];
+const STARTERS = ["2019 Toyota Camry LE 前刹车片", "225/65R17 四季胎，四条", "225/65R17 米其林冬季胎", "2018 Honda Civic LX 换机油"]; // i18n-keep
 
 const ERRORS = {
-  unauthorized: "登录已失效，请刷新页面重新登录。",
-  busy: "请求太频繁，请稍后再试。",
-  unavailable: "暂时无法查询，请稍后再试。",
-  invalid: "这条消息没法处理：文字最多 2000 字；文件每次最多 4 个，图片、PDF 或文本，单个不超过 5MB。",
-  empty: "没有得到回复，请换个说法再试一次。",
+  unauthorized: t("登录已失效，请刷新页面重新登录。"),
+  busy: t("请求太频繁，请稍后再试。"),
+  unavailable: t("暂时无法查询，请稍后再试。"),
+  invalid: t("这条消息没法处理：文字最多 2000 字；文件每次最多 4 个，图片、PDF 或文本，单个不超过 5MB。"),
+  empty: t("没有得到回复，请换个说法再试一次。"),
 };
 
 /** How often the page asks the server for other staff members' messages. */
@@ -99,8 +100,8 @@ function timeLabel(at: number): string {
   const d = new Date(at);
   const today = new Date();
   return d.toDateString() === today.toDateString()
-    ? d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
-    : d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
+    ? d.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false })
+    : d.toLocaleDateString(dateLocale(), { month: "numeric", day: "numeric" });
 }
 
 /** A colour per staff member, like WhatsApp group names. */
@@ -130,13 +131,13 @@ function initialTheme(): Theme {
 /** Westcan is checked only for quotes this new: opening an old conversation doesn't re-price it. */
 const WESTCAN_FRESH_MS = 60 * 60 * 1000;
 
-function westcanErrorText(error: unknown): string {
+function westcanErrorText(error: unknown, source = "Westcan"): string {
   // Extensions from before Westcan answer "unknown operation".
   if (error instanceof BridgeError && error.code === "bad_request" && /unknown operation/.test(error.message)) {
-    return "这台电脑的 FIXDESK 扩展是旧版本：到 chrome://extensions 找到“FIXDESK”点刷新，再重试。";
+    return t("这台电脑的 FIXDESK 扩展是旧版本：到 chrome://extensions 找到“FIXDESK”点刷新，再重试。");
   }
-  if (error instanceof BridgeError) return bridgeErrorText(error);
-  return "Westcan 结果没保存上，请重试。";
+  if (error instanceof BridgeError) return t(bridgeErrorText(error));
+  return t("{source} 结果没保存上，请重试。", { source });
 }
 
 const NO_FILES: PreparedAttachment[] = [];
@@ -314,7 +315,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
     const old = (q: StaffQuote) => Date.now() - Date.parse(q.createdAt) > WESTCAN_FRESH_MS && !westcanForced.current.has(q.id);
     // An old quote isn't re-priced by just opening its conversation; staff can still ask.
     const stale = due.filter(old);
-    if (stale.length) setWestcanErrors((all) => ({ ...all, ...Object.fromEntries(stale.map((q) => [q.id, "这张报价超过 1 小时，没有自动查。"])) }));
+    if (stale.length) setWestcanErrors((all) => ({ ...all, ...Object.fromEntries(stale.map((q) => [q.id, t("这张报价超过 1 小时，没有自动查。")])) }));
     for (const quote of due.filter((q) => !old(q))) void runWestcan(active.id, quote);
     // runWestcan only uses setters and refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -359,7 +360,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       .filter((q) => q.rockauto?.pending && !rockautoErrors[q.id] && !rockautoRunning.current.has(q.id));
     const old = (q: StaffQuote) => Date.now() - Date.parse(q.createdAt) > WESTCAN_FRESH_MS && !rockautoForced.current.has(q.id);
     const stale = due.filter(old);
-    if (stale.length) setRockautoErrors((all) => ({ ...all, ...Object.fromEntries(stale.map((q) => [q.id, "这张报价超过 1 小时，没有自动查。"])) }));
+    if (stale.length) setRockautoErrors((all) => ({ ...all, ...Object.fromEntries(stale.map((q) => [q.id, t("这张报价超过 1 小时，没有自动查。")])) }));
     for (const quote of due.filter((q) => !old(q))) void runRockAuto(active.id, quote);
     // runRockAuto only uses setters and refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -383,7 +384,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       // The whole saved conversation, so messages that arrived while the browser was reading aren't hidden.
       mergeLoaded(conversationId, conversation);
     } catch (error) {
-      setRockautoErrors((all) => ({ ...all, [quote.id]: westcanErrorText(error).replace(/^Westcan 结果/, "RockAuto 结果") }));
+      setRockautoErrors((all) => ({ ...all, [quote.id]: westcanErrorText(error, "RockAuto") }));
     } finally {
       rockautoRunning.current.delete(quote.id);
     }
@@ -513,7 +514,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ priceTier: choice.tier, ...(pricing ? { pricing } : {}) }),
     }).catch(() => null);
-    if (carryOn) void send(`按${choice.tier === "custom" && pricing ? `${TIER_LABEL.custom}（${describePricing(pricing)}）` : priceLabel(choice.tier, pricing)}报价`);
+    if (carryOn) void send(`按${choice.tier === "custom" && pricing ? `${TIER_LABEL.custom}（${describePricing(pricing)}）` : priceLabel(choice.tier, pricing)}报价`); // i18n-keep
   }
 
   /** Sliders moved after a price was chosen: the quotes re-price at once, saved a moment after the last move, and the assistant isn't asked again. */
@@ -569,7 +570,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   }
 
   async function removeConversation(id: string) {
-    if (!window.confirm("删除这个会话？所有员工都会看不到它。30 天内老板可以在「设置 → 删除记录」里恢复。")) return;
+    if (!window.confirm(t("删除这个会话？所有员工都会看不到它。30 天内老板可以在「设置 → 删除记录」里恢复。"))) return;
     const response = await fetch(`/api/workbench/conversations/${id}`, { method: "DELETE" }).catch(() => null);
     if (response?.ok || response?.status === 404) {
       setSummaries((list) => list.filter((c) => c.id !== id));
@@ -641,11 +642,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
     const list = Array.from(picked);
     if (!list.length) return;
     const room = MAX_ATTACHMENTS - files.length;
-    if (list.length > room) setFileNotice(`每条消息最多 ${MAX_ATTACHMENTS} 个文件`);
+    if (list.length > room) setFileNotice(t("每条消息最多 {n} 个文件", { n: MAX_ATTACHMENTS }));
     const added: PreparedAttachment[] = [];
     for (const file of list.slice(0, Math.max(room, 0))) {
       const result = await prepareAttachment(file);
-      if ("error" in result) setFileNotice(result.error);
+      if ("error" in result) setFileNotice(t(result.error));
       else added.push(result);
     }
     if (added.length) setFiles((current) => [...current, ...added].slice(0, MAX_ATTACHMENTS));
@@ -692,6 +693,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           conversationId: id,
           message,
           vehicleKey: active.vehicle?.key ?? null,
+          uiLang: lang(),
           ...(attached.length ? { attachments: attached.map(({ name, mediaType, data }) => ({ name, mediaType, data })) } : {}),
         }),
       });
@@ -751,7 +753,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
         const [question, answer] = stored;
         return { ...c, ...withTier, vehicle: nextVehicle, turns: [...before, { ...question, attachments: mine.attachments }, answer] };
       }
-      if (!failure && !reply && priceChoice) reply = "按哪个价报？";
+      if (!failure && !reply && priceChoice) reply = t("按哪个价报？");
       if (!failure && !reply && quotes.length === 0 && drafts.length === 0 && changes.length === 0 && memories.length === 0) failure = "empty";
       const answer: Turn = failure
         ? { id: `local-a-${Date.now()}`, role: "assistant", author: ASSISTANT, text: ERRORS[failure], quotes, drafts, changes, memories, localOnly: true, at: Date.now() }
@@ -798,13 +800,13 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       const response = await fetch("/api/workbench/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ header, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source }),
+        body: JSON.stringify({ header, doc: { lines: linesFromJobs(draft.jobs) }, note: "从报价单生成", source }), // i18n-keep
       });
       const json = (await response.json().catch(() => ({}))) as { order?: { id: string }; message?: string };
-      if (!json.order) throw new Error(json.message || "没建成工单");
+      if (!json.order) throw new Error(json.message || t("没建成工单"));
       openOrders(json.order.id);
     } catch (error) {
-      setOrderError(error instanceof Error ? error.message : "没建成工单");
+      setOrderError(error instanceof Error ? error.message : t("没建成工单"));
     }
   }
 
@@ -814,7 +816,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   }
 
   if (!hydrated) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-500">正在打开 Fixdesk…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-500">{t("正在打开 Fixdesk…")}</div>;
   }
 
   const listed: ConversationSummary[] = [
@@ -834,8 +836,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
   const menuTarget = menu ? summaries.find((c) => c.id === menu.id) : null;
   const preview = (c: ConversationSummary) => {
     if (!c.last) return "";
-    const who = c.lastAuthor === ASSISTANT ? "" : c.lastAuthor === email ? "我" : staffName(c.lastAuthor);
-    return who ? `${who}：${c.last}` : c.last;
+    const who = c.lastAuthor === ASSISTANT ? "" : c.lastAuthor === email ? t("我") : t(staffName(c.lastAuthor));
+    return who ? t("{who}：{text}", { who, text: c.last }) : c.last;
   };
   const canSend = !activePending && (input.trim().length > 0 || files.length > 0);
 
@@ -848,7 +850,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           <button
             type="button"
             onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            aria-label={theme === "dark" ? "切换到白天模式" : "切换到夜间模式"}
+            aria-label={theme === "dark" ? t("切换到白天模式") : t("切换到夜间模式")}
             className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
           >
             {theme === "dark" ? "☀" : "☾"}
@@ -858,11 +860,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       <div className="min-h-0 flex-1 md:p-3 lg:px-8">
       <div className={`${route.view === "chat" ? "flex" : "hidden"} mx-auto h-full max-w-[1600px] overflow-hidden bg-[color:var(--wb-panel)] shadow-lg md:rounded-lg`}>
         <aside
-          aria-label="会话"
+          aria-label={t("会话")}
           className={`${showList ? "flex" : "hidden"} w-full shrink-0 flex-col border-r border-[color:var(--wb-border)] bg-[color:var(--wb-panel)] md:flex md:w-80 lg:w-96`}
         >
           <div className="flex items-center gap-3 bg-[color:var(--wb-header)] px-4 py-2.5">
-            <p className="min-w-0 flex-1 truncate text-xs text-[color:var(--wb-muted)]">{email} · 全店共用</p>
+            <p className="min-w-0 flex-1 truncate text-xs text-[color:var(--wb-muted)]">{email} · {t("全店共用")}</p>
             <button
               type="button"
               onClick={() => {
@@ -871,15 +873,15 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               }}
               className="shrink-0 rounded-full bg-[color:var(--cm-accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[color:var(--cm-accent-d)]"
             >
-              + 新会话
+              {t("+ 新会话")}
             </button>
           </div>
-          <p className="bg-[color:var(--wb-notice)] px-4 py-2 text-xs leading-5 text-[color:var(--wb-icon)]">内部使用 · 含进价和毛利，请勿截图发给客人</p>
-          {cloud === "not_configured" && <p role="alert" className="bg-red-50 px-4 py-2 text-xs text-red-700">云端会话还没配置（服务器缺少 Cloudflare KV 设置），会话不会保存。</p>}
-          {cloud === "error" && <p role="alert" className="bg-red-50 px-4 py-2 text-xs text-red-700">连不上云端会话，正在重试…</p>}
+          <p className="bg-[color:var(--wb-notice)] px-4 py-2 text-xs leading-5 text-[color:var(--wb-icon)]">{t("内部使用 · 含进价和毛利，请勿截图发给客人")}</p>
+          {cloud === "not_configured" && <p role="alert" className="bg-red-50 px-4 py-2 text-xs text-red-700">{t("云端会话还没配置（服务器缺少 Cloudflare KV 设置），会话不会保存。")}</p>}
+          {cloud === "error" && <p role="alert" className="bg-red-50 px-4 py-2 text-xs text-red-700">{t("连不上云端会话，正在重试…")}</p>}
           <FollowFilterBar list={summaries} filter={followFilter} onChange={setFollowFilter} now={nowMs} onSummary={() => setShowFollowSummary(true)} />
           <ul className="flex-1 overflow-y-auto">
-            {cloud === "loading" && <li className="px-4 py-3 text-sm text-[color:var(--wb-muted)]">正在读取会话…</li>}
+            {cloud === "loading" && <li className="px-4 py-3 text-sm text-[color:var(--wb-muted)]">{t("正在读取会话…")}</li>}
             {archivedCount > 0 && (
               <li>
                 <button
@@ -888,7 +890,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   className="flex w-full items-center gap-3 border-b border-[color:var(--wb-border)] px-4 py-3 text-left text-sm text-[color:var(--wb-muted)] hover:bg-[color:var(--wb-hover)]"
                 >
                   <span aria-hidden>{inArchive ? "←" : "🗄"}</span>
-                  {inArchive ? "返回会话" : `已存档（${archivedCount}）`}
+                  {inArchive ? t("返回会话") : t("已存档（{n}）", { n: archivedCount })}
                 </button>
               </li>
             )}
@@ -907,35 +909,35 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   className={`flex w-full items-center gap-3 px-4 py-3 text-left ${c.id === currentId ? "bg-[color:var(--wb-header)]" : "hover:bg-[color:var(--wb-hover)]"}`}
                 >
                   <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[color:var(--wb-avatar)] text-lg font-semibold text-[color:var(--wb-icon)]">
-                    {c.website !== undefined ? "🌐" : (c.title || "新").slice(0, 1).toUpperCase()}
+                    {c.website !== undefined ? "🌐" : (c.title || t("新会话")).slice(0, 1).toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1 border-b border-[color:var(--wb-border)] pb-3 -mb-3">
                     <span className="flex items-baseline justify-between gap-2">
                       <span data-testid="conversation-title" className="truncate text-[0.95rem] text-[color:var(--wb-text)]">
-                        {c.callback && <span className="mr-1 rounded bg-red-600 px-1 text-xs font-semibold text-white">要回电</span>}
-                        {c.phone && <span className="mr-1 rounded bg-[color:var(--cm-accent)] px-1 text-xs font-semibold text-white">{c.phone === "draft" ? "有草稿" : "待回复"}</span>}
+                        {c.callback && <span className="mr-1 rounded bg-red-600 px-1 text-xs font-semibold text-white">{t("要回电")}</span>}
+                        {c.phone && <span className="mr-1 rounded bg-[color:var(--cm-accent)] px-1 text-xs font-semibold text-white">{c.phone === "draft" ? t("有草稿") : t("待回复")}</span>}
                         {c.unsent && (
-                          <span data-testid="unsent-tag" title="客人没看到被扣住的回复和报价：要先留电话或邮箱" className="mr-1 rounded bg-neutral-300 px-1 text-xs font-semibold text-neutral-700">
-                            {c.unsent === "all" ? "未发出" : "部分未发出"}
+                          <span data-testid="unsent-tag" title={t("客人没看到被扣住的回复和报价：要先留电话或邮箱")} className="mr-1 rounded bg-neutral-300 px-1 text-xs font-semibold text-neutral-700">
+                            {c.unsent === "all" ? t("未发出") : t("部分未发出")}
                           </span>
                         )}
                         {c.website !== undefined && isOverdue(c, nowMs) && <OverdueTag />}
                         {c.website !== undefined && ((c.follow ?? "new") !== "new" || c.contactAt !== undefined) && <FollowChip state={c.follow ?? "new"} className="mr-1" />}
                         {c.website !== undefined &&
                           (c.website ? (
-                            <span className="mr-1 rounded bg-[color:var(--cm-accent-soft)] px-1 text-xs font-semibold text-[color:var(--wb-link)]">网站 · {c.website}</span>
+                            <span className="mr-1 rounded bg-[color:var(--cm-accent-soft)] px-1 text-xs font-semibold text-[color:var(--wb-link)]">{t("网站 · {name}", { name: c.website })}</span>
                           ) : (
-                            <span data-testid="no-contact-tag" className="mr-1 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">网站 · 未留电话</span>
+                            <span data-testid="no-contact-tag" className="mr-1 rounded bg-amber-100 px-1 text-xs font-semibold text-amber-900">{t("网站 · 未留电话")}</span>
                           ))}
-                        {c.title || "新会话"}
+                        {c.title || t("新会话")}
                       </span>
                       <span className="shrink-0 text-xs text-[color:var(--wb-muted)]">{timeLabel(c.updatedAt)}</span>
                     </span>
                     <span className={`block truncate text-sm ${pending[c.id] || serverPending[c.id] ? "text-[color:var(--wb-link)]" : "text-[color:var(--wb-muted)]"}`}>
                       {pending[c.id]
-                        ? "查询中…"
+                        ? t("查询中…")
                         : serverPending[c.id]
-                          ? `${staffName(serverPending[c.id].by)} 正在查询…`
+                          ? t("{name} 正在查询…", { name: t(staffName(serverPending[c.id].by)) })
                           : [c.vehicle, preview(c)].filter(Boolean).join(" · ") || " "}
                     </span>
                   </span>
@@ -943,7 +945,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 {c.turns > 0 && (
                   <button
                     type="button"
-                    aria-label={`会话菜单 ${c.title || "新会话"}`}
+                    aria-label={t("会话菜单 {title}", { title: c.title || t("新会话") })}
                     onClick={(event) => {
                       event.stopPropagation();
                       const box = event.currentTarget.getBoundingClientRect();
@@ -975,19 +977,19 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           className={`${showList ? "hidden" : "flex"} relative min-w-0 flex-1 flex-col md:flex`}
         >
           <header className="flex items-center gap-1.5 bg-[color:var(--wb-header)] px-2 py-2.5 sm:gap-2 sm:px-3">
-            <button type="button" aria-label="返回会话列表" onClick={() => setShowList(true)} className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] md:hidden">
+            <button type="button" aria-label={t("返回会话列表")} onClick={() => setShowList(true)} className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)] md:hidden">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M15 5l-7 7 7 7" />
               </svg>
             </button>
             <span aria-hidden className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--wb-avatar)] font-semibold text-[color:var(--wb-icon)] sm:flex">
-              {active.website ? "🌐" : (active.title || "新").slice(0, 1).toUpperCase()}
+              {active.website ? "🌐" : (active.title || t("新会话")).slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1 leading-tight">
               {renaming?.id === active.id ? (
                 <input
                   autoFocus
-                  aria-label="会话标题"
+                  aria-label={t("会话标题")}
                   value={renaming.title}
                   maxLength={60}
                   onChange={(e) => setRenaming({ id: active.id, title: e.target.value })}
@@ -1004,17 +1006,17 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   className="truncate text-[0.95rem] font-medium text-[color:var(--wb-text)]"
                   onDoubleClick={() => active.turns.length > 0 && setRenaming({ id: active.id, title: active.title })}
                 >
-                  {active.title || "新会话"}
+                  {active.title || t("新会话")}
                 </p>
               )}
-              <p className="truncate text-xs text-[color:var(--wb-muted)]">{active.vehicle ? `当前车辆：${active.vehicle.label}` : "输入车型、VIN 或轮胎尺寸，也可以发照片"}</p>
+              <p className="truncate text-xs text-[color:var(--wb-muted)]">{active.vehicle ? t("当前车辆：{label}", { label: active.vehicle.label }) : t("输入车型、VIN 或轮胎尺寸，也可以发照片")}</p>
             </div>
             {currentId && active.turns.length > 0 && renaming?.id !== active.id && (
               <>
                 <button
                   type="button"
-                  aria-label={`分享会话 ${active.title}`}
-                  title="分享（不用登录，3 天有效）"
+                  aria-label={t("分享会话 {title}", { title: active.title })}
+                  title={t("分享（不用登录，3 天有效）")}
                   onClick={() => setShowShare(true)}
                   className="relative rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
                 >
@@ -1028,8 +1030,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </button>
                 <button
                   type="button"
-                  aria-label={`重命名会话 ${active.title}`}
-                  title="重命名"
+                  aria-label={t("重命名会话 {title}", { title: active.title })}
+                  title={t("重命名")}
                   onClick={() => setRenaming({ id: active.id, title: active.title })}
                   className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
                 >
@@ -1037,8 +1039,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </button>
                 <button
                   type="button"
-                  aria-label={`删除会话 ${active.title}`}
-                  title="删除"
+                  aria-label={t("删除会话 {title}", { title: active.title })}
+                  title={t("删除")}
                   onClick={() => removeConversation(active.id)}
                   className="rounded-full p-2 text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
                 >
@@ -1063,20 +1065,20 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
           <main className="wa-chat-bg flex-1 space-y-2 overflow-y-auto px-3 py-4 sm:px-6">
             {dragging && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[color:var(--cm-accent-soft)] text-lg font-semibold text-[color:var(--wb-link)]">
-                松开鼠标，把文件发给助手
+                {t("松开鼠标，把文件发给助手")}
               </div>
             )}
             {active.turns.length === 0 && (
               <section className="mx-auto max-w-2xl rounded-lg bg-white/95 p-4 text-sm leading-6 text-[color:var(--wb-text2)] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
                 <p className="font-medium text-[color:var(--wb-text)]">
-                  像外面的估价助手一样提问，这里会显示完整明细：每个零件选项的标价、进价、毛利、库存，工时小时数和推荐价。
+                  {t("像外面的估价助手一样提问，这里会显示完整明细：每个零件选项的标价、进价、毛利、库存，工时小时数和推荐价。")}
                 </p>
                 <p className="mt-2">
-                  可以直接发照片或文件给助手看：VIN 铭牌、轮胎侧面、仪表盘警告灯、供应商 PDF、客人的零件清单（点输入框左边的回形针，或把文件拖进来、截图后直接粘贴；每次最多 4 个，单个不超过 5MB）。
+                  {t("可以直接发照片或文件给助手看：VIN 铭牌、轮胎侧面、仪表盘警告灯、供应商 PDF、客人的零件清单（点输入框左边的回形针，或把文件拖进来、截图后直接粘贴；每次最多 4 个，单个不超过 5MB）。")}
                 </p>
-                <p className="mt-2">会话保存在云端，全店共用：所有员工都能看到每个会话，每条消息会显示是谁发的，换电脑、换浏览器也不会丢。每个会话互不影响；双击会话名或点 ✎ 可以改名。每张报价单下面的“复制客户报价”只包含客户价。</p>
+                <p className="mt-2">{t("会话保存在云端，全店共用：所有员工都能看到每个会话，每条消息会显示是谁发的，换电脑、换浏览器也不会丢。每个会话互不影响；双击会话名或点 ✎ 可以改名。每张报价单下面的“复制客户报价”只包含客户价。")}</p>
                 <p className="mt-2">
-                  报价确定后说“开 ALLDATA 估价单”，会生成草稿，核对后点按钮在 ALLDATA 建单并打开 PDF 打印；历史单据和收据在右上角“ALLDATA 单据”里找。（需要这台电脑装好 FIXDESK扩展并登录 ALLDATA。）
+                  {t("报价确定后说“开 ALLDATA 估价单”，会生成草稿，核对后点按钮在 ALLDATA 建单并打开 PDF 打印；历史单据和收据在右上角“ALLDATA 单据”里找。（需要这台电脑装好 FIXDESK扩展并登录 ALLDATA。）")}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {STARTERS.map((s) => (
@@ -1086,7 +1088,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       onClick={() => void send(s)}
                       className="rounded-full bg-white px-3.5 py-1.5 text-[color:var(--wb-link)] shadow-[0_1px_0.5px_rgba(11,20,26,0.2)] hover:bg-[color:var(--wb-hover)]"
                     >
-                      {s}
+                      {t(s)}
                     </button>
                   ))}
                 </div>
@@ -1100,7 +1102,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               ) : turn.role === "user" && turn.author === WEBSITE_CUSTOMER ? (
                 <div key={turn.id ?? index} className="flex justify-start" data-side="left">
                   <div className="wa-bubble wa-bubble-in max-w-[85%] sm:max-w-[70%]" data-testid="customer-message">
-                    <p className="text-xs font-semibold text-[#c2410c]">🌐 {active.website?.name || "网站客人"}</p>
+                    <p className="text-xs font-semibold text-[#c2410c]">🌐 {active.website?.name || t("网站客人")}</p>
                     {turn.attachments?.length ? <SentFiles files={turn.attachments} /> : null}
                     {turn.media && <PhoneMediaView conversationId={active.id} media={turn.media} />}
                     {turn.text && <p className="whitespace-pre-wrap">{turn.text}</p>}
@@ -1112,7 +1114,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 <div key={turn.id ?? index} className="flex justify-end" data-side="right">
                   <div className="wa-bubble wa-bubble-out max-w-[85%] sm:max-w-[70%]" data-testid="customer-outbound">
                     <p className="text-xs font-semibold" style={{ color: nameColour(turn.author) }}>
-                      {turn.author === email ? "你" : staffName(turn.author)}
+                      {turn.author === email ? t("你") : t(staffName(turn.author))}
                     </p>
                     {turn.media && <PhoneMediaView conversationId={active.id} media={turn.media} />}
                     <p className="whitespace-pre-wrap">{turn.text}</p>
@@ -1132,7 +1134,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 <div key={turn.id ?? index} className="flex justify-end" data-side="right">
                   <div className="wa-bubble wa-bubble-out max-w-[85%] sm:max-w-[70%]" data-testid="colleague-message">
                     <p className="text-xs font-semibold" style={{ color: nameColour(turn.author) }}>
-                      {staffName(turn.author)}
+                      {t(staffName(turn.author))}
                     </p>
                     {turn.attachments?.length ? <SentFiles files={turn.attachments} /> : null}
                     {turn.text && <p className="whitespace-pre-wrap">{turn.text}</p>}
@@ -1143,7 +1145,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 <div key={turn.id ?? index} className="space-y-2" data-side="right">
                   {turn.text && (
                     <div className={`wa-bubble wa-bubble-out wa-bubble-ai ml-auto max-w-[92%] sm:max-w-[75%] ${turn.held ? HELD_GREY : ""}`} data-testid="ai-message" data-held={turn.held ? "true" : undefined}>
-                      <p className="text-xs font-semibold text-[color:var(--wa-ai-name,var(--cm-accent))]">🤖 {turn.source === "website" ? "网站 AI 客服" : "AI 助手"}</p>
+                      <p className="text-xs font-semibold text-[color:var(--wa-ai-name,var(--cm-accent))]">🤖 {turn.source === "website" ? t("网站 AI 客服") : t("AI 助手")}</p>
                       {turn.held && <HeldNotice />}
                       <p className="whitespace-pre-wrap">{turn.text}</p>
                       <Meta at={turn.at} />
@@ -1167,7 +1169,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                     <>
                       <QuoteSheetSummary quotes={turn.quotes} tier={active.priceTier ?? "retail"} custom={active.pricing} onMakeOrder={(draft) => makeOrder(draft, currentId)} to={active.website} onEditPrices={() => setOpenDetails((was) => ({ ...was, [turn.id]: true }))} />
                       <details data-testid="quote-details" open={openDetails[turn.id] ?? false} onToggle={(e) => { const open = e.currentTarget.open; setOpenDetails((was) => ({ ...was, [turn.id]: open })); }} className="rounded-xl border border-[color:var(--wb-line)] bg-white/60 px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">各项明细和改价（{turn.quotes.length} 张）</summary>
+                        <summary className="cursor-pointer text-xs font-semibold text-[color:var(--wb-icon)]">{t("各项明细和改价（{n} 张）", { n: turn.quotes.length })}</summary>
                         <div className="mt-2 space-y-2">
                           {turn.quotes.map((quote) => (
                             <StaffQuoteCard
@@ -1240,8 +1242,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                   <i />
                   <i />
                 </span>
-                {pendingBy ? `${staffName(pendingBy)} 的问题：` : ""}
-                {STATUS[activePending] ?? activePending}
+                {pendingBy ? t("{name} 的问题：", { name: t(staffName(pendingBy)) }) : ""}
+                {STATUS[activePending] ?? t(activePending)}
               </div>
             )}
             <div ref={endRef} />
@@ -1270,7 +1272,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                       </span>
                     )}
                     <span className="max-w-[10rem] truncate">{file.name}</span>
-                    <button type="button" aria-label={`移除 ${file.name}`} onClick={() => setFiles((list) => list.filter((_, i) => i !== index))} className="text-base leading-none text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
+                    <button type="button" aria-label={t("移除 {name}", { name: file.name })} onClick={() => setFiles((list) => list.filter((_, i) => i !== index))} className="text-base leading-none text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
                       ×
                     </button>
                   </span>
@@ -1289,7 +1291,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 multiple
                 hidden
                 accept={`${ACCEPTED_TYPES.join(",")},.csv,.txt,.md,.json`}
-                aria-label="选择文件"
+                aria-label={t("选择文件")}
                 data-testid="file-input"
                 onChange={(e) => {
                   void addFiles(e.target.files ?? []);
@@ -1298,8 +1300,8 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
               />
               <button
                 type="button"
-                aria-label="添加图片或文件"
-                title="添加图片或文件"
+                aria-label={t("添加图片或文件")}
+                title={t("添加图片或文件")}
                 onClick={() => fileInput.current?.click()}
                 className="mb-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"
               >
@@ -1308,7 +1310,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 </svg>
               </button>
               <label htmlFor="workbench-input" className="sr-only">
-                问一个报价
+                {t("问一个报价")}
               </label>
               <textarea
                 id="workbench-input"
@@ -1329,12 +1331,12 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 }}
                 rows={1}
                 maxLength={2000}
-                placeholder="车型+项目 / VIN / 尺寸 / 照片"
+                placeholder={t("车型+项目 / VIN / 尺寸 / 照片")}
                 className="max-h-32 min-h-[2.75rem] flex-1 resize-none rounded-[1.4rem] border-0 bg-[color:var(--wb-input)] px-4 py-[0.7rem] text-base leading-5 text-[color:var(--wb-text)] sm:text-sm placeholder:text-[color:var(--wb-muted)] focus:outline-none focus:ring-2 focus:ring-[color:var(--cm-accent)]/40"
               />
               <button
                 type="submit"
-                aria-label="查询"
+                aria-label={t("查询")}
                 disabled={!canSend}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[color:var(--cm-accent)] text-white transition-colors hover:bg-[color:var(--cm-accent-d)] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -1395,7 +1397,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       </div>
 
       {showFollowUp && currentId && active.website && (
-        <Modal label="回访优惠" onClose={() => setShowFollowUp(false)}>
+        <Modal label={t("回访优惠")} onClose={() => setShowFollowUp(false)}>
           <FollowUpPanel
             conversation={active}
             onClose={() => setShowFollowUp(false)}
@@ -1404,7 +1406,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
         </Modal>
       )}
       {showShare && currentId && (
-        <Modal label="分享对话" onClose={() => setShowShare(false)}>
+        <Modal label={t("分享对话")} onClose={() => setShowShare(false)}>
           <SharePanel
             conversation={active}
             onClose={() => setShowShare(false)}
@@ -1413,38 +1415,38 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
         </Modal>
       )}
       {showFollowSummary && (
-        <Modal label="跟进汇总" onClose={() => setShowFollowSummary(false)}>
+        <Modal label={t("跟进汇总")} onClose={() => setShowFollowSummary(false)}>
           <FollowSummaryPanel list={summaries} now={nowMs} onClose={() => setShowFollowSummary(false)} />
         </Modal>
       )}
       {route.win === "coupons" && (
-        <Modal label="核销优惠券" onClose={closeWindow}>
+        <Modal label={t("核销优惠券")} onClose={closeWindow}>
           <CouponPanel onClose={closeWindow} />
         </Modal>
       )}
       {route.win === "status" && (
-        <Modal label="连接状态" onClose={closeWindow}>
+        <Modal label={t("连接状态")} onClose={closeWindow}>
           <ConnectionStatus onClose={closeWindow} onChange={connection.update} />
         </Modal>
       )}
       {orderError && (
         <p role="alert" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-red-700 px-4 py-2 text-sm text-white shadow-lg">
-          工单：{orderError}
+          {t("工单：{error}", { error: t(orderError) })}
           <button type="button" onClick={() => setOrderError("")} className="ml-3 underline">
-            知道了
+            {t("知道了")}
           </button>
         </p>
       )}
       {twice && (
         <p role="alert" className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-full bg-[color:var(--cm-ink)] px-5 py-2.5 text-sm text-white shadow-lg">
-          这个对话已经建过工单
+          {t("这个对话已经建过工单")}
           <button type="button" onClick={() => (setTwice(null), openOrders(twice.id))} className="font-semibold underline">
-            打开它
+            {t("打开它")}
           </button>
           <button type="button" onClick={() => void makeOrder(twice.draft, twice.conversationId, true)} className="underline">
-            再建一张
+            {t("再建一张")}
           </button>
-          <button type="button" onClick={() => setTwice(null)} aria-label="取消">
+          <button type="button" onClick={() => setTwice(null)} aria-label={t("取消")}>
             ×
           </button>
         </p>
@@ -1453,7 +1455,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       {menu && menuTarget && (
         <ul
           role="menu"
-          aria-label={`会话菜单 ${menuTarget.title || "新会话"}`}
+          aria-label={t("会话菜单 {title}", { title: menuTarget.title || t("新会话") })}
           style={{ left: Math.max(8, Math.min(menu.x, (typeof window === "undefined" ? 400 : window.innerWidth) - 168)), top: Math.max(8, Math.min(menu.y, (typeof window === "undefined" ? 400 : window.innerHeight) - 140)) }}
           className="fixed z-50 w-40 overflow-hidden rounded-lg border border-[color:var(--wb-border)] bg-[color:var(--wb-menu)] py-1 text-sm text-[color:var(--wb-text)] shadow-xl"
           onClick={(event) => event.stopPropagation()}
@@ -1469,7 +1471,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 setMenu(null);
               }}
             >
-              重命名
+              {t("重命名")}
             </button>
           </li>
           <li>
@@ -1482,7 +1484,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 setMenu(null);
               }}
             >
-              {menuTarget.archived ? "取消存档" : "存档"}
+              {menuTarget.archived ? t("取消存档") : t("存档")}
             </button>
           </li>
           <li>
@@ -1495,7 +1497,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
                 setMenu(null);
               }}
             >
-              删除
+              {t("删除")}
             </button>
           </li>
         </ul>
@@ -1506,7 +1508,7 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
 
 function Meta({ at, sent = false }: { at?: number; sent?: boolean }) {
   if (at === undefined) return null;
-  const time = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = new Date(at).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
   return (
     <span className="wa-meta">
       {time}

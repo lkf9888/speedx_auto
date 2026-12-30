@@ -8,9 +8,9 @@ import type { OrderPdfKind } from "@/lib/repair-orders/order-pdf";
 import type { DocSettings } from "@/lib/workbench/doc-settings";
 import { KIND_TEXT, type LineKind } from "@/lib/repair-orders/doc";
 import { englishDefault } from "@/lib/repair-orders/english";
+import { useCustomerLang } from "./CustomerLang";
 
-const PDF_LABEL: Record<OrderPdfKind, string> = { estimate: "下载估价单 Estimate PDF", invoice: "下载发票 Invoice PDF", receipt: "下载收据 Receipt PDF" };
-const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (iso: string, locale: string) => new Date(iso).toLocaleString(locale, { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const card = "rounded-xl bg-white p-4 shadow-sm";
 const main = "w-full rounded-lg bg-emerald-700 px-4 py-3 text-base font-semibold text-white disabled:opacity-40";
 const second = "w-full rounded-lg border border-ink-200 px-4 py-2.5 text-sm font-semibold text-ink-800 disabled:opacity-40";
@@ -62,6 +62,8 @@ const PRINT_CSS = `@media print {
 
 /** The customer's page for one order, always as the shop has it now. */
 export function CustomerOrder({ token }: { token: string }) {
+  const { tc, said, toggle, locale } = useCustomerLang();
+  const pdfLabel: Record<OrderPdfKind, string> = { estimate: tc("下载估价单 PDF"), invoice: tc("下载发票 PDF"), receipt: tc("下载收据 PDF") };
   const url = `/api/ro/${encodeURIComponent(token)}`;
   const [view, setView] = useState<ShareView | null>(null);
   const [gone, setGone] = useState("");
@@ -103,14 +105,14 @@ export function CustomerOrder({ token }: { token: string }) {
         .then((body) => {
           if (!live) return;
           setBack(returned);
-          if (!body.view) return setGone(body.message ?? "这个链接打不开。This link cannot be opened.");
+          if (!body.view) return setGone(body.message ?? "这个链接打不开。This link cannot be opened." /* i18n-keep */);
           setView(body.view);
           const owed = body.view.balanceCents;
           if (returned === "paid") setPaying((was) => was ?? owed);
           // Back from Clover: the webhook may take a few seconds to record the payment.
           if (returned === "paid" && body.view.balanceCents > 0 && ++tries < 6) timer = setTimeout(() => void load(), 3000);
         })
-        .catch(() => live && setGone("网络不通，请稍后再试。Please try again later."));
+        .catch(() => live && setGone("网络不通，请稍后再试。Please try again later." /* i18n-keep */));
     void load();
     // A page left open shows what the shop has changed once it is looked at again.
     const again = () => document.visibilityState === "visible" && void load();
@@ -133,9 +135,9 @@ export function CustomerOrder({ token }: { token: string }) {
         setView(answer.view);
         setDeclining(false);
       }
-      if (!r.ok) setError(answer.message ?? "没成功，请再试一次。Please try again.");
+      if (!r.ok) setError(answer.message ?? "没成功，请再试一次。Please try again." /* i18n-keep */);
     } catch {
-      setError("网络不通，请稍后再试。Please try again later.");
+      setError("网络不通，请稍后再试。Please try again later." /* i18n-keep */);
     }
     setBusy(false);
   }
@@ -151,7 +153,7 @@ export function CustomerOrder({ token }: { token: string }) {
       const { downloadFile } = await import("@/lib/workbench/quote-pdf");
       downloadFile(await orderPdf(data.order, kind, data.gstNumber ?? "", { settings: data.settings }));
     } catch (failure) {
-      setError((failure instanceof Error && failure.message) || "没生成出来，请再试一次。Please try again.");
+      setError((failure instanceof Error && failure.message) || "没生成出来，请再试一次。Please try again." /* i18n-keep */);
     }
     setBusy(false);
   }
@@ -160,7 +162,7 @@ export function CustomerOrder({ token }: { token: string }) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-3 px-6 text-center">
         <h1 className="text-xl font-bold">SPEEDX AUTO</h1>
-        <p className="text-sm leading-6 text-ink-600">{gone || "正在打开… Loading…"}</p>
+        <p className="text-sm leading-6 text-ink-600">{gone ? said(gone) : tc("正在打开…")}</p>
       </main>
     );
   }
@@ -175,30 +177,33 @@ export function CustomerOrder({ token }: { token: string }) {
       <style>{PRINT_CSS}</style>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-        <p className="text-xs font-semibold tracking-wide text-ink-500">SPEEDX AUTO · 速驰汽车</p>
+        <p className="text-xs font-semibold tracking-wide text-ink-500">{tc("SPEEDX AUTO · 速驰汽车")}</p>
         <h1 className="mt-1 text-xl font-bold">
-          {estimate ? "维修报价 Estimate" : paidUp ? "收据 Receipt" : "账单 Invoice"} SX-{view.number}
+          {estimate ? tc("维修报价") : paidUp ? tc("收据") : tc("账单")} SX-{view.number}
         </h1>
         {(view.vehicle || view.plate) && <p className="mt-1 text-sm text-ink-600">{[view.vehicle, view.plate].filter(Boolean).join(" · ")}</p>}
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {toggle}
         {printed && (
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void download(printed.kind)} className="rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
-              {PDF_LABEL[printed.kind]}
+              {pdfLabel[printed.kind]}
             </button>
             <button type="button" onClick={() => window.print()} className="rounded-lg border border-ink-200 bg-white px-4 py-2.5 text-sm font-semibold text-ink-800">
-              打印 Print
+              {tc("打印")}
             </button>
           </div>
         )}
+        </div>
       </header>
 
       {back === "paid" && (
         <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {view.balanceCents > 0 ? "付款已提交，正在等 Clover 确认，几秒后会更新。Payment submitted — confirming with Clover…" : "✅ 已收到付款，谢谢！Payment received — thank you!"}
+          {view.balanceCents > 0 ? tc("付款已提交，正在等 Clover 确认，几秒后会更新。") : tc("✅ 已收到付款，谢谢！")}
         </p>
       )}
-      {back === "failed" && view.owes && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">付款没有成功，可以再试一次。The payment did not go through — you can try again.</p>}
+      {back === "failed" && view.owes && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">{tc("付款没有成功，可以再试一次。")}</p>}
 
       {printed ? (
         <OrderDocument data={printed} kind={printed.kind} />
@@ -222,17 +227,17 @@ export function CustomerOrder({ token }: { token: string }) {
         <dl className="mt-3 space-y-1 border-t border-ink-100 pt-3 text-sm tabular-nums">
           {(
             [
-              ["小计 Subtotal", t.subtotal, true],
+              [tc("小计"), t.subtotal, true],
               ["GST", t.gst, t.gst !== 0],
               ["PST", t.pst, t.pst !== 0],
-              ["合计 Total", t.total, true],
-              ["已付 Paid", -view.paidCents, view.paidCents !== 0],
-              ["待付 Balance", Math.max(0, view.balanceCents), !estimate],
-            ] as Array<[string, number, boolean]>
+              [tc("合计"), t.total, true, true],
+              [tc("已付"), -view.paidCents, view.paidCents !== 0],
+              [tc("待付"), Math.max(0, view.balanceCents), !estimate, true],
+            ] as Array<[string, number, boolean, boolean?]>
           )
             .filter(([, , show]) => show)
-            .map(([label, cents]) => (
-              <div key={label} className={`flex justify-between ${label.startsWith("合计") || label.startsWith("待付") ? "font-semibold" : ""}`}>
+            .map(([label, cents, , strong]) => (
+              <div key={label} className={`flex justify-between ${strong ? "font-semibold" : ""}`}>
                 <dt>{label}</dt>
                 <dd>{dollars(cents)}</dd>
               </div>
@@ -240,19 +245,19 @@ export function CustomerOrder({ token }: { token: string }) {
         </dl>
         {view.gstNumber && <p className="mt-2 text-xs text-ink-500">GST/HST No. {view.gstNumber}</p>}
         <button type="button" disabled={busy} onClick={() => void download(kind)} className={`${second} mt-3`}>
-          {PDF_LABEL[kind]}
+          {pdfLabel[kind]}
         </button>
       </section>
       )}
 
       {a && (
         <p role="status" className={`rounded-xl px-4 py-3 text-sm ${a.approved ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-          {a.approved ? `✅ 已于 ${when(a.at)} 同意。Approved — thank you.` : `已于 ${when(a.at)} 回复不同意，店里会联系您。We will contact you.`}
+          {a.approved ? tc("✅ 已于 {at} 同意。", { at: when(a.at, locale) }) : tc("已于 {at} 回复不同意，店里会联系您。", { at: when(a.at, locale) })}
         </p>
       )}
       {error && (
         <p role="alert" className="text-sm text-red-700">
-          {error}
+          {said(error)}
         </p>
       )}
 
@@ -265,27 +270,26 @@ export function CustomerOrder({ token }: { token: string }) {
           }}
         >
           <p className="text-sm leading-6 text-ink-700">
-            {view.changed ? "金额有变动，请确认新的金额后再付款。" : "看过没问题，请写上名字并点“同意报价”。要加项目或加钱，我们会先问您。"}
-            <span className="block text-ink-500">{view.changed ? "The price has changed — please approve the new total before paying." : "If everything looks right, type your name and approve. We will ask you first before adding any work."}</span>
+            {view.changed ? tc("金额有变动，请确认新的金额后再付款。") : tc("看过没问题，请写上名字并点“同意报价”。要加项目或加钱，我们会先问您。")}
           </p>
           <label htmlFor="ro-name" className="mt-3 block text-xs font-medium text-ink-600">
-            您的名字 Your name
+            {tc("您的名字")}
           </label>
           <input id="ro-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-base" />
           {declining && (
             <>
               <label htmlFor="ro-reason" className="mt-3 block text-xs font-medium text-ink-600">
-                哪里不合适？（可不填）What does not work for you? (optional)
+                {tc("哪里不合适？（可不填）")}
               </label>
               <textarea id="ro-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={3} className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-base" />
             </>
           )}
           <div className="mt-4 space-y-2">
             <button type="submit" disabled={busy || name.trim().length < 2} className={main}>
-              {declining ? "告诉店里 Send" : `同意 Approve ${dollars(t.total)}`}
+              {declining ? tc("告诉店里") : `${tc("同意")} ${dollars(t.total)}`}
             </button>
             <button type="button" onClick={() => setDeclining(!declining)} className={second}>
-              {declining ? "返回 Back" : "不同意 Decline"}
+              {declining ? tc("返回") : tc("不同意")}
             </button>
           </div>
         </form>
@@ -296,17 +300,17 @@ export function CustomerOrder({ token }: { token: string }) {
           {view.canPay ? (
             <>
               <button type="button" onClick={() => void post({ action: "checkout" })} disabled={busy} className={main}>
-                用卡付款 Pay {dollars(view.balanceCents)}
+                {`${tc("用卡付款")} ${dollars(view.balanceCents)}`}
               </button>
-              <p className="mt-2 text-xs text-ink-500">付款在 Clover 的安全页面上完成，付完回到本页；我们看不到您的卡号。You pay on Clover&apos;s secure page and come back here; we never see your card number.</p>
+              <p className="mt-2 text-xs text-ink-500">{tc("付款在 Clover 的安全页面上完成，付完回到本页；我们看不到您的卡号。")}</p>
             </>
           ) : (
-            <p className="text-sm text-ink-600">线上付款暂时用不了，请到店里付款或联系我们。Online payment is not available right now — please pay in store or contact us.</p>
+            <p className="text-sm text-ink-600">{tc("线上付款暂时用不了，请到店里付款或联系我们。")}</p>
           )}
         </section>
       )}
 
-      {paidUp && !estimate && !view.changed && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">✅ 这张单已经付清了，谢谢！This order is fully paid — thank you!</p>}
+      {paidUp && !estimate && !view.changed && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{tc("✅ 这张单已经付清了，谢谢！")}</p>}
     </main>
   );
 }

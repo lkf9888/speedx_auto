@@ -47,6 +47,8 @@ export interface WorkbenchBody {
   history: ChatTurn[];
   message: string;
   vehicleKey: string | null;
+  /** The language the staff screen is set to; replies follow it. Absent means Simplified Chinese. */
+  uiLang?: "en" | "zh-TW";
   attachments: WorkbenchAttachment[];
 }
 
@@ -70,7 +72,8 @@ export function parseWorkbenchBody(raw: unknown): WorkbenchBody | null {
   }
   while (history.length > 0 && history[0].role !== "user") history.shift();
   const vehicleKey = typeof body.vehicleKey === "string" && body.vehicleKey.length <= 2000 ? body.vehicleKey : null;
-  return { conversationId, history, message, vehicleKey, attachments };
+  const uiLang = body.uiLang === "en" || body.uiLang === "zh-TW" ? body.uiLang : undefined;
+  return { conversationId, history, message, vehicleKey, attachments, ...(uiLang ? { uiLang } : {}) };
 }
 
 export interface WorkbenchDeps {
@@ -143,6 +146,12 @@ export function historyFromTurns(turns: Turn[]): ChatTurn[] {
   return history;
 }
 
+/** Added to the system prompt when the screen isn't Simplified Chinese; it overrides the reply-language rule. */
+const SCREEN_LANGUAGE = {
+  en: "This staff member's screen is set to English: write the whole reply in English, whatever language they type in. This replaces the reply-language rule above. Text meant for a customer stays in the customer's language.",
+  "zh-TW": "This staff member's screen is set to Traditional Chinese: write Chinese replies in Traditional characters (繁體中文).",
+};
+
 /** The shared notes; a memory outage never blocks a quote. */
 async function loadNotes(deps: WorkbenchDeps): Promise<MemoryNote[]> {
   try {
@@ -196,7 +205,8 @@ export async function handleWorkbenchChat(request: Request, deps: WorkbenchDeps 
     request_.vehicleKey = stored.vehicle?.key ?? request_.vehicleKey;
   }
   const notes = await loadNotes(deps);
-  const profile = notes.length ? { ...WORKBENCH_PROFILE, system: `${WORKBENCH_PROFILE.system}\n\n${memoryPrompt(notes)}` } : WORKBENCH_PROFILE;
+  const extra = [notes.length ? memoryPrompt(notes) : "", body.uiLang ? SCREEN_LANGUAGE[body.uiLang] : ""].filter(Boolean);
+  const profile = extra.length ? { ...WORKBENCH_PROFILE, system: [WORKBENCH_PROFILE.system, ...extra].join("\n\n") } : WORKBENCH_PROFILE;
   const encoder = new TextEncoder();
   const conversationId = request_.conversationId;
   const userTurn: Turn = {

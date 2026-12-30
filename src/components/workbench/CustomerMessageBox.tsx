@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { plannedChannel, type ChannelsReady } from "@/lib/messaging/plan";
+import { t } from "@/lib/workbench/lang";
 import type { Conversation, Delivery, MessageChannel, Turn } from "@/lib/workbench/conversation-types";
 
-export const CHANNEL_NAME: Record<MessageChannel, string> = { whatsapp: "WhatsApp", sms: "短信" };
+export const CHANNEL_NAME: Record<MessageChannel, string> = { whatsapp: "WhatsApp", sms: t("短信") };
 
-const DELIVERY_TEXT: Record<Delivery["status"], string> = { sending: "发送中", sent: "已发出", delivered: "已送达", read: "客人已读", failed: "没发出去" };
+const DELIVERY_TEXT: Record<Delivery["status"], string> = { sending: t("发送中"), sent: t("已发出"), delivered: t("已送达"), read: t("客人已读"), failed: t("没发出去") };
 
 /** "WhatsApp · 已送达" under a message that went to or came from the customer's phone. */
 export function ChannelBadge({ turn }: { turn: Pick<Turn, "channel" | "delivery" | "author"> }) {
@@ -15,8 +16,8 @@ export function ChannelBadge({ turn }: { turn: Pick<Turn, "channel" | "delivery"
   const d = turn.delivery;
   return (
     <p data-testid="channel-badge" className={`mt-0.5 text-[11px] ${d?.status === "failed" ? "font-semibold text-red-700" : "text-[color:var(--wb-muted)]"}`}>
-      {outgoing ? "发给客人" : "客人回复"} · {CHANNEL_NAME[turn.channel]}
-      {outgoing && d ? ` · ${DELIVERY_TEXT[d.status]}${d.status === "failed" && d.error ? `（${d.error}）` : ""}${d.resentAsSms ? " · 已改发短信" : ""}` : ""}
+      {outgoing ? t("发给客人") : t("客人回复")} · {CHANNEL_NAME[turn.channel]}
+      {outgoing && d ? ` · ${DELIVERY_TEXT[d.status]}${d.status === "failed" && d.error ? t("（{detail}）", { detail: t(d.error) }) : ""}${d.resentAsSms ? t(" · 已改发短信") : ""}` : ""}
     </p>
   );
 }
@@ -26,11 +27,11 @@ export function PhoneMediaView({ conversationId, media }: { conversationId: stri
   const src = `/api/workbench/conversations/${encodeURIComponent(conversationId)}/media/${encodeURIComponent(media.id)}`;
   if (media.kind === "image" || media.kind === "sticker")
     // eslint-disable-next-line @next/next/no-img-element
-    return <a href={src} target="_blank" rel="noreferrer"><img src={src} alt="客人发来的照片" loading="lazy" className="max-h-56 rounded-lg" /></a>;
-  if (media.kind === "audio") return <audio controls preload="none" src={src} aria-label="客人发来的语音" className="max-w-full" />;
+    return <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={t("客人发来的照片")} loading="lazy" className="max-h-56 rounded-lg" /></a>;
+  if (media.kind === "audio") return <audio controls preload="none" src={src} aria-label={t("客人发来的语音")} className="max-w-full" />;
   return (
     <a href={src} target="_blank" rel="noreferrer" className="text-sm text-[color:var(--wb-link)] underline">
-      打开客人发来的{media.kind === "video" ? "视频" : "文件"}
+      {media.kind === "video" ? t("打开客人发来的视频") : t("打开客人发来的文件")}
     </a>
   );
 }
@@ -61,6 +62,8 @@ export function CustomerMessageBox({
   const blocked = !ready || !plan?.channel;
   const draft = conversation.messaging?.draft;
   const paused = Boolean(conversation.messaging?.aiPaused);
+  const knownName = conversation.website?.name && !conversation.website.name.startsWith("未留姓名") ? conversation.website.name : ""; // i18n-keep
+  const handoff = draft?.handoff?.split("、").map((reason) => t(reason)).join(t("、")); // i18n-keep
   const hiddenNumber = !conversation.website?.phone && Boolean(conversation.messaging?.whatsappUserId);
 
   async function change(action: "pause" | "resume" | "drop_draft" | "request_phone") {
@@ -74,9 +77,9 @@ export function CustomerMessageBox({
       });
       const data = (await response.json().catch(() => null)) as { conversation?: Conversation; message?: string } | null;
       if (response.ok && data?.conversation) onChanged?.(data.conversation);
-      else setError(data?.message ?? "没成功，请再试一次。");
+      else setError(data?.message ?? t("没成功，请再试一次。"));
     } catch {
-      setError("网络出错。");
+      setError(t("网络出错。"));
     } finally {
       setBusy(false);
     }
@@ -99,10 +102,10 @@ export function CustomerMessageBox({
         setText("");
         setRequestId(crypto.randomUUID());
       } else {
-        setError(data?.message ?? "发送失败，请再试一次。");
+        setError(data?.message ?? t("发送失败，请再试一次。"));
       }
     } catch {
-      setError("网络出错，没发出去。");
+      setError(t("网络出错，没发出去。"));
     } finally {
       setBusy(false);
     }
@@ -110,27 +113,27 @@ export function CustomerMessageBox({
 
   return (
     <section data-testid="customer-message-box" className="border-t border-[color:var(--wb-line)] bg-white/70 px-3 py-2">
-      <p className="text-xs font-semibold text-[color:var(--wb-icon)]">直接发给客人（{conversation.website?.name && !conversation.website.name.startsWith("未留姓名") ? conversation.website.name : "客人"}的手机）</p>
+      <p className="text-xs font-semibold text-[color:var(--wb-icon)]">{t("直接发给客人（{name}的手机）", { name: knownName || t("客人") })}</p>
       <p data-testid="channel-plan" className="text-[11px] text-[color:var(--wb-muted)]">
-        {plan ? plan.note : "正在查 WhatsApp 和短信有没有设置好…"}
+        {plan ? t(plan.note) : t("正在查 WhatsApp 和短信有没有设置好…")}
       </p>
       <div className="mt-1 flex flex-wrap gap-3 text-[11px]">
         <button type="button" disabled={busy} onClick={() => void change(paused ? "resume" : "pause")} className="text-[color:var(--wb-link)] underline disabled:opacity-50">
-          {paused ? "AI 草稿已暂停，点此恢复" : "暂停这个客人的 AI 草稿"}
+          {paused ? t("AI 草稿已暂停，点此恢复") : t("暂停这个客人的 AI 草稿")}
         </button>
         {hiddenNumber && (
           <button type="button" disabled={busy || blocked} onClick={() => void change("request_phone")} className="text-[color:var(--wb-link)] underline disabled:opacity-50">
-            请客人分享电话号码
+            {t("请客人分享电话号码")}
           </button>
         )}
       </div>
       {draft && (
         <div data-testid="ai-draft" className="mt-1 rounded-lg border border-dashed border-[color:var(--cm-accent)] bg-white px-3 py-2">
-          <p className="text-[11px] font-semibold text-[color:var(--wb-icon)]">AI 草稿（还没发给客人）{draft.handoff && <span className="ml-1 text-red-700">请仔细看：{draft.handoff}</span>}</p>
+          <p className="text-[11px] font-semibold text-[color:var(--wb-icon)]">{t("AI 草稿（还没发给客人）")}{handoff && <span className="ml-1 text-red-700">{t("请仔细看：{reason}", { reason: handoff })}</span>}</p>
           <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm">{draft.text}</p>
           <div className="mt-1 flex gap-3 text-xs">
-            <button type="button" disabled={busy} onClick={() => setText(draft.text)} className="font-semibold text-[color:var(--wb-link)] underline">放进输入框</button>
-            <button type="button" disabled={busy} onClick={() => void change("drop_draft")} className="text-[color:var(--wb-muted)] underline">不用这条</button>
+            <button type="button" disabled={busy} onClick={() => setText(draft.text)} className="font-semibold text-[color:var(--wb-link)] underline">{t("放进输入框")}</button>
+            <button type="button" disabled={busy} onClick={() => void change("drop_draft")} className="text-[color:var(--wb-muted)] underline">{t("不用这条")}</button>
           </div>
         </div>
       )}
@@ -141,8 +144,8 @@ export function CustomerMessageBox({
           rows={2}
           maxLength={1000}
           disabled={blocked || busy}
-          aria-label="发给客人的消息"
-          placeholder={blocked ? "现在发不了" : "写给客人的话（点右边按钮才会发出，AI 不会自己发）"}
+          aria-label={t("发给客人的消息")}
+          placeholder={blocked ? t("现在发不了") : t("写给客人的话（点右边按钮才会发出，AI 不会自己发）")}
           className="min-h-[2.5rem] flex-1 resize-y rounded-lg border border-[color:var(--wb-line)] bg-white px-3 py-2 text-sm disabled:opacity-50"
         />
         <button
@@ -151,12 +154,12 @@ export function CustomerMessageBox({
           disabled={blocked || busy || !text.trim()}
           className="shrink-0 rounded-lg bg-[color:var(--cm-accent)] px-3 py-2 text-sm font-semibold text-white hover:bg-[color:var(--cm-accent-d)] disabled:opacity-50"
         >
-          {busy ? "发送中…" : "确认发送"}
+          {busy ? t("发送中…") : t("确认发送")}
         </button>
       </div>
       {error && (
         <p role="alert" className="mt-1 text-xs text-red-700">
-          {error}
+          {t(error)}
         </p>
       )}
     </section>

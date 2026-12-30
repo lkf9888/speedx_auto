@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Conversation, ConversationSummary } from "@/lib/workbench/conversation-types";
 import { FOLLOW_LABEL, FOLLOW_STATES, followStats, LOST_REASONS, OVERDUE_MS, type FollowState, type FollowStatus } from "@/lib/workbench/follow-status";
 import { staffName } from "@/lib/workbench/conversation-types";
+import { dateLocale, t } from "@/lib/workbench/lang";
 
 const COLOUR: Record<FollowState, string> = {
   new: "bg-amber-100 text-amber-900",
@@ -14,14 +15,14 @@ const COLOUR: Record<FollowState, string> = {
   lost: "bg-ink-200 text-ink-700",
 };
 
-const when = (at: number) => new Date(at).toLocaleString("zh-CN", { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (at: number) => new Date(at).toLocaleString(dateLocale(), { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const money = (value: number) => `$${value.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The status as a small tag, for the list and the header. */
 export function FollowChip({ state, className = "" }: { state: FollowState; className?: string }) {
   return (
     <span data-testid="follow-chip" className={`rounded px-1 text-xs font-semibold ${COLOUR[state]} ${className}`}>
-      {FOLLOW_LABEL[state]}
+      {t(FOLLOW_LABEL[state])}
     </span>
   );
 }
@@ -30,7 +31,7 @@ export function FollowChip({ state, className = "" }: { state: FollowState; clas
 export function OverdueTag() {
   return (
     <span data-testid="overdue-tag" className="mr-1 rounded bg-red-600 px-1 text-xs font-semibold text-white">
-      ⏰ 超过1天没跟进
+      {t("⏰ 超过1天没跟进")}
     </span>
   );
 }
@@ -63,7 +64,7 @@ export function FollowStatusControl({ conversation, onSaved }: { conversation: C
     setError("");
     // A typo like 12..3 is caught here instead of being saved as "no amount".
     if (state === "won" && amount.trim() && !/^\d{1,7}(\.\d{1,2})?$/.test(amount.trim())) {
-      setError("金额格式不对，例如 480 或 480.50");
+      setError(t("金额格式不对，例如 480 或 480.50"));
       return;
     }
     setBusy(true);
@@ -71,10 +72,10 @@ export function FollowStatusControl({ conversation, onSaved }: { conversation: C
       const body = { follow: { state, ...(state === "won" && amount.trim() ? { amount: Number(amount) } : {}), ...(state === "lost" && reason ? { reason } : {}) } };
       const response = await fetch(`/api/workbench/conversations/${conversation.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const json = (await response.json().catch(() => ({}))) as { conversation?: Conversation };
-      if (!response.ok || !json.conversation) setError("没保存成功，请再试一次");
+      if (!response.ok || !json.conversation) setError(t("没保存成功，请再试一次"));
       else onSaved(json.conversation);
     } catch {
-      setError("网络不通，请再试一次");
+      setError(t("网络不通，请再试一次"));
     } finally {
       setBusy(false);
     }
@@ -84,51 +85,51 @@ export function FollowStatusControl({ conversation, onSaved }: { conversation: C
   return (
     <div data-testid="follow-control" className="border-b border-[color:var(--wb-border)] bg-[color:var(--wb-panel)] px-4 py-2 text-xs text-[color:var(--wb-icon)]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-        <span className="font-semibold text-[color:var(--wb-text)]">跟进状态</span>
-        <select aria-label="跟进状态" value={state} onChange={(e) => setState(e.target.value as FollowState)} className={field}>
+        <span className="font-semibold text-[color:var(--wb-text)]">{t("跟进状态")}</span>
+        <select aria-label={t("跟进状态")} value={state} onChange={(e) => setState(e.target.value as FollowState)} className={field}>
           {FOLLOW_STATES.map((s) => (
             <option key={s} value={s}>
-              {FOLLOW_LABEL[s]}
+              {t(FOLLOW_LABEL[s])}
             </option>
           ))}
         </select>
         {state === "won" && (
           <input
-            aria-label="成交金额（税前，选填）"
+            aria-label={t("成交金额（税前，选填）")}
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, "").slice(0, 10))}
-            placeholder="成交金额（税前，选填）"
+            placeholder={t("成交金额（税前，选填）")}
             className={`${field} w-44`}
           />
         )}
         {state === "lost" && (
-          <select aria-label="没成的原因" value={reason} onChange={(e) => setReason(e.target.value)} className={field}>
-            <option value="">原因（选填）</option>
+          <select aria-label={t("没成的原因")} value={reason} onChange={(e) => setReason(e.target.value)} className={field}>
+            <option value="">{t("原因（选填）")}</option>
             {LOST_REASONS.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {t(r)}
               </option>
             ))}
           </select>
         )}
         <button type="button" onClick={() => void save()} disabled={busy || unchanged} className="rounded-full bg-[color:var(--cm-accent)] px-3 py-1.5 font-semibold text-white hover:bg-[color:var(--cm-accent-d)] disabled:opacity-50 sm:py-1">
-          {busy ? "保存中…" : "保存"}
+          {busy ? t("保存中…") : t("保存")}
         </button>
         {error && (
           <span role="alert" className="font-semibold text-red-700">
-            {error}
+            {t(error)}
           </span>
         )}
       </div>
       {current && (
         <p data-testid="follow-last" className="mt-1.5 text-[color:var(--wb-muted)]">
-          {staffName(current.by)} 在 {when(current.at)} 改为「{FOLLOW_LABEL[current.state]}」
-          {current.amount !== undefined ? `，成交 ${money(current.amount)}（税前）` : current.state === "won" ? "，没填金额" : ""}
-          {current.reason ? `，原因：${current.reason}` : ""}
+          {t("{name} 在 {time} 改为「{status}」", { name: t(staffName(current.by)), time: when(current.at), status: t(FOLLOW_LABEL[current.state]) })}
+          {current.amount !== undefined ? t("，成交 {amount}（税前）", { amount: money(current.amount) }) : current.state === "won" ? t("，没填金额") : ""}
+          {current.reason ? t("，原因：{reason}", { reason: t(current.reason) }) : ""}
           {log.length > 1 && (
             <button type="button" onClick={() => setShowLog((v) => !v)} className="ml-2 underline">
-              {showLog ? "收起历史" : `历史（${log.length}）`}
+              {showLog ? t("收起历史") : t("历史（{n}）", { n: log.length })}
             </button>
           )}
         </p>
@@ -137,9 +138,9 @@ export function FollowStatusControl({ conversation, onSaved }: { conversation: C
         <ul data-testid="follow-log" className="mt-1 space-y-0.5 text-[color:var(--wb-muted)]">
           {[...log].reverse().map((h) => (
             <li key={`${h.at}-${h.state}`}>
-              {when(h.at)} · {staffName(h.by)} · {FOLLOW_LABEL[h.state]}
+              {when(h.at)} · {t(staffName(h.by))} · {t(FOLLOW_LABEL[h.state])}
               {h.amount !== undefined ? ` · ${money(h.amount)}` : ""}
-              {h.reason ? ` · ${h.reason}` : ""}
+              {h.reason ? ` · ${t(h.reason)}` : ""}
             </li>
           ))}
         </ul>
@@ -170,21 +171,21 @@ export function FollowFilterBar({ list, filter, onChange, now, onSummary }: { li
   );
   return (
     <div data-testid="follow-filter" className="flex items-center gap-1.5 overflow-x-auto border-b border-[color:var(--wb-border)] px-3 py-2">
-      {chip("all", "全部")}
-      {overdue > 0 && chip("overdue", "⏰ 超期", overdue, true)}
-      {FOLLOW_STATES.map((s) => chip(s, FOLLOW_LABEL[s], count(s)))}
+      {chip("all", t("全部"))}
+      {overdue > 0 && chip("overdue", t("⏰ 超期"), overdue, true)}
+      {FOLLOW_STATES.map((s) => chip(s, t(FOLLOW_LABEL[s]), count(s)))}
       <button type="button" onClick={onSummary} className="shrink-0 rounded-full border border-[color:var(--wb-border)] px-2.5 py-1 text-xs font-semibold text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]">
-        📊 汇总
+        {t("📊 汇总")}
       </button>
     </div>
   );
 }
 
 const PERIODS = [
-  { id: "7", label: "最近 7 天", days: 7 },
-  { id: "30", label: "最近 30 天", days: 30 },
-  { id: "90", label: "最近 90 天", days: 90 },
-  { id: "all", label: "全部", days: null },
+  { id: "7", label: t("最近 7 天"), days: 7 },
+  { id: "30", label: t("最近 30 天"), days: 30 },
+  { id: "90", label: t("最近 90 天"), days: 90 },
+  { id: "all", label: t("全部"), days: null },
 ] as const;
 
 /** How many website consultations went how far, and what was sold, in a period. */
@@ -194,22 +195,22 @@ export function FollowSummaryPanel({ list, now, onClose }: { list: ConversationS
   const stats = followStats(list, days === null ? null : now - days * 24 * 60 * 60 * 1000, now);
   const rate = (n: number) => (stats.consultations ? `${Math.round((n / stats.consultations) * 100)}%` : "—");
   const rows: Array<[string, number, string]> = [
-    ["网站咨询", stats.consultations, ""],
-    ["留了联系方式", stats.leftContact, rate(stats.leftContact)],
-    ["已联系", stats.contacted, rate(stats.contacted)],
-    ["已约时间", stats.booked, rate(stats.booked)],
-    ["已到店", stats.arrived, rate(stats.arrived)],
-    ["已成交", stats.won, rate(stats.won)],
+    ["网站咨询", stats.consultations, ""], // i18n-keep
+    ["留了联系方式", stats.leftContact, rate(stats.leftContact)], // i18n-keep
+    ["已联系", stats.contacted, rate(stats.contacted)], // i18n-keep
+    ["已约时间", stats.booked, rate(stats.booked)], // i18n-keep
+    ["已到店", stats.arrived, rate(stats.arrived)], // i18n-keep
+    ["已成交", stats.won, rate(stats.won)], // i18n-keep
   ];
   return (
     <section data-testid="follow-summary" className="rounded-2xl bg-white p-4 text-sm text-ink-900 shadow-xl sm:p-5">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">跟进汇总</h2>
-          <p className="mt-1 text-xs leading-5 text-ink-600">按咨询开始的时间算，只统计网站客人的对话。已联系、已约、到店都包含走得更远的客人。</p>
+          <h2 className="text-lg font-bold">{t("跟进汇总")}</h2>
+          <p className="mt-1 text-xs leading-5 text-ink-600">{t("按咨询开始的时间算，只统计网站客人的对话。已联系、已约、到店都包含走得更远的客人。")}</p>
         </div>
         <button type="button" onClick={onClose} className="shrink-0 whitespace-nowrap rounded-full border border-ink-300 px-3 py-1.5 text-xs font-semibold hover:bg-ink-100">
-          关闭
+          {t("关闭")}
         </button>
       </header>
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -223,7 +224,7 @@ export function FollowSummaryPanel({ list, now, onClose }: { list: ConversationS
         <tbody>
           {rows.map(([label, n, pct]) => (
             <tr key={label} className="border-t border-ink-200">
-              <th className="py-2 font-medium">{label}</th>
+              <th className="py-2 font-medium">{t(label)}</th>
               <td data-testid={`stat-${label}`} className="py-2 text-right text-base font-semibold tabular-nums">
                 {n}
               </td>
@@ -231,7 +232,7 @@ export function FollowSummaryPanel({ list, now, onClose }: { list: ConversationS
             </tr>
           ))}
           <tr className="border-t-2 border-ink-900">
-            <th className="py-2 font-semibold">成交金额合计（税前）</th>
+            <th className="py-2 font-semibold">{t("成交金额合计（税前）")}</th>
             <td data-testid="stat-amount" className="py-2 text-right text-base font-bold tabular-nums">
               {money(stats.wonAmount)}
             </td>
@@ -240,9 +241,10 @@ export function FollowSummaryPanel({ list, now, onClose }: { list: ConversationS
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-5 text-ink-500">
-        没成 {stats.lost} 个
-        {stats.wonNoAmount > 0 ? `；有 ${stats.wonNoAmount} 个成交没填金额，没算进合计` : ""}
-        {stats.tests > 0 ? `；已排除 ${stats.tests} 个测试单` : ""}。
+        {t("没成 {n} 个", { n: stats.lost })}
+        {stats.wonNoAmount > 0 ? t("；有 {n} 个成交没填金额，没算进合计", { n: stats.wonNoAmount }) : ""}
+        {stats.tests > 0 ? t("；已排除 {n} 个测试单", { n: stats.tests }) : ""}
+        {t("。")}
       </p>
     </section>
   );

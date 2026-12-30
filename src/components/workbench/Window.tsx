@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { t } from "@/lib/workbench/lang";
 
 /**
  * A temporary window over the desk. ×, Esc and back all close it; when something
@@ -9,7 +10,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 export function Modal({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const typed = useRef(false);
   const stray = () => {
-    if (typed.current && !window.confirm("里面填的内容还没保存，确定关闭吗？")) return;
+    if (typed.current && !window.confirm(t("里面填的内容还没保存，确定关闭吗？"))) return;
     onClose();
   };
   const latest = useRef(stray);

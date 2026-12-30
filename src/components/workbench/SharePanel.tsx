@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { BASE_URL } from "@/lib/site-routes";
+import { dateLocale, t } from "@/lib/workbench/lang";
 import type { Conversation, ShareLink } from "@/lib/workbench/conversation-types";
 
-const when = (at: number) => new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (at: number) => new Date(at).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** The share page is on the main site: the workbench subdomain needs a staff sign-in. */
 export function shareLinkUrl(token: string): string {
@@ -38,7 +39,7 @@ export function SharePanel({
     try {
       const response = await fetch(`/api/workbench/conversations/${conversation.id}/share${token ? `?token=${encodeURIComponent(token)}` : ""}`, { method });
       const data = (await response.json().catch(() => ({}))) as { conversation?: Conversation; link?: ShareLink; message?: string };
-      if (!response.ok || !data.conversation) throw new Error(data.message || (response.status === 401 ? "登录已失效，请刷新页面" : "分享暂时用不了，请稍后再试"));
+      if (!response.ok || !data.conversation) throw new Error(data.message || (response.status === 401 ? t("登录已失效，请刷新页面") : t("分享暂时用不了，请稍后再试")));
       onChanged(data.conversation);
       if (data.link) await copy(data.link.token);
     } catch (e) {
@@ -58,16 +59,16 @@ export function SharePanel({
   }
 
   return (
-    <section aria-label="分享对话" className="mx-auto max-w-xl rounded-lg bg-white text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+    <section aria-label={t("分享对话")} className="mx-auto max-w-xl rounded-lg bg-white text-sm shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
       <header className="flex items-start justify-between gap-2 border-b border-[color:var(--wb-border)] px-4 py-3">
         <div>
-          <h2 className="text-base font-semibold text-[color:var(--wb-text)]">分享这个对话</h2>
+          <h2 className="text-base font-semibold text-[color:var(--wb-text)]">{t("分享这个对话")}</h2>
           <p className="text-xs leading-5 text-[color:var(--wb-muted)]">
-            生成一个不用登录就能看的链接，内容是现在这一刻的对话记录（之后的新消息不会出现）。链接 3 天后自动失效，也可以随时取消。
-            <b className="text-amber-800"> 链接里能看到进价、加价和客人联系方式，只发给信得过的人。</b>
+            {t("生成一个不用登录就能看的链接，内容是现在这一刻的对话记录（之后的新消息不会出现）。链接 3 天后自动失效，也可以随时取消。")}
+            <b className="text-amber-800">{" "}{t("链接里能看到进价、加价和客人联系方式，只发给信得过的人。")}</b>
           </p>
         </div>
-        <button type="button" onClick={onClose} aria-label="关闭分享" className="rounded px-2 text-lg text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
+        <button type="button" onClick={onClose} aria-label={t("关闭分享")} className="rounded px-2 text-lg text-[color:var(--wb-muted)] hover:text-[color:var(--wb-text)]">
           ×
         </button>
       </header>
@@ -76,16 +77,16 @@ export function SharePanel({
           <div key={link.token} data-testid="share-link" className="rounded-lg border border-[color:var(--wb-line)] px-3 py-2">
             <p className="break-all font-mono text-xs text-[color:var(--wb-text)]">{shareLinkUrl(link.token)}</p>
             <p className="mt-1 text-xs text-[color:var(--wb-muted)]">
-              {link.createdBy.split("@")[0]} {when(link.createdAt)} 创建 · {when(link.expiresAt)} 到期
+              {t("{who} {created} 创建 · {expires} 到期", { who: link.createdBy.split("@")[0], created: when(link.createdAt), expires: when(link.expiresAt) })}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => void copy(link.token)} className="rounded-full bg-[color:var(--cm-accent)] px-3 py-1 text-xs font-semibold text-white">
-                复制链接
+                {t("复制链接")}
               </button>
               <button type="button" disabled={busy} onClick={() => void call("DELETE", link.token)} className="rounded-full border border-[color:var(--wb-line)] px-3 py-1 text-xs text-[color:var(--wb-icon)] disabled:opacity-50">
-                取消分享
+                {t("取消分享")}
               </button>
-              {copied === link.token && <span className="text-xs text-emerald-700">已复制</span>}
+              {copied === link.token && <span className="text-xs text-emerald-700">{t("已复制")}</span>}
             </div>
           </div>
         ))}
@@ -95,11 +96,11 @@ export function SharePanel({
           onClick={() => void call("POST")}
           className="w-full rounded-full bg-[color:var(--cm-accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {busy ? "正在生成…" : links.length ? "再生成一个新链接（含最新消息）" : "生成分享链接（3 天有效）"}
+          {busy ? t("正在生成…") : links.length ? t("再生成一个新链接（含最新消息）") : t("生成分享链接（3 天有效）")}
         </button>
         {error && (
           <p role="alert" className="text-red-700">
-            {error}
+            {t(error)}
           </p>
         )}
       </div>

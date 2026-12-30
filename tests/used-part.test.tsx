@@ -55,8 +55,8 @@ describe("used part quote", () => {
 
   it("tells the customer it is used with the seller's warranty, and nothing about the yard or the cost", () => {
     const q = buildUsedQuote(found, "U-6", env)!;
-    expect(q.customerText).toContain("二手件，质保以卖家陈述为准");
-    expect(q.customerText).not.toMatch(/ABC|拆车场|90 days|1200|1280|warranty/i);
+    expect(q.customerText).toContain("used part, warranty as stated by the seller");
+    expect(q.customerText).not.toMatch(/ABC|拆车场|wrecker|90 days|1200|1280/i);
     expect(q.notes.join(" ")).toContain("质保只按卖家的说法");
   });
 

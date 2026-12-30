@@ -28,10 +28,9 @@ export interface PayView extends CustomerView {
 /** The reminder staff send with the link: no hourly rate, no costs. */
 export function reminderText(input: { number: number; vehicle: string; balanceCents: number; url: string }): string {
   const amount = `$${(input.balanceCents / 100).toFixed(2)}`;
-  const car = input.vehicle ? `（${input.vehicle}）` : "";
+  const car = input.vehicle ? ` (${input.vehicle})` : "";
   return [
-    `您好，您的车${car}已经修好了。维修单 SX-${input.number} 待付 ${amount}，可以在这里用卡付款：${input.url}`,
-    `Hi, your vehicle is ready. Repair order SX-${input.number} has ${amount} to pay — you can pay by card here: ${input.url}`,
+    `Hi, your vehicle${car} is ready. Repair order SX-${input.number} has ${amount} to pay — you can pay by card here: ${input.url}`,
     "SPEEDX AUTO",
   ].join("\n");
 }

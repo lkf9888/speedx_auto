@@ -191,7 +191,7 @@ describe("staff quotes", () => {
     );
     // 130 + 6.5 → 137 (rounded) + 25 = 162 per tire
     expect(quote.options[0]).toMatchObject({ unitPrice: 162, customerTotal: 648, costTotal: 426, profit: 222 });
-    expect(quote.customerText).toContain("每条 $162.00 × 4：$648.00");
+    expect(quote.customerText).toContain("$162.00 each × 4: $648.00");
     expect(quote.customerText).not.toMatch(/100|426|222/);
   });
 });

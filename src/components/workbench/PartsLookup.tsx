@@ -16,6 +16,7 @@ import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNu
 import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
 import { PROVINCES } from "@/lib/repair-orders/plate";
+import { t } from "@/lib/workbench/lang";
 import { lookupPlate } from "@/lib/workbench/plate-lookup";
 import { Drawer } from "./Drawer";
 
@@ -54,21 +55,21 @@ interface Answer {
 
 /** RockAuto across every part number on screen: what was found, found nothing, failed or was never asked. */
 function rockAutoTotal(results: Array<RockAutoResult | undefined>): string {
-  if (!results.length) return "没有零件号可查";
-  if (results.some((r) => r?.busy)) return "查询中…";
+  if (!results.length) return t("没有零件号可查");
+  if (results.some((r) => r?.busy)) return t("查询中…");
   const count = (test: (r: RockAutoResult) => boolean) => results.filter((r) => r && test(r)).length;
   const found = count((r) => !r.error && !!r.rows?.length);
   const none = count((r) => !r.error && !r.rows?.length);
   const failed = count((r) => !!r.error);
   const unasked = results.filter((r) => !r).length;
   return [
-    found && `${found} 个零件号有结果`,
-    none && `${none} 个无匹配`,
-    failed && `${failed} 个查询失败`,
-    unasked && `${unasked} 个未查`,
+    found && t("{n} 个零件号有结果", { n: found }),
+    none && t("{n} 个无匹配", { n: none }),
+    failed && t("{n} 个查询失败", { n: failed }),
+    unasked && t("{n} 个未查", { n: unasked }),
   ]
     .filter(Boolean)
-    .join("，");
+    .join(t("，"));
 }
 
 const YEARS = Array.from({ length: new Date().getFullYear() + 2 - 1980 }, (_, i) => String(new Date().getFullYear() + 1 - i));
@@ -76,14 +77,14 @@ const NO_CAR = { year: "", make: "", model: "" };
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
 const cleanVin = (vin: string) => vin.toUpperCase().replace(/[\s-]/g, "");
 /** speedDIAL asks its configuration questions in English. */
-const ATTRIBUTE: Record<string, string> = { EngineBase: "发动机", SubModel: "配置级别", BodyType: "车身", DriveType: "驱动方式" };
+const ATTRIBUTE: Record<string, string> = { EngineBase: t("发动机"), SubModel: t("配置级别"), BodyType: t("车身"), DriveType: t("驱动方式") };
 
 const money = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
 const CART_NOTE: Record<string, string> = {
-  part_not_found: "WorldPac 现在查不到这个零件，没有加进购物车。",
-  not_enough_stock: "库存不够这个数量，没有加进购物车。",
-  just_added: "两分钟内刚加过，请先到 speedDIAL 购物车看一眼。",
-  unauthorized: "登录已失效，请刷新页面。",
+  part_not_found: t("WorldPac 现在查不到这个零件，没有加进购物车。"),
+  not_enough_stock: t("库存不够这个数量，没有加进购物车。"),
+  just_added: t("两分钟内刚加过，请先到 speedDIAL 购物车看一眼。"),
+  unauthorized: t("登录已失效，请刷新页面。"),
 };
 
 /** Puts one part into the shop's speedDIAL cart after a confirmation. Never places an order. */
@@ -105,12 +106,12 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
       });
       const data = (await response.json().catch(() => null)) as { orderNumber?: string; error?: string } | null;
       if (response.ok && data?.orderNumber) {
-        setMessage(`已加进购物车（speedDIAL 订单 ${data.orderNumber}）`);
+        setMessage(t("已加进购物车（speedDIAL 订单 {order}）", { order: data.orderNumber }));
         return setStep("done");
       }
-      setMessage(CART_NOTE[data?.error ?? ""] ?? "没加成，请到 speedDIAL 购物车看一眼再决定要不要重试。");
+      setMessage(CART_NOTE[data?.error ?? ""] ?? t("没加成，请到 speedDIAL 购物车看一眼再决定要不要重试。"));
     } catch {
-      setMessage("网络不通。请到 speedDIAL 购物车看一眼再决定要不要重试。");
+      setMessage(t("网络不通。请到 speedDIAL 购物车看一眼再决定要不要重试。"));
     }
     setStep("idle");
   }
@@ -119,19 +120,19 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {step !== "done" && (
         <>
-          <input aria-label={`${option.partNumber} 数量`} value={qty} disabled={step === "adding"} inputMode="numeric" onChange={(e) => (setQty(e.target.value), setStep("idle"))} className={`${input} w-12 text-center`} />
+          <input aria-label={t("{part} 数量", { part: option.partNumber })} value={qty} disabled={step === "adding"} inputMode="numeric" onChange={(e) => (setQty(e.target.value), setStep("idle"))} className={`${input} w-12 text-center`} />
           {step === "confirm" ? (
             <>
               <button type="button" onClick={() => void add()} className={primary}>
-                确认加 {count} 件
+                {t("确认加 {n} 件", { n: count })}
               </button>
               <button type="button" onClick={() => setStep("idle")} className={btn}>
-                取消
+                {t("取消")}
               </button>
             </>
           ) : (
             <button type="button" disabled={!valid || step === "adding"} onClick={() => setStep("confirm")} className={btn}>
-              {step === "adding" ? "加入中…" : "加进购物车"}
+              {step === "adding" ? t("加入中…") : t("加进购物车")}
             </button>
           )}
         </>
@@ -199,7 +200,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       const now = source === "tires" ? { vin: "", plate: "", vehicle: "" } : source === "used" && typed !== answer?.vehicle ? { vin: "", plate: "", vehicle: typed } : searched;
       const held = tray.length ? trayCar : { vin: "", plate: "", vehicle: "" };
       const other = held.vin && now.vin ? held.vin !== now.vin : !!(held.vehicle && now.vehicle && held.vehicle !== now.vehicle);
-      if (other && !window.confirm(`待加清单里是 ${held.vehicle || held.vin} 的零件，这一件是 ${now.vehicle || now.vin} 的。仍然放在同一张清单？`)) return;
+      if (other && !window.confirm(t("待加清单里是 {held} 的零件，这一件是 {now} 的。仍然放在同一张清单？", { held: held.vehicle || held.vin, now: now.vehicle || now.vin }))) return;
       if (!other) setTrayCar({ vin: held.vin || now.vin, plate: held.plate || now.plate, vehicle: held.vehicle || now.vehicle });
       setTray((was) => [...was, ...lines]);
     };
@@ -221,7 +222,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     if (asked !== plateAsk.current) return;
     setPlating(false);
     if (mine !== cars.current) return;
-    if (!found.vin) return setError(found.message ?? "这个车牌没查到 VIN");
+    if (!found.vin) return setError(found.message ? t(found.message) : t("这个车牌没查到 VIN"));
     setPicked({});
     clearModel();
     setVin(found.vin);
@@ -238,12 +239,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     try {
       next = (await (await fetch(`/api/workbench/parts?${new URLSearchParams(which)}`)).json()) as Answer;
     } catch {
-      next = { message: "网络不通，请稍后再试" };
+      next = { message: t("网络不通，请稍后再试") };
     }
     if (mine !== cars.current) return;
     setIdentifying(false);
     if (since !== searches.current) return;
-    if (!next.vehicleKey) return setError(next.message ?? "没查到车型");
+    if (!next.vehicleKey) return setError(next.message ? t(next.message) : t("没查到车型"));
     setAnswer(next);
   }
 
@@ -304,11 +305,11 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     try {
       found = (await (await fetch(`/api/workbench/parts?${new URLSearchParams({ year: next.year, ...(next.make ? { make: next.make } : {}) })}`)).json()) as typeof found;
     } catch {
-      found = { message: "网络不通，请稍后再试" };
+      found = { message: t("网络不通，请稍后再试") };
     }
     if (mine !== listed.current) return;
     setListing("");
-    if (!found[kind]) return setError(found.message ?? "车型列表没读到，请重选一次年份");
+    if (!found[kind]) return setError(found.message ? t(found.message) : t("车型列表没读到，请重选一次年份"));
     setLists((was) => ({ ...was, [kind]: found[kind] }));
   }
 
@@ -334,14 +335,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     try {
       next = (await (await fetch(`/api/workbench/parts?${query}`)).json()) as Answer;
     } catch {
-      next = { message: "网络不通，请稍后再试", error: "upstream" };
+      next = { message: t("网络不通，请稍后再试"), error: "upstream" };
     }
     if (mine !== asked.current) return;
     setBusy(false);
     if (!next.vehicleKey) {
       setAnswer(null);
       setFailed(next.error ?? "upstream");
-      return setError(next.message ?? "没查到");
+      return setError(next.message ? t(next.message) : t("没查到"));
     }
     setAnswer({ ...next, position: wanted.position });
     // Westcan and Lordco get the same car and kind of part, every time; not while the car is incomplete.
@@ -353,38 +354,38 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   }
 
   const worldpac = busy
-    ? "查询中…"
+    ? t("查询中…")
     : number
-      ? "不能按零件号查"
+      ? t("不能按零件号查")
       : failed === "upstream"
-        ? "查询失败"
+        ? t("查询失败")
         : failed === "not_found"
-          ? "无匹配（车没认出）"
+          ? t("无匹配（车没认出）")
           : !answer
             ? ""
             : answer.parts
-              ? `${answer.parts.options.length} 条`
+              ? t("{n} 条", { n: answer.parts.options.length })
               : answer.questions?.length
-                ? "先补全车型"
+                ? t("先补全车型")
                 : answer.parts === null
-                  ? "无匹配"
-                  : "还没查零件";
+                  ? t("无匹配")
+                  : t("还没查零件");
   /** Why Westcan and Lordco haven't been asked, when they haven't. */
   const unasked = busy
-    ? "等 WorldPac 的零件类别"
+    ? t("等 WorldPac 的零件类别")
     : number
-      ? "不能按零件号查"
+      ? t("不能按零件号查")
       : failed
-        ? "没查（WorldPac 没查出车型）"
+        ? t("没查（WorldPac 没查出车型）")
         : answer?.questions?.length
-          ? "先补全车型"
+          ? t("先补全车型")
           : answer?.parts === null
-            ? "没查（WorldPac 没给出零件类别）"
-            : "还没查零件";
+            ? t("没查（WorldPac 没给出零件类别）")
+            : t("还没查零件");
   const numbers = number ? [number] : [...new Map((answer?.parts?.options ?? []).filter((o) => o.partNumber).map((o) => [partKey(o.partNumber), o.partNumber])).values()];
   const suppliers: Array<[SupplierName, string]> = [
     ["WorldPac", worldpac],
-    ["RockAuto", busy ? "等 WorldPac 的零件号" : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
+    ["RockAuto", busy ? t("等 WorldPac 的零件号") : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
     ...NEXPART_SUPPLIERS.map(({ id, name }): [SupplierName, string] => [name, nexpart.results[id]?.state ?? unasked]),
   ];
 
@@ -412,15 +413,15 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
         ),
         stock: (
           <>
-            <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{o.eta}</span>
-            {o.stock !== null && <span className="block text-ink-500">{o.stock} 件</span>}
+            <span className={o.local ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{t(o.eta)}</span>
+            {o.stock !== null && <span className="block text-ink-500">{t("{n} 件", { n: o.stock })}</span>}
           </>
         ),
         actions: (
           <>
             {onAdd && o.partNumber && (
               <button type="button" onClick={() => onAdd(makeLine("part", [o.brand, o.description].filter(Boolean).join(" "), o.perCar || 1, toCents(o.list ?? 0), o.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
-                加入清单
+                {t("加入清单")}
               </button>
             )}
             {o.partNumber && answer!.vehicleKey && !answer!.questions?.length && <AddToCart option={o} vehicleKey={answer!.vehicleKey} categoryCode={o.categoryCode ?? found.categoryCode} />}
@@ -447,8 +448,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
           details: <span className="block text-xs text-ink-600">{[row.category, row.description].filter(Boolean).join(" · ")}</span>,
           stock: (
             <>
-              <span className="text-ink-600">邮寄，运费另计</span>
-              {row.core > 0 && <span className="block text-ink-500">押金 ${row.core.toFixed(2)}</span>}
+              <span className="text-ink-600">{t("邮寄，运费另计")}</span>
+              {row.core > 0 && <span className="block text-ink-500">{t("押金 ${amount}", { amount: row.core.toFixed(2) })}</span>}
             </>
           ),
           actions: <RockAutoActions row={row} onAdd={onAdd} />,
@@ -469,15 +470,15 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
           details: <span className="block text-xs text-ink-600">{[p.description, p.position].filter(Boolean).join(" · ")}</span>,
           stock: (
             <>
-              <span className={p.here ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{p.here ? here : `其他分店有货${said && said !== "到货时间待确认" ? ` · ${said}` : ""}`}</span>
-              <span className="block text-ink-500">{p.here || p.other} 件</span>
+              <span className={p.here ? "text-[color:var(--cm-ok)]" : "text-ink-600"}>{p.here ? t(here) : `${t("其他分店有货")}${said && said !== "到货时间待确认" /* i18n-keep */ ? ` · ${t(said)}` : ""}`}</span>
+              <span className="block text-ink-500">{t("{n} 件", { n: p.here || p.other })}</span>
             </>
           ),
           actions: (
             <>
               {onAdd && (
                 <button type="button" onClick={() => onAdd(makeLine("part", [p.brand, p.description].filter(Boolean).join(" "), p.quantity, Math.round(p.unitCost * PARTS.otherSupplierMarkup * 100), p.partNumber))} className={`${primary} mb-1 whitespace-nowrap`}>
-                  加入清单
+                  {t("加入清单")}
                 </button>
               )}
               {p.partNumber && nexpartCart(id, name, { brand: p.brand, label: p.description, partNumber: p.partNumber, quantity: p.quantity }, p.unitCost * p.quantity)}
@@ -494,13 +495,13 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
-        <b className="text-base">🔩 查询和订购零件</b>
-        <div role="tablist" aria-label="查询类型" className="ml-2 mr-auto flex flex-wrap gap-1 whitespace-nowrap">
+        <b className="text-base">🔩 {t("查询和订购零件")}</b>
+        <div role="tablist" aria-label={t("查询类型")} className="ml-2 mr-auto flex flex-wrap gap-1 whitespace-nowrap">
           {(
             [
-              ["parts", "新零件查询"],
-              ["used", "二手零件查询"],
-              ["tires", "轮胎查询"],
+              ["parts", t("新零件查询")],
+              ["used", t("二手零件查询")],
+              ["tires", t("轮胎查询")],
             ] as const
           ).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => (setTab(id), id !== "parts" && setOpened((was) => ({ ...was, [id]: true })))} className={tab === id ? primary : btn}>
@@ -508,9 +509,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             </button>
           ))}
         </div>
-        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">查到后点“加入清单”</span>}
+        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">{t("查到后点“加入清单”")}</span>}
         {!embedded && (
-          <button type="button" onClick={onClose} aria-label="关闭零件查询" className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+          <button type="button" onClick={onClose} aria-label={t("关闭零件查询")} className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
             ×
           </button>
         )}
@@ -525,18 +526,18 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
         >
           <div className="flex w-full flex-wrap items-end gap-1">
             <label className="flex flex-col gap-0.5 text-xs text-ink-600">
-              车牌（没有 VIN 时）
+              {t("车牌（没有 VIN 时）")}
               <input value={plate} onChange={(e) => (setCar(""), dropPlate(), setPlate(e.target.value))} className={`${input} w-32 uppercase`} />
             </label>
-            <select aria-label="车牌省份" value={province} onChange={(e) => (dropPlate(), setProvince(e.target.value))} className={input}>
+            <select aria-label={t("车牌省份")} value={province} onChange={(e) => (dropPlate(), setProvince(e.target.value))} className={input}>
               {PROVINCES.map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
             <button type="button" disabled={plating || !plate.trim()} onClick={() => void byPlate()} className={primary}>
-              {plating ? "查询中…" : "按车牌查"}
+              {plating ? t("查询中…") : t("按车牌查")}
             </button>
-            {car && <span className="pb-1 text-xs text-ink-600">查到：{car}，请对照行驶证</span>}
+            {car && <span className="pb-1 text-xs text-ink-600">{t("查到：{car}，请对照行驶证", { car })}</span>}
           </div>
           <label className="flex flex-col gap-0.5 text-xs text-ink-600">
             VIN
@@ -550,16 +551,16 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                 const whole = cleanVin(e.target.value);
                 if (VIN.test(whole)) void identify({ vin: whole });
               }}
-              placeholder="17 位车架号"
+              placeholder={t("17 位车架号")}
               className={`${input} w-56 uppercase`}
             />
           </label>
-          <div role="group" aria-label="按车型查" className="flex flex-wrap items-end gap-1">
+          <div role="group" aria-label={t("按车型查")} className="flex flex-wrap items-end gap-1">
             {(
               [
-                ["year", "年份（没有 VIN 时）", YEARS, true],
-                ["make", "品牌", lists.makes, !!ymm.year],
-                ["model", "车型", lists.models, !!ymm.make],
+                ["year", t("年份（没有 VIN 时）"), YEARS, true],
+                ["make", t("品牌"), lists.makes, !!ymm.year],
+                ["model", t("车型"), lists.models, !!ymm.make],
               ] as const
             ).map(([key, label, options, ready]) => (
               <label key={key} className="flex flex-col gap-0.5 text-xs text-ink-600">
@@ -573,7 +574,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                   }}
                   className={`${input} max-w-44`}
                 >
-                  <option value="">{listing === `${key}s` ? "读取中…" : "请选"}</option>
+                  <option value="">{listing === `${key}s` ? t("读取中…") : t("请选")}</option>
                   {options.map((o) => (
                     <option key={o}>{o}</option>
                   ))}
@@ -592,7 +593,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             }}
           />
           <button type="submit" disabled={busy || (!hasCar && !isPartNumber(name))} className={primary}>
-            {busy ? "查询中…" : "查询"}
+            {busy ? t("查询中…") : t("查询")}
           </button>
         </form>
         <div className="flex flex-wrap gap-1.5">
@@ -612,12 +613,12 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
           ))}
         </div>
 
-        {identifying && <p className="text-xs text-ink-500">正在识别车型…</p>}
+        {identifying && <p className="text-xs text-ink-500">{t("正在识别车型…")}</p>}
 
         {worldpac && (
-          <ul aria-label="供应商结果" className="flex flex-wrap gap-1.5 text-xs">
+          <ul aria-label={t("供应商结果")} className="flex flex-wrap gap-1.5 text-xs">
             {suppliers.map(([name, state]) => (
-              <li key={name} className={`flex items-center gap-1 rounded-md border py-0.5 pl-0.5 pr-2 ${state.includes("失败") ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : "border-ink-200 text-ink-800"}`}>
+              <li key={name} className={`flex items-center gap-1 rounded-md border py-0.5 pl-0.5 pr-2 ${state.includes(t("失败")) ? "border-[color:var(--cm-bad)] text-[color:var(--cm-bad)]" : "border-ink-200 text-ink-800"}`}>
                 <SupplierBadge name={name} />
                 <span>{state}</span>
               </li>
@@ -633,7 +634,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
         {number && (
           <>
             <RockAutoOffers part={number} result={rock.results[partKey(number)]} onLookup={() => void rock.lookup([number], true)} onAdd={onAdd} />
-            <p className="text-xs text-ink-500">WorldPac 按零件名称查：填 VIN 或选车型，再填零件名（中英文都行，要分前后就写进名称里）。{ROCKAUTO_NOTE}</p>
+            <p className="text-xs text-ink-500">{t("WorldPac 按零件名称查：填 VIN 或选车型，再填零件名（中英文都行，要分前后就写进名称里）。")}{ROCKAUTO_NOTE}</p>
           </>
         )}
         {answer && (
@@ -650,13 +651,13 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                   }}
                   className="ml-2 text-xs font-semibold text-brand-700 underline"
                 >
-                  重选发动机 / 配置
+                  {t("重选发动机 / 配置")}
                 </button>
               )}
             </p>
             {!!answer.questions?.length && (
               <div className="rounded-lg border border-[color:var(--cm-warn)] px-3 py-2">
-                <p className="text-[color:var(--cm-warn)]">这款车的发动机 / 配置不止一种，选对了零件才准：</p>
+                <p className="text-[color:var(--cm-warn)]">{t("这款车的发动机 / 配置不止一种，选对了零件才准：")}</p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {answer.questions.map((q) => (
                     <label key={q.attribute} className="flex flex-col gap-0.5 text-xs text-ink-600">
@@ -671,7 +672,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                         }}
                         className={input}
                       >
-                        <option value="">请选</option>
+                        <option value="">{t("请选")}</option>
                         {q.options.map((o) => (
                           <option key={o}>{o}</option>
                         ))}
@@ -684,7 +685,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             {/* Until the car is complete, finding nothing means nothing: the questions above come first. */}
             {answer.parts === null && !answer.questions?.length && (
               <div>
-                <p>没找到这种零件。{answer.similar?.length ? "相近的名称：" : "换个叫法，或点“AI 分析”。"}</p>
+                <p>{t("没找到这种零件。")}{answer.similar?.length ? t("相近的名称：") : t("换个叫法，或点“AI 分析”。")}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {answer.similar?.map((part) => (
                     <button
@@ -709,30 +710,30 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
               return result && !result.busy && result.note ? (
                 <p key={id} className="flex flex-wrap items-center gap-1.5 text-xs text-ink-600">
                   <SupplierBadge name={name} />
-                  {result.note}
+                  {t(result.note)}
                 </p>
               ) : null;
             })}
-            {!!rows.length && <PartsTable caption={`${found!.name}${answer!.position === "Front" ? "（前）" : answer!.position === "Rear" ? "（后）" : ""} · 全部供应商按进价从低到高（进价是单价；RockAuto 是加币、未含运费）`} rows={rows} />}
+            {!!rows.length && <PartsTable caption={t("{name}{position} · 全部供应商按进价从低到高（进价是单价；RockAuto 是加币、未含运费）", { name: found!.name, position: answer!.position === "Front" ? t("（前）") : answer!.position === "Rear" ? t("（后）") : "" })} rows={rows} />}
             {!!rows.length && !!notAsked.length && (
               <button type="button" onClick={() => void rock.lookup(notAsked)} className={btn}>
-                再查 {Math.min(ROCKAUTO_AUTO, notAsked.length)} 个零件号的 RockAuto 价（还有 {notAsked.length} 个没查）
+                {t("再查 {n} 个零件号的 RockAuto 价（还有 {left} 个没查）", { n: Math.min(ROCKAUTO_AUTO, notAsked.length), left: notAsked.length })}
               </button>
             )}
             {!!rows.length && (
               <p className="text-xs text-ink-500">
-                {carNames.length ? `Westcan / Lordco 按 ${carNames.join("；")} 查的，加入清单按进价 × ${PARTS.otherSupplierMarkup}。` : ""}
-                自动查前 {ROCKAUTO_AUTO} 个零件号。{ROCKAUTO_NOTE}
+                {carNames.length ? t("Westcan / Lordco 按 {cars} 查的，加入清单按进价 × {markup}。", { cars: carNames.join(t("；")), markup: PARTS.otherSupplierMarkup }) : ""}
+                {t("自动查前 {n} 个零件号。", { n: ROCKAUTO_AUTO })}{ROCKAUTO_NOTE}
               </p>
             )}
           </>
         )}
         <p className="border-t border-ink-100 pt-2 text-xs text-ink-500">
-          这里只加购物车，下单请到供应商网站自己提交。
+          {t("这里只加购物车，下单请到供应商网站自己提交。")}
           <a href={ROCKAUTO_CART_URL} target="_blank" rel="noopener noreferrer" className="ml-2 font-semibold underline">
-            打开 RockAuto 购物车结账 ↗
+            {t("打开 RockAuto 购物车结账 ↗")}
           </a>
-          <span className="ml-2">供应商网站：</span>
+          <span className="ml-2">{t("供应商网站：")}</span>
           {[
             ["speedDIAL (WorldPac)", "https://speeddial.worldpac.com/"],
             ["Westcan", CART_URLS.westcan.replace("cart.php", "")],
@@ -763,9 +764,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       )}
     </>
   );
-  if (embedded) return <section aria-label="查询和订购零件" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
+  if (embedded) return <section aria-label={t("查询和订购零件")} className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">{body}</section>;
   return (
-    <Drawer label="查询和订购零件" onClose={onClose}>
+    <Drawer label={t("查询和订购零件")} onClose={onClose}>
       {body}
     </Drawer>
   );

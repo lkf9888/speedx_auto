@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 
-export type SupplierName = "WorldPac" | "RockAuto" | "Westcan" | "Lordco" | "价目表" | "Wheel Mart" | "DT";
+import { t } from "@/lib/workbench/lang";
+
+export type SupplierName = "WorldPac" | "RockAuto" | "Westcan" | "Lordco" | "价目表" | "Wheel Mart" | "DT"; // i18n-keep
 
 /** One colour per seller, so a mixed list reads at a glance. */
 const COLOURS: Record<SupplierName, string> = {
@@ -10,13 +12,13 @@ const COLOURS: Record<SupplierName, string> = {
   RockAuto: "bg-[#7e22ce]",
   Westcan: "bg-[#1d4ed8]",
   Lordco: "bg-[#15803d]",
-  价目表: "bg-[#475569]",
+  价目表: "bg-[#475569]", // i18n-keep
   "Wheel Mart": "bg-[#c2410c]",
   DT: "bg-[#0f766e]",
 };
 
 export function SupplierBadge({ name }: { name: SupplierName }) {
-  return <span className={`${COLOURS[name]} inline-block min-w-[4.5rem] rounded px-1.5 py-0.5 text-center text-[11px] font-bold leading-4 text-[#fff]`}>{name}</span>;
+  return <span className={`${COLOURS[name]} inline-block min-w-[4.5rem] rounded px-1.5 py-0.5 text-center text-[11px] font-bold leading-4 text-[#fff]`}>{t(name)}</span>;
 }
 
 export interface PartRow {
@@ -42,11 +44,11 @@ export function PartsTable({ caption, rows }: { caption: string; rows: PartRow[]
       <caption className="pb-1 text-left text-xs text-ink-600">{caption}</caption>
       <thead className="text-xs text-ink-500">
         <tr className="border-b border-ink-100">
-          <th className="py-1 font-medium">零件</th>
-          <th className="py-1 text-right font-medium">进价 ↑</th>
-          <th className="py-1 text-right font-medium">标价</th>
-          <th className="py-1 pl-3 font-medium">库存</th>
-          <th className="py-1 text-right font-medium">订购</th>
+          <th className="py-1 font-medium">{t("零件")}</th>
+          <th className="py-1 text-right font-medium">{t("进价 ↑")}</th>
+          <th className="py-1 text-right font-medium">{t("标价")}</th>
+          <th className="py-1 pl-3 font-medium">{t("库存")}</th>
+          <th className="py-1 text-right font-medium">{t("订购")}</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-ink-100">

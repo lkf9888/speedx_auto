@@ -128,8 +128,8 @@ describe("F01/F05: both sides", () => {
     // One per car becomes two; a part already listed two per car is not doubled again.
     expect([strut.quantity, strut.customerTotal]).toEqual([2, 678.16 * 2 + 384]);
     expect(shock.quantity).toBe(2);
-    expect(card.customerText).toContain("（Front，左右两边）");
-    expect(card.customerText).toContain("× 2：$1740.32");
+    expect(card.customerText).toContain("(Front, both sides)");
+    expect(card.customerText).toContain("× 2: $1740.32");
   });
 
   it("does the same on the public assistant's card", async () => {
