@@ -2,7 +2,8 @@
 
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { NEXPART_SUPPLIERS, useNexpart } from "./NexpartSupplier";
-import { AddTray, type SendLines } from "./AddTray";
+import { AddTray, type PickedHours, type SendLines } from "./AddTray";
+import { LaborCard } from "./LaborCard";
 import { PartNameInput } from "./PartNameInput";
 import { PartsTable, SupplierBadge, type PartRow, type SupplierName } from "./PartsTable";
 import { TireLookup } from "./TireLookup";
@@ -172,6 +173,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   const [tray, setTray] = useState<OrderLine[]>([]);
   /** What was typed on the used-part tab, for the tray's car and labor lookup. */
   const [used, setUsed] = useState({ vehicle: "", part: "" });
+  /** Hours chosen from the card above the results; they go to the tray. */
+  const [labor, setLabor] = useState<PickedHours | null>(null);
+  const picks = useRef(0);
   /** The car the tray's parts were picked for, taken when they were added. */
   const [trayCar, setTrayCar] = useState({ vin: "", plate: "", vehicle: "" });
   /** New parts, used parts and tires are searched apart; a tab stays mounted once opened, so switching keeps what was found. */
@@ -277,13 +281,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       const typed = used.vehicle;
       // A tire picked by size belongs to no particular car.
       const now = source === "tires" ? { vin: "", plate: "", vehicle: "" } : source === "used" && typed !== answer?.vehicle ? { vin: "", plate: "", vehicle: typed } : searched;
-      const held = tray.length ? trayCar : { vin: "", plate: "", vehicle: "" };
+      const held = tray.length || labor ? trayCar : { vin: "", plate: "", vehicle: "" };
       const other = held.vin && now.vin ? held.vin !== now.vin : !!(held.vehicle && now.vehicle && held.vehicle !== now.vehicle);
       const ordered = cleanVin(initialVin);
-      if (forOrder && VIN.test(ordered) && now.vin && now.vin !== ordered && !window.confirm(t("这张工单的车架号是 {order}，这个零件是按另一台车 {now} 查的。仍然加入清单？", { order: ordered, now: now.vehicle || now.vin }))) return;
-      if (other && !window.confirm(t("待加清单里是 {held} 的零件，这一件是 {now} 的。仍然放在同一张清单？", { held: held.vehicle || held.vin, now: now.vehicle || now.vin }))) return;
+      if (forOrder && VIN.test(ordered) && now.vin && now.vin !== ordered && !window.confirm(t("这张工单的车架号是 {order}，这个零件是按另一台车 {now} 查的。仍然加入清单？", { order: ordered, now: now.vehicle || now.vin }))) return false;
+      if (other && !window.confirm(t("待加清单里是 {held} 的零件，这一件是 {now} 的。仍然放在同一张清单？", { held: held.vehicle || held.vin, now: now.vehicle || now.vin }))) return false;
       if (!other) setTrayCar({ vin: held.vin || now.vin, plate: held.plate || now.plate, vehicle: held.vehicle || now.vehicle });
       setTray((was) => [...was, ...lines]);
+      return true;
     };
   }
   const onAdd = addFrom("parts");
@@ -788,6 +793,27 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                 </button>
               )}
             </p>
+            {!number && found && !answer.questions?.length && answer.vehicleKey && (() => {
+              const hours = new URLSearchParams({ ...(byModel ? ymm : { vin: cleanVin(vin) }), q: readPartName(name).name || found.name, hours: "1", type: found.categoryCode, ...(answer.position ? { position: answer.position } : {}) });
+              for (const [attribute, option] of Object.entries(picked)) if (option) hours.append("a", `${attribute}=${option}`);
+              return (
+                <LaborCard
+                  key={hours.toString()}
+                  query={hours.toString()}
+                  part={found.name}
+                  vehicle={answer.vehicle ?? ""}
+                  vin={VIN.test(cleanVin(vin)) ? cleanVin(vin) : ""}
+                  auto={!past}
+                  onPick={
+                    onSend
+                      ? (value, source, add) => {
+                          if (addFrom("parts")!()) setLabor({ seq: ++picks.current, hours: value, source, add });
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })()}
             {!!answer.questions?.length && (
               <div className="rounded-lg border border-[color:var(--cm-warn)] px-3 py-2">
                 <p className="text-[color:var(--cm-warn)]">{t("这款车的发动机 / 配置不止一种，选对了零件才准：")}</p>
@@ -885,13 +911,14 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       <div hidden={tab !== "tires"} className={tab === "tires" ? "flex min-h-0 flex-1 flex-col" : ""}>
         {opened.tires && <TireLookup car={[answer?.vehicle, ...(answer?.details ?? [])].filter(Boolean).join(" ")} onAdd={addFrom("tires")} />}
       </div>
-      {onSend && tray.length > 0 && (
+      {onSend && (tray.length > 0 || labor) && (
         <AddTray
           lines={tray}
           car={{ ...trayCar, part: answer?.parts?.name ?? (name.trim() || used.part) }}
           forOrder={forOrder}
           onRemove={(id) => setTray((was) => was.filter((l) => l.id !== id))}
-          onClear={() => setTray([])}
+          picked={labor}
+          onClear={() => (setTray([]), setLabor(null))}
           onSend={onSend}
         />
       )}

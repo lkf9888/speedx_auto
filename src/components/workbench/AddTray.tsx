@@ -23,8 +23,16 @@ export interface TrayCar {
 
 export type SendLines = (orderId: string, lines: OrderLine[], jobs: OrderJob[]) => void;
 
+/** Hours chosen on the parts page, above the results; `seq` tells one choice from the next. */
+export interface PickedHours {
+  seq: number;
+  hours: number;
+  source: string;
+  add: boolean;
+}
+
 /** Saved on the labor line as where its hours came from, so it stays as it is. */
-const FROM_HISTORY = "本店历史"; // i18n-keep
+export const FROM_HISTORY = "本店历史"; // i18n-keep
 const FROM_AI = "AI 估算"; // i18n-keep
 
 const NEW_CUSTOMER = { customerName: "", customerPhone: "", vehicle: "", vin: "", plate: "", odometer: "" };
@@ -37,7 +45,7 @@ async function read<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** 待加清单: what was picked on the parts page, its labor, and which order it goes to. Nothing is saved until the order is. */
-export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { lines: OrderLine[]; car: TrayCar; forOrder: string; onRemove: (id: string) => void; onClear: () => void; onSend: SendLines }) {
+export function AddTray({ lines, car, forOrder, picked, onRemove, onClear, onSend }: { lines: OrderLine[]; car: TrayCar; forOrder: string; picked?: PickedHours | null; onRemove: (id: string) => void; onClear: () => void; onSend: SendLines }) {
   const [job, setJob] = useState("");
   const [part, setPart] = useState("");
   const [hours, setHours] = useState("");
@@ -82,6 +90,14 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
     if (!add) setFolded(true);
     if (!job) setJob(`Replace ${lookup}`.trim());
   }
+
+  const applied = useRef(0);
+  useEffect(() => {
+    if (!picked || applied.current === picked.seq) return;
+    applied.current = picked.seq;
+    take(picked.hours, picked.source, picked.add);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each choice
+  }, [picked]);
 
   async function alldataTimes(args: { carId?: number; componentId?: number } = {}) {
     if (!car.vin) {
