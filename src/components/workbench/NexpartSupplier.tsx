@@ -86,6 +86,11 @@ export function useNexpart() {
     run.current++;
     setResults({});
   }, []);
+  /** Shows what a past search found; a lookup still running is dropped. */
+  const restore = useCallback((saved: Partial<Record<NexpartSupplier, NexpartResult>>) => {
+    run.current++;
+    setResults(saved);
+  }, []);
   /** Westcan, then Lordco: one at a time. */
   async function lookup(query: NexpartQuery) {
     const mine = ++run.current;
@@ -97,5 +102,5 @@ export function useNexpart() {
       setResults((was) => ({ ...was, [id]: result }));
     }
   }
-  return { results, lookup, clear };
+  return { results, lookup, clear, restore };
 }
