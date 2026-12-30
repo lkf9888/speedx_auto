@@ -4,16 +4,17 @@ import { t } from "@/lib/workbench/lang";
 
 /**
  * The Platinum nav bar: the same strip the photo booth and the GPS pages show when someone came in from
- * app.speedxauto.co. It lists only the modules the member's token grants; each link goes through that module's
- * own /auth/start, so switching never asks for another sign-in. Links only — every module still checks access itself.
+ * app.speedxauto.co, with the same entries as chebot's own pages. Of the modules it lists those the member's token
+ * grants. chebot's pages are always listed: the token does not say who may open them, chebot does. Links only.
  */
 const HOME = "https://app.speedxauto.co/";
+const PAGES: ReadonlyArray<readonly [label: string, href: string]> = [[t("首页"), HOME], [t("车辆"), `${HOME}vehicles`], [t("员工任务"), `${HOME}tasks`]];
 const SETTINGS = "https://app.speedxauto.co/account";   // chebot 设置 (account and member management), rightmost
 const MODULES: ReadonlyArray<readonly [id: string, label: string, href: string]> = [
   ["repair", "Fixdesk", "/workbench"],
-  ["photo", t("自动拍照屋"), "https://carwash.speedxrental.com/auth/start"],
-  ["gps", t("GPS 定位"), "https://gps.speedxrental.com/auth/start"],
-  ["tato", "TATO", "https://tatocar.co/auth/car-manager/start"],
+  ["photo", t("自动拍照屋"), `${HOME}m/photo`],
+  ["gps", t("GPS 定位"), `${HOME}m/gps`],
+  ["tato", "TATO", `${HOME}m/tato`],
 ];
 
 export function PlatinumNav({ mods }: { mods: readonly string[] }) {
@@ -24,7 +25,7 @@ export function PlatinumNav({ mods }: { mods: readonly string[] }) {
         <svg viewBox="8 0 54 66" width="20" height="24" aria-hidden="true"><path d="M16 8V40M46.7 27.3A18 18 0 1 0 46.7 52.7" fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" /><circle cx="35" cy="40" r="6.5" fill="#a3c7df" /></svg>
         <span className="text-base font-semibold lowercase tracking-wide">chebot</span>
       </span>
-      <a href={HOME} className={`${link} border-transparent text-[#cfd7de] hover:text-white`}>{t("首页")}</a>
+      {PAGES.map(([label, href]) => <a key={href} href={href} className={`${link} border-transparent text-[#cfd7de] hover:text-white`}>{label}</a>)}
       {MODULES.filter(([id]) => mods.includes(id)).map(([id, label, href]) => (
         <a
           key={id}
