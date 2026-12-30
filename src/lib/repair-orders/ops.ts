@@ -5,7 +5,7 @@
  * Lines are numbered from 1 as the model saw them. Safe for the browser.
  */
 import {
-  KIND_LABEL,
+  KIND_TEXT,
   LINE_KINDS,
   makeLine,
   newLineId,
@@ -106,7 +106,7 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
         const kind = (LINE_KINDS.includes(op.kind as LineKind) ? op.kind : "fee") as LineKind;
         const qty = op.qty > 0 ? Math.round(op.qty * 100) / 100 : 1;
         if (!(op.amount >= 0) && kind !== "discount") return { error: "新加的行单价不能是负数" };
-        lines.push({ ...makeLine(kind, op.description.trim() || KIND_LABEL[kind], qty, Math.abs(toCents(op.amount))), id: newLineId() });
+        lines.push({ ...makeLine(kind, op.description.trim() || KIND_TEXT[kind], qty, Math.abs(toCents(op.amount))), id: newLineId() });
         break;
       }
       case "discount_percent": {
@@ -118,12 +118,12 @@ export function applyOps(doc: OrderDoc, ops: OrderOp[]): { doc: OrderDoc } | { e
       }
       case "discount_amount":
         if (!(op.amount > 0)) return { error: "折扣金额要大于 0" };
-        lines.push(makeLine("discount", op.description.trim() || "折扣", 1, toCents(op.amount)));
+        lines.push(makeLine("discount", op.description.trim() || "Discount", 1, toCents(op.amount)));
         break;
       case "target_total_after_tax": {
         if (!(op.amount > 0)) return { error: "目标金额要大于 0" };
         // A new agreed price replaces the last one, measured on the percentages as they now stand.
-        const next = withFlatTotal({ ...doc, lines }, toCents(op.amount), op.description.trim() || "价格调整");
+        const next = withFlatTotal({ ...doc, lines }, toCents(op.amount), op.description.trim() || "Price adjustment");
         if (!next) return { error: "按现有的折扣和税，这张单降不到这个总价，请先去掉其他折扣" };
         lines = next.lines;
         break;

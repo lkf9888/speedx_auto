@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { dollars } from "@/lib/repair-orders/doc";
 import type { PayView } from "@/lib/repair-orders/payment-link";
+import { KIND_TEXT, type LineKind } from "@/lib/repair-orders/doc";
+import { englishDefault } from "@/lib/repair-orders/english";
 
-const KIND: Record<string, string> = { part: "零件 Part", labor: "工时 Labour", fee: "杂费 Fee", discount: "折扣 Discount" };
 
 type Answer = { view?: PayView; href?: string; message?: string };
 
@@ -89,8 +90,8 @@ export function CustomerPay({ token }: { token: string }) {
             <li key={i} className="flex flex-wrap items-start justify-between gap-x-3 py-2 text-sm">
               {l.job && <span className="w-full pb-1 font-semibold">{l.job}</span>}
               <span className="min-w-0 flex-1">
-                <span className="block">{l.description || KIND[l.kind]}</span>
-                <span className="text-xs text-ink-500">{KIND[l.kind]}</span>
+                <span className="block">{englishDefault(l.description) || KIND_TEXT[l.kind as LineKind]}</span>
+                <span className="text-xs text-ink-500">{KIND_TEXT[l.kind as LineKind]}</span>
               </span>
               <span className="shrink-0 tabular-nums">{dollars(l.amountCents)}</span>
             </li>

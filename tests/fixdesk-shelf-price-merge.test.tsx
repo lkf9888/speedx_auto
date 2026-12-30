@@ -290,7 +290,7 @@ describe("on screen", () => {
     await user.clear(percent());
     await user.type(percent(), "20");
     await user.tab();
-    expect(screen.getByLabelText<HTMLInputElement>("第 3 行描述").value).toBe("20% 折扣");
+    expect(screen.getByLabelText<HTMLInputElement>("第 3 行描述").value).toBe("20% discount");
     expect(screen.getByRole("button", { name: "改小计（一口价）" }).textContent).toContain("$240.00");
     await user.click(screen.getByRole("button", { name: "改小计（一口价）" }));
     const box = screen.getByLabelText("一口价（税前小计）");

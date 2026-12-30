@@ -6,6 +6,7 @@
 import { TAX } from "@/lib/pricing/rules";
 import { DEFAULT_DOC_SETTINGS } from "@/lib/workbench/doc-settings";
 import { jobGroups, lineAmount } from "./doc";
+import { englishDefault } from "./english";
 import { balanceCents, current, orderNo, paidCents, type Order } from "./order";
 import { PAY_DAYS } from "./payment-link";
 
@@ -30,7 +31,7 @@ export function billEmail(order: Order, gstNumber: string, payUrl: string, shop:
   const label = BILL_LABEL[billKind(order)];
   const { doc, totals } = current(order);
   const paid = paidCents(order.payments);
-  const lines = jobGroups(doc).flatMap(({ lines }) => lines.map((l) => `- ${l.description}${l.kind !== "labor" && l.qty !== 1 ? ` × ${l.qty}` : ""}  ${money(lineAmount(l))}`));
+  const lines = jobGroups(doc).flatMap(({ lines }) => lines.map((l) => `- ${englishDefault(l.description)}${l.kind !== "labor" && l.qty !== 1 ? ` × ${l.qty}` : ""}  ${money(lineAmount(l))}`));
   return {
     subject: `${shop.shopName} ${label.zh} ${label.en} ${orderNo(order.number)}`,
     text: [
