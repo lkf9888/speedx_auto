@@ -10,19 +10,26 @@
  * A line without gst / pst is taxed with both.
  *
  * --check only looks for an existing order. --again creates even when one is found,
- * or when there is no VIN or plate to look by. Archived orders are not searched.
+ * or when the search cannot be trusted (no VIN or plate to look by, or too many
+ * results to see them all). Archived orders are not searched.
  *
  * The key is read from the macOS Keychain (service fixdesk-agent-api, account
  * fixdesk) and is never printed. It is only ever sent to BASE, and redirects are
  * refused so it cannot follow one elsewhere. No customer details are printed.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const BASE = "https://speedxrental.com/api/agent/orders";
 const ORDER_PAGE = "https://repair.speedxrental.com/workbench?view=orders&order=";
 const AGENT = "claude";
+/** The API returns this many matches at most. */
+const PAGE = 50;
+const LOCK = join(tmpdir(), "fixdesk-agent-order.lock");
+const USAGE = "用法：node scripts/fixdesk-agent-order.mjs order.json [--check] [--again]";
 
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 const plateKey = (value) => String(value ?? "").replace(/[\s-]/g, "").toUpperCase();
@@ -41,7 +48,7 @@ async function call(send, key, url, body) {
   return data;
 }
 
-/** Returns { code, lines }: 0 done, 2 not created because of an existing order or nothing to look by. */
+/** Returns { code, lines }: 0 done, 2 not created or not checked: an existing order, or a search that cannot be trusted. */
 export async function createOrder(input, key, { send = fetch, check = false, again = false } = {}) {
   if (!Array.isArray(input?.doc?.lines) || !input.doc.lines.length) throw new Error("文件里没有明细（doc.lines）");
   const header = input.header ?? {};
@@ -51,15 +58,19 @@ export async function createOrder(input, key, { send = fetch, check = false, aga
   if (header.customerPhone || header.customerEmail) out.push("注意：这个接口不收电话和邮箱，建好后请员工在工单上补。");
 
   const found = new Map();
+  let cut = false;
   for (const [field, value] of [["vin", vin], ["plate", plate]]) {
     if (!value) continue;
     const { orders } = await call(send, key, `${BASE}?search=${encodeURIComponent(value)}`);
+    // The search also matches other fields, so a full page may hide this vehicle's older order.
+    if (orders.length >= PAGE) cut = true;
     for (const o of orders) if (o.status !== "void" && plateKey(o[field]) === value) found.set(o.id, o);
   }
   for (const o of found.values()) out.push(`已有工单 SX-${o.number}（${o.status}，${money(o.totalCents)}）`);
-  if (check) return { code: 0, lines: found.size ? out : [...out, vin || plate ? "没有找到同一车辆的工单" : "没有车架号和车牌，无法查重"] };
+  const doubt = !vin && !plate ? "没有车架号和车牌，无法查重" : cut ? "搜索结果太多，查重不完整" : "";
+  if (check) return found.size ? { code: 0, lines: out } : { code: doubt ? 2 : 0, lines: [...out, doubt || "没有找到同一车辆的工单"] };
   if (!again && found.size) return { code: 2, lines: [...out, "没有建单。确认要再开一张，加 --again。"] };
-  if (!again && !vin && !plate) return { code: 2, lines: [...out, "没有车架号和车牌，无法查重，没有建单。确认要建，加 --again。"] };
+  if (!again && doubt) return { code: 2, lines: [...out, `${doubt}，没有建单。确认要建，加 --again。`] };
 
   let order;
   try {
@@ -80,12 +91,43 @@ function keychainKey() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith("--"));
+/** A mistyped flag must not fall through to creating an order. */
+export function readArgs(args) {
+  const flags = args.filter((a) => a.startsWith("-"));
+  const files = args.filter((a) => !a.startsWith("-"));
+  if (files.length !== 1 || flags.some((f) => f !== "--check" && f !== "--again")) throw new Error(USAGE);
+  return { file: files[0], check: flags.includes("--check"), again: flags.includes("--again") };
+}
+
+/** The parser's own message would quote the file, customer and all. */
+export function readInput(file) {
   try {
-    if (!file) throw new Error("用法：node scripts/fixdesk-agent-order.mjs order.json [--check] [--again]");
-    const result = await createOrder(JSON.parse(readFileSync(file, "utf8")), keychainKey(), { check: args.includes("--check"), again: args.includes("--again") });
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error("读不了这个文件，或它不是正确的 JSON");
+  }
+}
+
+/** One run at a time on this Mac: two would both find nothing and both create. */
+async function alone(work) {
+  try {
+    mkdirSync(LOCK);
+  } catch {
+    throw new Error(`另一个建单正在进行。确认没有的话，删掉 ${LOCK} 再试。`);
+  }
+  try {
+    return await work();
+  } finally {
+    rmdirSync(LOCK);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { file, check, again } = readArgs(process.argv.slice(2));
+    const input = readInput(file);
+    const key = keychainKey();
+    const result = await alone(() => createOrder(input, key, { check, again }));
     console.log(result.lines.join("\n"));
     process.exitCode = result.code;
   } catch (error) {

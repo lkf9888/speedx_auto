@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createOrder } from "../scripts/fixdesk-agent-order.mjs";
+import { writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createOrder, readArgs, readInput } from "../scripts/fixdesk-agent-order.mjs";
 import { handleAgentOrders } from "@/lib/repair-orders/agent-api";
 import { MemoryOrderStore } from "@/lib/repair-orders/store";
 
@@ -53,5 +56,20 @@ describe("fixdesk-agent-order script", () => {
     expect((await createOrder({ ...input, header: {} }, KEY, { send })).code).toBe(2);
     await expect(createOrder(input, "wrong", { send })).rejects.toThrow("401");
     expect(await store.list({ search: "", status: "", limit: 10 })).toHaveLength(0);
+  });
+
+  it("creates nothing when the search page is full or for --check with nothing to look by", async () => {
+    const full = async () => Response.json({ orders: Array.from({ length: 50 }, (_, i) => ({ id: String(i), vin: "OTHER", status: "estimate" })) });
+    expect((await createOrder(input, KEY, { send: full })).code).toBe(2);
+    expect((await createOrder({ ...input, header: {} }, KEY, { send: full, check: true })).code).toBe(2);
+  });
+
+  it("refuses a mistyped flag and does not quote a broken file", () => {
+    expect(() => readArgs(["o.json", "--chek"])).toThrow("用法");
+    expect(() => readArgs(["o.json", "p.json"])).toThrow("用法");
+    expect(readArgs(["o.json", "--check"])).toEqual({ file: "o.json", check: true, again: false });
+    const file = join(mkdtempSync(join(tmpdir(), "fixdesk-")), "bad.json");
+    writeFileSync(file, '{"header":{"customerName":"Somebody",}}');
+    expect(() => readInput(file)).toThrow(/^读不了这个文件，或它不是正确的 JSON$/);
   });
 });
