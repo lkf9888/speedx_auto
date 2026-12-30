@@ -22,6 +22,7 @@ import {
   type CustomPricing,
   type PriceTier,
 } from "@/lib/workbench/price-tier";
+import { t, translate } from "@/lib/workbench/lang";
 import { orderLine } from "@/lib/workbench/links";
 import { supplierLabel, type StaffQuote } from "@/lib/workbench/quote";
 import { taxOn } from "@/lib/workbench/tax";
@@ -33,16 +34,24 @@ const usd = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" 
 const money = (value: number) => usd.format(value);
 const cents = (value: number) => Math.round(value * 100) / 100;
 
+/** The send window translates its title itself (the email subject is always English). */
+const SEND_TITLE = "维修报价"; // i18n-keep
+
 /** A quote at the chosen price with agreed prices applied, and the options in stock. */
 function inStock(quote: StaffQuote, tier: PriceTier, custom: CustomPricing | null | undefined, labelled: boolean) {
   const priced = withFinalPrices(atTier(quote, tier, custom));
   return priced.options.flatMap((o, i) => (quote.options[i].outOfStock ? [] : [{ key: `${quote.id}:${i}`, quote, option: o, note: labelled ? quote.vehicle : "" }]));
 }
 
-const jobName = (q: StaffQuote) => (q.kind === "tires" ? "新轮胎（含安装）" : `${q.service}${q.position ? ` · ${q.position}` : ""}`);
+/** Kept in Chinese: the name goes into the repair order. Screens translate it where they show it. */
+const jobName = (q: StaffQuote) => (q.kind === "tires" ? "新轮胎（含安装）" : `${q.service}${q.position ? ` · ${q.position}` : ""}`); // i18n-keep
+/** The customer copy is in English whatever language the screen is in. */
+const english = (text: string) => translate("en", text);
+/** "甲 · 乙": each piece is looked up on its own. */
+const dotted = (text: string, say: (part: string) => string = t) => text.split(" · ").map((part) => say(part)).join(" · ");
 /** Staff see the part number; the customer copy doesn't (it would let them shop the part elsewhere). */
 const optionName = (o: { brand: string; label: string; partNumber: string; source?: string }, withNumber = true) =>
-  [o.brand, o.label].filter(Boolean).join(" ") + (withNumber && o.partNumber ? ` #${o.partNumber}` : "") + (!withNumber && o.source === "used" ? "（二手件，质保以卖家陈述为准）" : "");
+  [o.brand, withNumber ? t(o.label) : english(o.label)].filter(Boolean).join(" ") + (withNumber && o.partNumber ? ` #${o.partNumber}` : "") + (!withNumber && o.source === "used" ? " (used part, warranty as stated by the seller)" : "");
 
 /**
  * The jobs in one reply. Cards for the same job are alternatives, not extras
@@ -108,10 +117,10 @@ export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder, prefer, cl
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       {job.options.length > 1 && (
-        <select aria-label="转成工单用哪个选项" value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-[color:var(--cm-accent)] bg-white px-2 py-1 text-xs">
+        <select aria-label={t("转成工单用哪个选项")} value={pick} onChange={(e) => setPick(e.target.value)} className="max-w-[16rem] rounded-full border border-[color:var(--cm-accent)] bg-white px-2 py-1 text-xs">
           {job.options.map((o) => (
             <option key={o.key} value={o.key}>
-              {[o.option.brand, o.option.label].filter(Boolean).join(" ") || "选项"} · {money(o.option.customerTotal)}
+              {[o.option.brand, t(o.option.label)].filter(Boolean).join(" ") || t("选项")} · {money(o.option.customerTotal)}
             </option>
           ))}
         </select>
@@ -130,7 +139,7 @@ export function QuoteOrderButton({ quotes, tier, custom, onMakeOrder, prefer, cl
         }}
         className="rounded-full border border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[color:var(--cm-accent-d)] hover:brightness-95 disabled:opacity-50"
       >
-        {making ? "正在建工单…" : "🧾 转成工单"}
+        {making ? t("正在建工单…") : t("🧾 转成工单")}
       </button>
     </div>
   );
@@ -171,31 +180,31 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
 
   // Kevin, 2026-11-14: a job with no price yet can still go out, marked 待补价.
   const pending = lines.filter((l) => !l.chosen);
-  const eta = (l: (typeof lines)[number]) => (l.chosen?.option.eta ? `（需调货，${l.chosen.option.eta}）` : "");
+  const eta = (l: (typeof lines)[number]) => (l.chosen?.option.eta ? ` (special order, ${english(l.chosen.option.eta)})` : "");
   const text = [
-    "【SPEEDX AUTO 维修报价】",
-    `车辆：${vehicle}`,
+    "SPEEDX AUTO repair quote",
+    `Vehicle: ${vehicle}`,
     ...lines.map((l, i) =>
-      l.chosen ? `${i + 1}. ${l.name}：${optionName(l.chosen.option, false)}，$${l.chosen.option.customerTotal.toFixed(2)}${eta(l)}` : `${i + 1}. ${l.name}：待补价（零件确认后补报）`,
+      l.chosen ? `${i + 1}. ${dotted(l.name, english)}: ${optionName(l.chosen.option, false)}, $${l.chosen.option.customerTotal.toFixed(2)}${eta(l)}` : `${i + 1}. ${dotted(l.name, english)}: price to follow (once the part is confirmed)`,
     ),
-    ...(discountTotal > 0 ? [`工时按 $120/h 原价，已优惠 −$${discountTotal.toFixed(2)}`] : []),
-    `${pending.length ? "已报价部分合计" : "合计"}（税前）：$${total.toFixed(2)}`,
-    `GST ${TAX.gstPercent}%：$${taxed.gst.toFixed(2)}　PST ${TAX.pstPercent}%：$${taxed.pst.toFixed(2)}`,
-    `税后${pending.length ? "合计（已报价部分）" : "合计"}：$${taxed.total.toFixed(2)}`,
-    "以上为参考价，最终以到店检查为准。",
-    `报价编号 ${priced.map((l) => l.chosen!.quote.id).join(" / ")}`,
+    ...(discountTotal > 0 ? [`Labor at our $120/h list price, you save −$${discountTotal.toFixed(2)}`] : []),
+    `${pending.length ? "Total of priced items" : "Total"} (before tax): $${total.toFixed(2)}`,
+    `GST ${TAX.gstPercent}%: $${taxed.gst.toFixed(2)}  PST ${TAX.pstPercent}%: $${taxed.pst.toFixed(2)}`,
+    `${pending.length ? "Total with tax (priced items)" : "Total with tax"}: $${taxed.total.toFixed(2)}`,
+    "Prices are estimates; the final price is confirmed after inspection at the shop.",
+    `Quote no. ${priced.map((l) => l.chosen!.quote.id).join(" / ")}`,
   ].join("\n");
   // Parts to order (Kevin, 2026-11-16): the chosen option of each job, grouped by supplier. Staff only: it carries the cost.
   const orderRows = priced.flatMap((l) => {
     const o = l.chosen!.option;
     const q = l.chosen!.quote;
-    return q.kind === "labor" && o.partNumber && o.source !== "used" && !o.outOfStock ? [{ supplier: (supplierLabel(q, o) || "供货商未知").split(" · ")[0], line: orderLine(q, o), job: l.name }] : [];
+    return q.kind === "labor" && o.partNumber && o.source !== "used" && !o.outOfStock ? [{ supplier: (supplierLabel(q, o) || "供货商未知").split(" · ")[0], line: orderLine(q, o), job: l.name }] : []; // i18n-keep
   });
   const orderText = [
-    "【订货单（内部，含进价，别发给客人）】",
-    `车辆：${vehicle}`,
-    ...[...new Set(orderRows.map((r) => r.supplier))].flatMap((supplier) => [`■ ${supplier}`, ...orderRows.filter((r) => r.supplier === supplier).map((r) => `  - ${r.job}：${r.line}`)]),
-    "（在供货商页面搜零件号、加购物车、核对后自己提交；这里不会替你下单。）",
+    t("【订货单（内部，含进价，别发给客人）】"),
+    t("车辆：{vehicle}", { vehicle }),
+    ...[...new Set(orderRows.map((r) => r.supplier))].flatMap((supplier) => [`■ ${t(supplier)}`, ...orderRows.filter((r) => r.supplier === supplier).map((r) => t("  - {job}：{line}", { job: dotted(r.job), line: t(r.line) }))]),
+    t("（在供货商页面搜零件号、加购物车、核对后自己提交；这里不会替你下单。）"),
   ].join("\n");
   const [orderCopied, setOrderCopied] = useState<"idle" | "done" | "failed">("idle");
   const [pdf, setPdf] = useState<"idle" | "making" | "failed">("idle");
@@ -261,28 +270,28 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
           <header className="px-4 py-3">
             <p className="text-base font-semibold text-ink-900">{vehicle}</p>
             <p className="mt-1 text-xs text-ink-600">
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-900">报价单 · 按{TIER_LABEL[tier]}{tier === "custom" && custom ? `（${describePricing(custom)}）` : ""}</span>
-              {pending.length ? <span className="ml-2 font-semibold text-amber-800">{pending.length} 项待补价</span> : null}
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-900">{t("报价单 · 按{tier}", { tier: t(TIER_LABEL[tier]) })}{tier === "custom" && custom ? t("（{detail}）", { detail: t(describePricing(custom)) }) : ""}</span>
+              {pending.length ? <span className="ml-2 font-semibold text-amber-800">{t("{n} 项待补价", { n: pending.length })}</span> : null}
             </p>
           </header>
           <p data-testid="quote-sheet-phone-total" className="flex items-baseline justify-between gap-3 border-t border-ink-100 bg-slate-50 px-4 py-2 text-xs text-ink-600 md:hidden">
-            <span>{pending.length ? "已报价合计" : "合计"}（税前）<b className="ml-1 text-base tabular-nums text-ink-900">{money(total)}</b></span>
-            <span>税后 <b className="tabular-nums text-ink-900">{money(taxed.total)}</b></span>
+            <span>{pending.length ? t("已报价合计") : t("合计")}{t("（税前）")}<b className="ml-1 text-base tabular-nums text-ink-900">{money(total)}</b></span>
+            <span>{t("税后")}{" "}<b className="tabular-nums text-ink-900">{money(taxed.total)}</b></span>
           </p>
           <ul className="divide-y divide-ink-100 border-t border-ink-100">
             {lines.map(({ key, name, options, chosen }) => (
               <li key={key} className="px-4 py-2.5">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-semibold text-ink-900">{name}</span>
+                  <span className="font-semibold text-ink-900">{dotted(name)}</span>
                   <span className="shrink-0 text-right text-base font-semibold tabular-nums text-ink-900">{chosen ? money(chosen.option.customerTotal) : "—"}</span>
                 </div>
                 {options.length === 0 ? (
-                  <p className="mt-0.5 font-semibold text-amber-800">待补价（WorldPac 本地和调货都没有，先不计入合计）</p>
+                  <p className="mt-0.5 font-semibold text-amber-800">{t("待补价（WorldPac 本地和调货都没有，先不计入合计）")}</p>
                 ) : (
                   <>
                     {options.length > 1 ? (
                       <select
-                        aria-label={`${name} 选哪个零件`}
+                        aria-label={t("{name} 选哪个零件", { name: dotted(name) })}
                         value={chosen?.key}
                         onChange={(e) => setPicked((p) => ({ ...p, [key]: e.target.value }))}
                         className="mt-1 block w-full min-w-0 rounded-md border border-ink-200 bg-[#fff] px-2 py-1 text-xs text-[color:var(--cm-ink)]"
@@ -290,25 +299,25 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
                         {options.map((o) => (
                           <option key={o.key} value={o.key}>
                             {o.note ? `${o.note} · ` : ""}
-                            {optionName(o.option)} · {supplierLabel(o.quote, o.option) || ""} · {money(o.option.customerTotal)}
+                            {optionName(o.option)} · {t(supplierLabel(o.quote, o.option) || "")} · {money(o.option.customerTotal)}
                           </option>
                         ))}
                       </select>
                     ) : (
-                      <p data-testid="sheet-supplier" className="mt-0.5 truncate text-xs text-ink-600">{optionName(options[0].option)} · {supplierLabel(options[0].quote, options[0].option)}</p>
+                      <p data-testid="sheet-supplier" className="mt-0.5 truncate text-xs text-ink-600">{optionName(options[0].option)} · {t(supplierLabel(options[0].quote, options[0].option))}</p>
                     )}
                     <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-3 text-xs">
                       {(() => {
                         const l = laborOf({ key, name, options, chosen });
                         return l ? (
                           <span data-testid="labor-discount" className="text-emerald-800">
-                            工时 {l.hours}h 原价 {money(l.list)} → 优惠 −{money(l.discount)}（{l.pct}% off）→ {money(l.charged)}
+                            {t("工时 {hours}h 原价 {list} → 优惠 −{discount}（{pct}% off）→ {charged}", { hours: l.hours, list: money(l.list), discount: money(l.discount), pct: l.pct, charged: money(l.charged) })}
                           </span>
                         ) : (
                           <span />
                         );
                       })()}
-                      {chosen?.option.eta && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">本地没货，调货 · {chosen.option.eta}</span>}
+                      {chosen?.option.eta && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">{t("本地没货，调货 · {eta}", { eta: t(chosen.option.eta) })}</span>}
                     </div>
                   </>
                 )}
@@ -318,27 +327,27 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
         </div>
         <aside className="flex flex-col gap-1.5 bg-[#1c2430] p-4 text-slate-100">
           <p data-testid="quote-sheet-total">
-            <span className="block text-xs text-slate-300">{pending.length ? "已报价合计" : "合计"}</span>{" "}
+            <span className="block text-xs text-slate-300">{pending.length ? t("已报价合计") : t("合计")}</span>{" "}
             <span className="text-3xl font-extrabold tabular-nums text-white">{money(total)}</span>
           </p>
-          <p className="text-[11px] text-slate-400">税前</p>
+          <p className="text-[11px] text-slate-400">{t("税前")}</p>
           <div className="mt-1 space-y-1">
             {laborCharged > 0 && (
               <>
-                <p className={kv}><span>{priced.length > withLabor.length ? "零件及其他项目" : "零件"}</span><span className="tabular-nums">{money(cents(total - laborCharged))}</span></p>
-                <p className={kv}><span>工时（$120/h 原价）</span><span className="tabular-nums">{money(laborList)}</span></p>
+                <p className={kv}><span>{priced.length > withLabor.length ? t("零件及其他项目") : t("零件")}</span><span className="tabular-nums">{money(cents(total - laborCharged))}</span></p>
+                <p className={kv}><span>{t("工时（$120/h 原价）")}</span><span className="tabular-nums">{money(laborList)}</span></p>
               </>
             )}
             {discountTotal > 0 && (
               <p data-testid="labor-discount-total" className={`${kv} font-semibold text-emerald-300!`}>
-                <span>工时优惠</span><span className="tabular-nums">−{money(discountTotal)}</span>
+                <span>{t("工时优惠")}</span><span className="tabular-nums">−{money(discountTotal)}</span>
               </p>
             )}
           </div>
           <div data-testid="quote-sheet-after-tax" className="mt-1 space-y-1 border-t border-slate-600 pt-2">
             <p className={kv}><span>GST {TAX.gstPercent}%</span><span className="tabular-nums">{money(taxed.gst)}</span></p>
             <p className={kv}><span>PST {TAX.pstPercent}%</span><span className="tabular-nums">{money(taxed.pst)}</span></p>
-            <p className={`${kv} text-white! font-bold`}><span>税后</span><span className="tabular-nums">{money(taxed.total)}</span></p>
+            <p className={`${kv} text-white! font-bold`}><span>{t("税后")}</span><span className="tabular-nums">{money(taxed.total)}</span></p>
           </div>
           <div className="mt-2 flex flex-col gap-2">
             <button
@@ -347,27 +356,27 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
               disabled={priced.length === 0}
               className="rounded-lg bg-[#f7b900] px-3 py-2 text-xs font-bold text-[#1c2430] hover:bg-[#e0a800] disabled:opacity-50"
             >
-              复制报价给客人
+              {t("复制报价给客人")}
             </button>
             {!readOnly && (
               <button type="button" onClick={() => setSending(true)} disabled={priced.length === 0} className={asideBtn}>
-                ✉ 发给客人
+                {t("✉ 发给客人")}
               </button>
             )}
             {orderRows.length > 0 && (
               <button type="button" data-testid="copy-order-list" onClick={() => void navigator.clipboard.writeText(orderText).then(() => setOrderCopied("done"), () => setOrderCopied("failed"))} className={asideBtn}>
-                复制订货单（内部，含进价）
+                {t("复制订货单（内部，含进价）")}
               </button>
             )}
             <button type="button" onClick={() => void makePdf()} disabled={priced.length === 0 || pdf === "making"} className={asideBtn}>
-              {pdf === "making" ? "正在生成 PDF…" : "下载 PDF 报价单"}
+              {pdf === "making" ? t("正在生成 PDF…") : t("下载 PDF 报价单")}
             </button>
             <button type="button" onClick={() => void makeImage()} disabled={priced.length === 0 || image === "making"} className={asideBtn}>
-              {image === "making" ? "正在生成图片…" : "下载图片报价单"}
+              {image === "making" ? t("正在生成图片…") : t("下载图片报价单")}
             </button>
             {onEditPrices && (
               <button type="button" onClick={onEditPrices} className={asideBtn}>
-                ✎ 改价
+                {t("✎ 改价")}
               </button>
             )}
             {onMakeOrder && (
@@ -385,20 +394,20 @@ export function QuoteSheetSummary({ quotes, tier, custom, onMakeOrder, to, onEdi
                 }}
                 className={`${asideBtn} border-[color:var(--cm-accent)]`}
               >
-                {making ? "正在建工单…" : "🧾 转成工单"}
+                {making ? t("正在建工单…") : t("🧾 转成工单")}
               </button>
             )}
           </div>
-          {orderCopied === "done" && <p className="text-xs text-emerald-300">订货单已复制（含进价，别发给客人）</p>}
-          {orderCopied === "failed" && <p className="text-xs text-amber-300">浏览器不让复制订货单</p>}
-          {image === "failed" && <p className="text-xs text-amber-300">图片生成失败，请再试一次</p>}
-          {pdf === "failed" && <p className="text-xs text-amber-300">PDF 生成失败，请再试一次</p>}
-          {copied === "done" && <p className="text-xs text-emerald-300">已复制（不含进价）</p>}
-          {copied === "failed" && <p className="text-xs text-amber-300">浏览器不允许复制，请手动选择下面的文字</p>}
-          <p className="mt-1 text-[11px] leading-4 text-slate-400">这是要发给客人的报价单；{onEditPrices ? "点“改价”逐项修改。" : ""}</p>
+          {orderCopied === "done" && <p className="text-xs text-emerald-300">{t("订货单已复制（含进价，别发给客人）")}</p>}
+          {orderCopied === "failed" && <p className="text-xs text-amber-300">{t("浏览器不让复制订货单")}</p>}
+          {image === "failed" && <p className="text-xs text-amber-300">{t("图片生成失败，请再试一次")}</p>}
+          {pdf === "failed" && <p className="text-xs text-amber-300">{t("PDF 生成失败，请再试一次")}</p>}
+          {copied === "done" && <p className="text-xs text-emerald-300">{t("已复制（不含进价）")}</p>}
+          {copied === "failed" && <p className="text-xs text-amber-300">{t("浏览器不允许复制，请手动选择下面的文字")}</p>}
+          <p className="mt-1 text-[11px] leading-4 text-slate-400">{t("这是要发给客人的报价单；")}{onEditPrices ? t("点“改价”逐项修改。") : ""}</p>
         </aside>
       </div>
-      {sending && <SendWindow message={{ title: "维修报价", name: to?.name ?? "", phone: to?.phone ?? "", email: to?.email ?? "", text }} onClose={() => setSending(false)} />}
+      {sending && <SendWindow message={{ title: SEND_TITLE, name: to?.name ?? "", phone: to?.phone ?? "", email: to?.email ?? "", text }} onClose={() => setSending(false)} />}
       {copied === "failed" && <pre className="mx-4 my-3 whitespace-pre-wrap rounded-lg bg-ink-50 p-3 text-xs">{text}</pre>}
     </article>
   );
@@ -471,7 +480,7 @@ export function PriceChoiceCard({
   const friend = draft.preset === "friend";
   return (
     <div data-testid="price-choice" className="ml-auto w-full max-w-xl rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[color:var(--cm-ink)]">
-      <p className="text-xs font-semibold text-sky-900">按哪个价报？{current ? `（现在按${priceLabel(current, currentPricing)}，可以重新选）` : ""}</p>
+      <p className="text-xs font-semibold text-sky-900">{t("按哪个价报？")}{current ? t("（现在按{price}，可以重新选）", { price: t(priceLabel(current, currentPricing)) }) : ""}</p>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {QUICK_TIERS.map((tier) => {
           const quick = tier as Exclude<PriceTier, "custom">;
@@ -484,8 +493,8 @@ export function PriceChoiceCard({
               onClick={() => change({ ...PRESET_PRICING[quick], laborExtraPct: draft.laborExtraPct, preset: quick })}
               className={`rounded-lg px-3 py-2 text-left disabled:opacity-50 ${draft.preset === tier ? "bg-sky-700 text-white" : "border border-sky-300 bg-white text-sky-900 hover:bg-sky-100"}`}
             >
-              <span className="block text-sm font-semibold">{TIER_LABEL[tier]}</span>
-              <span className={`mt-0.5 block text-[11px] leading-4 ${draft.preset === tier ? "text-sky-100" : "text-sky-800/80 max-sm:hidden"}`}>{TIER_HINT[tier]}</span>
+              <span className="block text-sm font-semibold">{t(TIER_LABEL[tier])}</span>
+              <span className={`mt-0.5 block text-[11px] leading-4 ${draft.preset === tier ? "text-sky-100" : "text-sky-800/80 max-sm:hidden"}`}>{t(TIER_HINT[tier])}</span>
             </button>
           );
         })}
@@ -493,9 +502,9 @@ export function PriceChoiceCard({
       <div className="mt-3 space-y-3">
         <label className="block">
           <span className="flex items-baseline justify-between text-xs font-semibold text-sky-900">
-            <span>零件加价</span>
+            <span>{t("零件加价")}</span>
             <span data-testid="parts-value" className="tabular-nums">
-              {friend ? "进价 + $100/零件号" : `${draft.partsPct}%`}
+              {friend ? t("进价 + $100/零件号") : `${draft.partsPct}%`}
             </span>
           </span>
           <input
@@ -506,18 +515,18 @@ export function PriceChoiceCard({
             step={PARTS_STEP}
             value={draft.partsPct}
             disabled={disabled}
-            aria-label="零件加价"
+            aria-label={t("零件加价")}
             onChange={(e) => change({ ...draft, partsPct: Number(e.target.value), preset: null })}
             className="mt-1 w-full accent-sky-700"
           />
           <span className="flex justify-between text-[11px] text-sky-800/80">
-            <span>0% 进价</span>
-            <span>100% 建议零售价</span>
+            <span>{t("0% 进价")}</span>
+            <span>{t("100% 建议零售价")}</span>
           </span>
         </label>
         <label className="block">
           <span className="flex items-baseline justify-between text-xs font-semibold text-sky-900">
-            <span>工时</span>
+            <span>{t("工时")}</span>
             <span data-testid="labor-value" className="tabular-nums">
               ${draft.laborRate}/h
             </span>
@@ -530,7 +539,7 @@ export function PriceChoiceCard({
             step={LABOR_STEP}
             value={draft.laborRate}
             disabled={disabled}
-            aria-label="工时单价"
+            aria-label={t("工时单价")}
             onChange={(e) => change({ ...draft, laborRate: Number(e.target.value), preset: null })}
             className="mt-1 w-full accent-sky-700"
           />
@@ -541,9 +550,9 @@ export function PriceChoiceCard({
         </label>
         <label className="block">
           <span className="flex items-baseline justify-between text-xs font-semibold text-sky-900">
-            <span>工时加时（在建议工时上加）</span>
+            <span>{t("工时加时（在建议工时上加）")}</span>
             <span data-testid="extra-value" className="tabular-nums">
-              {draft.laborExtraPct > 0 ? `+${draft.laborExtraPct}%` : "不加时"}
+              {draft.laborExtraPct > 0 ? `+${draft.laborExtraPct}%` : t("不加时")}
             </span>
           </span>
           <input
@@ -554,18 +563,18 @@ export function PriceChoiceCard({
             step={EXTRA_STEP}
             value={draft.laborExtraPct}
             disabled={disabled}
-            aria-label="工时加时"
+            aria-label={t("工时加时")}
             onChange={(e) => change({ ...draft, laborExtraPct: Number(e.target.value) })}
             className="mt-1 w-full accent-sky-700"
           />
           <span className="flex justify-between text-[11px] text-sky-800/80">
-            <span>0% 建议工时</span>
+            <span>{t("0% 建议工时")}</span>
             <span>+{EXTRA_MAX}%</span>
           </span>
         </label>
       </div>
       <div className="mt-3 flex items-center justify-end gap-3">
-        {live && <span data-testid="price-live" className="text-[11px] text-sky-800/80">已确认：调整滑块，下面的报价会自动按新价格更新</span>}
+        {live && <span data-testid="price-live" className="text-[11px] text-sky-800/80">{t("已确认：调整滑块，下面的报价会自动按新价格更新")}</span>}
         <button
           type="button"
           data-testid="price-confirm"
@@ -573,7 +582,7 @@ export function PriceChoiceCard({
           onClick={() => onChoose(choiceOf(draft))}
           className="rounded-lg bg-sky-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
         >
-          {live ? "按此价重新报价" : "确认"}
+          {live ? t("按此价重新报价") : t("确认")}
         </button>
       </div>
     </div>

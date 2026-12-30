@@ -49,7 +49,7 @@ describe("待加清单", () => {
     fireEvent.click(await screen.findByRole("button", { name: "选这张" }));
     const [orderId, lines, jobs] = onSend.mock.calls[0];
     expect(orderId).toBe("o2");
-    expect(jobs[0].title).toBe("更换 Brake Pad");
+    expect(jobs[0].title).toBe("Replace Brake Pad");
     expect(lines.map((l: { kind: string; qty: number; unitCents: number; jobId: string; source?: string }) => [l.kind, l.qty, l.unitCents, l.jobId === jobs[0].id, l.source])).toEqual([
       ["labor", 1.2, 0, true, "本店历史"],
       ["part", 1, 6250, true, undefined],

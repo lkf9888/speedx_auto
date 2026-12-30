@@ -76,7 +76,7 @@ describe("review fixes", () => {
   it("the copy for the customer says how many tires the price is for", async () => {
     const { customerText } = await import("@/lib/workbench/customer-text");
     const patch = quotes((await runWorkbenchTool(api, "get_shop_service_price", { service: "tire_repair", tire_kind: "standard", tire_count: 3 }, () => "W-6", null)).events)[0];
-    expect(customerText(patch)).toContain("每条 $20.00 × 3：$60.00");
+    expect(customerText(patch)).toContain("$20.00 each × 3: $60.00");
   });
 
   it("a follow-up offer on an inspection applies to inspections only", async () => {

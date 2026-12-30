@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { makeLine, totalsOf } from "@/lib/repair-orders/doc";
 import type { Order } from "@/lib/repair-orders/order";
 import { buildOrderPage, type OrderPdfKind } from "@/lib/repair-orders/order-pdf";
+import { t } from "@/lib/workbench/lang";
 import { DEFAULT_DOC_SETTINGS, MAX_LOGO_CHARS, type DocSettings } from "@/lib/workbench/doc-settings";
 
 const API = "/api/workbench/settings/documents";
@@ -43,7 +44,7 @@ function Preview({ settings, kind }: { settings: DocSettings; kind: OrderPdfKind
     holder.current?.replaceChildren(page);
   }, [settings, kind]);
   // The page is 794 × 1122; the box is that at 62%.
-  return <div ref={holder} data-testid="doc-preview" aria-label="单据预览" className="h-[696px] w-[492px] overflow-hidden border border-ink-200 shadow" />;
+  return <div ref={holder} data-testid="doc-preview" aria-label={t("单据预览")} className="h-[696px] w-[492px] overflow-hidden border border-ink-200 shadow" />;
 }
 
 export function OrderSettings() {
@@ -64,24 +65,24 @@ export function OrderSettings() {
         if (answer.settings) {
           setForm(answer.settings);
           setCanEdit(!!answer.canEdit);
-        } else setError(answer.message ?? "没读到设置");
+        } else setError(answer.message ?? t("没读到设置"));
       })
-      .catch(() => live && setError("网络不通，请稍后再试"));
+      .catch(() => live && setError(t("网络不通，请稍后再试")));
     return () => {
       live = false;
     };
   }, []);
 
-  if (!form) return <p className="px-4 py-10 text-center text-ink-500">{error || "读取中…"}</p>;
+  if (!form) return <p className="px-4 py-10 text-center text-ink-500">{error ? t(error) : t("读取中…")}</p>;
   const set = (patch: Partial<DocSettings>) => (setForm({ ...form, ...patch }), setDirty(true), setNotice(""), setError(""));
 
   async function pickLogo(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!/^image\/(png|jpeg)$/.test(file.type)) return setError("Logo 只能用 PNG 或 JPG 图片");
+    if (!/^image\/(png|jpeg)$/.test(file.type)) return setError(t("Logo 只能用 PNG 或 JPG 图片"));
     const logo = await shrink(file).catch(() => "");
-    if (!logo || logo.length > MAX_LOGO_CHARS) return setError("这张图片用不了，请换一张小一点的");
+    if (!logo || logo.length > MAX_LOGO_CHARS) return setError(t("这张图片用不了，请换一张小一点的"));
     set({ logo });
   }
 
@@ -90,12 +91,12 @@ export function OrderSettings() {
     setError("");
     const answer = (await fetch(API, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) })
       .then((r) => r.json())
-      .catch(() => ({ message: "网络不通，请稍后再试" }))) as { settings?: DocSettings; message?: string };
+      .catch(() => ({ message: t("网络不通，请稍后再试") }))) as { settings?: DocSettings; message?: string };
     setBusy(false);
-    if (!answer.settings) return setError(answer.message ?? "没存上");
+    if (!answer.settings) return setError(answer.message ?? t("没存上"));
     setForm(answer.settings);
     setDirty(false);
-    setNotice("已保存，之后生成的报价单、发票和收据都用这套内容。");
+    setNotice(t("已保存，之后生成的报价单、发票和收据都用这套内容。"));
   }
 
   const input = (key: keyof DocSettings, label: string, rows = 0) => (
@@ -112,39 +113,39 @@ export function OrderSettings() {
   return (
     <div className="flex flex-col gap-6 p-4 xl:flex-row" data-unsaved={dirty || undefined}>
       <div className="max-w-xl flex-1 space-y-3">
-        <h3 className="text-base font-semibold">工单设置 · 收据和发票上显示什么</h3>
-        {!canEdit && <p className="text-xs text-ink-500">只有老板账号能修改。</p>}
+        <h3 className="text-base font-semibold">{t("工单设置 · 收据和发票上显示什么")}</h3>
+        {!canEdit && <p className="text-xs text-ink-500">{t("只有老板账号能修改。")}</p>}
         <div>
           <span className="text-xs text-ink-600">Logo</span>
           <div className="mt-1 flex flex-wrap items-center gap-3">
             {/* A data URL from this shop's own upload, or the built-in file: nothing for next/image to optimise. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={form.logo || "/workbench/logo-invoice.png"} alt="当前 logo" className="h-12 max-w-48 rounded border border-ink-100 object-contain p-1" />
+            <img src={form.logo || "/workbench/logo-invoice.png"} alt={t("当前 logo")} className="h-12 max-w-48 rounded border border-ink-100 object-contain p-1" />
             <label className={`${btn} cursor-pointer ${canEdit ? "" : "pointer-events-none opacity-40"}`}>
-              上传 logo
+              {t("上传 logo")}
               <input type="file" accept="image/png,image/jpeg" disabled={!canEdit} onChange={(e) => void pickLogo(e)} className="sr-only" />
             </label>
             {form.logo && (
               <button type="button" disabled={!canEdit} onClick={() => set({ logo: "" })} className={btn}>
-                换回默认
+                {t("换回默认")}
               </button>
             )}
           </div>
         </div>
-        {input("shopName", "店名（公司名）")}
+        {input("shopName", t("店名（公司名）"))}
         <div className="grid gap-2 sm:grid-cols-2">
-          {input("addressLine1", "地址第一行")}
-          {input("addressLine2", "地址第二行")}
-          {input("phone", "电话")}
-          {input("email", "邮箱")}
+          {input("addressLine1", t("地址第一行"))}
+          {input("addressLine2", t("地址第二行"))}
+          {input("phone", t("电话"))}
+          {input("email", t("邮箱"))}
         </div>
-        {input("gstNumber", "GST/HST 号（空着就用服务器里设的）")}
-        {input("thanks", "感谢语")}
-        {input("warranty", "保修条款", 3)}
-        {input("disclaimer", "免责声明", 6)}
+        {input("gstNumber", t("GST/HST 号（空着就用服务器里设的）"))}
+        {input("thanks", t("感谢语"))}
+        {input("warranty", t("保修条款"), 3)}
+        {input("disclaimer", t("免责声明"), 6)}
         {error && (
           <p role="alert" className="text-[color:var(--cm-bad)]">
-            {error}
+            {t(error)}
           </p>
         )}
         {notice && (
@@ -155,10 +156,10 @@ export function OrderSettings() {
         {canEdit && (
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
-              {busy ? "保存中…" : "保存"}
+              {busy ? t("保存中…") : t("保存")}
             </button>
             <button type="button" disabled={busy} onClick={() => set({ ...DEFAULT_DOC_SETTINGS })} className={btn}>
-              填回默认内容
+              {t("填回默认内容")}
             </button>
           </div>
         )}
@@ -167,10 +168,10 @@ export function OrderSettings() {
         <div className="flex gap-1.5">
           {(["receipt", "invoice", "estimate"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={kind === k ? primary : btn}>
-              {{ receipt: "收据", invoice: "发票", estimate: "报价单" }[k]}
+              {{ receipt: t("收据"), invoice: t("发票"), estimate: t("报价单") }[k]}
             </button>
           ))}
-          <span className="self-center text-xs text-ink-500">预览（示例数据）</span>
+          <span className="self-center text-xs text-ink-500">{t("预览（示例数据）")}</span>
         </div>
         <Preview settings={form} kind={kind} />
       </div>

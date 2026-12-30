@@ -1,3 +1,4 @@
+import { LangRoot } from "@/components/workbench/LangRoot";
 import { SharedConversationView } from "@/components/workbench/SharedConversationView";
 import { getShareStore } from "@/lib/workbench/shares";
 
@@ -25,5 +26,9 @@ export default async function SharePage({ params }: Props) {
     return <Gone text="暂时打不开，请稍后再试。" />;
   }
   if (!shared) return <Gone text="这个分享链接已经过期或被取消了。需要的话请让店里重新发一个。" />;
-  return <SharedConversationView shared={shared} />;
+  return (
+    <LangRoot>
+      <SharedConversationView shared={shared} />
+    </LangRoot>
+  );
 }

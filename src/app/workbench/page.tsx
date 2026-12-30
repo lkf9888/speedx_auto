@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { LangRoot, SignInNotice } from "@/components/workbench/LangRoot";
 import { PlatinumNav } from "@/components/workbench/PlatinumNav";
 import { ViewOnly } from "@/components/workbench/ViewOnly";
 import { Workbench } from "@/components/workbench/Workbench";
@@ -14,22 +15,19 @@ export default async function WorkbenchPage() {
     // One sign-in page: /workbench/auth/start takes the browser to chebot and back.
     if (carManagerEnabled() && carManagerConfig()?.appUrl) redirect("/workbench/auth/start");
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-3 px-6 text-center">
-        <h1 className="text-xl font-bold">Fixdesk</h1>
-        <p className="text-sm leading-6 text-ink-600">
-          请从网站的“员工登录 → Fixdesk”进入，用店里的员工账号登录后再打开这个页面。
-        </p>
-      </main>
+      <LangRoot>
+        <SignInNotice />
+      </LangRoot>
     );
   }
   const workbench = <Workbench email={user.email} isOwner={user.role === "owner"} />;
   // Came in from Platinum (account token): show the shared platform nav bar above the workbench.
-  if (user.via !== "account" || !user.mods) return workbench;
+  if (user.via !== "account" || !user.mods) return <LangRoot>{workbench}</LangRoot>;
   return (
-    <>
+    <LangRoot>
       <PlatinumNav mods={user.mods} />
       {user.viewOnly && <ViewOnly />}
       {workbench}
-    </>
+    </LangRoot>
   );
 }

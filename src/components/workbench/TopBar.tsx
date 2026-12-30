@@ -1,14 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { t } from "@/lib/workbench/lang";
+import { LangSelect } from "./LangRoot";
 import { go, leaveOk, type View } from "./route";
 
 const TABS: Array<[View, string]> = [
-  ["chat", "对话"],
-  ["orders", "工单"],
-  ["customers", "客户"],
-  ["parts", "零件"],
-  ["settings", "设置"],
+  ["chat", "对话"], // i18n-keep
+  ["orders", "工单"], // i18n-keep
+  ["customers", "客户"], // i18n-keep
+  ["parts", "零件"], // i18n-keep
+  ["settings", "设置"], // i18n-keep
 ];
 
 /** The same five entries on every page; everything less frequent is under 设置. */
@@ -24,10 +26,11 @@ export function TopBar({ view, status, theme }: { view: View; status: ReactNode;
           onClick={() => leaveOk() && go({ view: key, win: "", vin: "", forOrder: "", customer: "", tab: "" })}
           className={`rounded-full px-3 py-1.5 text-sm font-semibold sm:px-5 ${view === key ? "bg-[color:var(--cm-accent)] text-white" : "text-[color:var(--wb-icon)] hover:bg-[color:var(--wb-hover)]"}`}
         >
-          {label}
+          {t(label)}
         </button>
       ))}
       <div className="ml-auto flex items-center gap-1.5">
+        <LangSelect />
         {status}
         {theme}
       </div>

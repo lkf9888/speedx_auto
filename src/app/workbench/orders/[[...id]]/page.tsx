@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { LangRoot } from "@/components/workbench/LangRoot";
 import { OrderDesk } from "@/components/workbench/OrderDesk";
 import { PlatinumNav } from "@/components/workbench/PlatinumNav";
 import { ViewOnly } from "@/components/workbench/ViewOnly";
@@ -14,10 +15,10 @@ export default async function OrdersPage({ params }: { params: Promise<{ id?: st
   const { id = [] } = await params;
   if (id.length > 1) notFound();
   return (
-    <>
+    <LangRoot>
       {user.via === "account" && user.mods && <PlatinumNav mods={user.mods} />}
       {user.viewOnly && <ViewOnly />}
       <OrderDesk me={user.email} openId={id[0] ?? null} isOwner={user.role === "owner"} />
-    </>
+    </LangRoot>
   );
 }

@@ -2,6 +2,8 @@
 
 import { useRef, type ClipboardEvent } from "react";
 
+import { t } from "@/lib/workbench/lang";
+
 /** A tire size as three locked boxes: width / aspect R rim, or diameter x width R rim for off-road tires. */
 export interface TireSizeValue {
   flotation: boolean;
@@ -32,8 +34,8 @@ export function TireSizeInput({ value, onChange }: { value: TireSizeValue; onCha
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   const { flotation, parts } = value;
   const fields = flotation
-    ? ([["外径", 2, "33"], ["胎宽", 5, "12.50"], ["轮毂直径", 2, "18"]] as const)
-    : ([["胎宽", 3, "225"], ["扁平比", 2, "65"], ["轮毂直径", 2, "17"]] as const);
+    ? ([[t("外径"), 2, "33"], [t("胎宽"), 5, "12.50"], [t("轮毂直径"), 2, "18"]] as const)
+    : ([[t("胎宽"), 3, "225"], [t("扁平比"), 2, "65"], [t("轮毂直径"), 2, "17"]] as const);
 
   function type(i: number, raw: string) {
     const decimal = flotation && i === 1;
@@ -53,8 +55,8 @@ export function TireSizeInput({ value, onChange }: { value: TireSizeValue; onCha
   }
 
   return (
-    <div role="group" aria-label="轮胎尺寸" className="flex flex-col gap-0.5 text-xs text-ink-600">
-      <span>轮胎尺寸</span>
+    <div role="group" aria-label={t("轮胎尺寸")} className="flex flex-col gap-0.5 text-xs text-ink-600">
+      <span>{t("轮胎尺寸")}</span>
       <div className="flex items-center gap-1">
         {fields.map(([label, max, example], i) => (
           <span key={label} className="flex items-center gap-1">
@@ -76,7 +78,7 @@ export function TireSizeInput({ value, onChange }: { value: TireSizeValue; onCha
           </span>
         ))}
         <button type="button" aria-pressed={flotation} onClick={() => onChange({ flotation: !flotation, parts: ["", "", ""] })} className="ml-1 rounded-full border border-ink-200 px-2 py-0.5 text-xs text-ink-600 hover:border-brand-400 aria-pressed:border-ink-900 aria-pressed:text-ink-900">
-          越野规格
+          {t("越野规格")}
         </button>
       </div>
     </div>

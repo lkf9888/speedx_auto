@@ -42,7 +42,7 @@ describe("final prices", () => {
     expect(first.profit).toBeCloseTo(520 - (87.7 + 6.5) * 4, 2);
     expect(second.originalTotal).toBeNull();
     const text = finalCustomerText(quote);
-    expect(text).toContain("每条 $130.00 × 4：$520.00");
+    expect(text).toContain("$130.00 each × 4: $520.00");
     expect(text).not.toContain("584");
   });
 });

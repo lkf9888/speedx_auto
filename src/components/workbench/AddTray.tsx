@@ -7,6 +7,7 @@ import type { HoursSuggestion } from "@/lib/repair-orders/labor";
 import type { OrderSummary } from "@/lib/repair-orders/order";
 import { orderNo, STATUS_LABEL } from "@/lib/repair-orders/order";
 import { LABOR } from "@/lib/pricing/rules";
+import { t } from "@/lib/workbench/lang";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
 const primary = "rounded-full bg-ink-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-40";
@@ -22,12 +23,16 @@ export interface TrayCar {
 
 export type SendLines = (orderId: string, lines: OrderLine[], jobs: OrderJob[]) => void;
 
+/** Saved on the labor line as where its hours came from, so it stays as it is. */
+const FROM_HISTORY = "本店历史"; // i18n-keep
+const FROM_AI = "AI 估算"; // i18n-keep
+
 const NEW_CUSTOMER = { customerName: "", customerPhone: "", vehicle: "", vin: "", plate: "", odometer: "" };
 
 async function read<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const data = (await response.json().catch(() => null)) as (T & { message?: string }) | null;
-  if (!response.ok || !data) throw new Error(data?.message ?? "出错了，请稍后再试");
+  if (!response.ok || !data) throw new Error(data?.message ? t(data.message) : t("出错了，请稍后再试"));
   return data;
 }
 
@@ -75,13 +80,13 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
     setSource(from);
     // Picking the job time closes the lists; add-ons leave them open for the next one.
     if (!add) setFolded(true);
-    if (!job) setJob(`更换 ${lookup}`.trim());
+    if (!job) setJob(`Replace ${lookup}`.trim());
   }
 
   async function alldataTimes(args: { carId?: number; componentId?: number } = {}) {
     if (!car.vin) {
       setBusy(false);
-      return setNotes((n) => [...n, "ALLDATA 按 VIN 查工时：先用 VIN 或车牌查车。"]);
+      return setNotes((n) => [...n, t("ALLDATA 按 VIN 查工时：先用 VIN 或车牌查车。")]);
     }
     const mine = asked.current;
     setBusy(true);
@@ -91,8 +96,8 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       setAlldata(found);
     } catch (e) {
       if (mine !== asked.current) return;
-      const text = bridgeErrorText(e);
-      setNotes((n) => [...n, /unknown operation/.test(String((e as Error).message)) ? "ALLDATA 扩展要更新到 1.6.0 才能查工时。" : `ALLDATA：${text}`]);
+      const text = t(bridgeErrorText(e));
+      setNotes((n) => [...n, /unknown operation/.test(String((e as Error).message)) ? t("ALLDATA 扩展要更新到 1.6.0 才能查工时。") : t("ALLDATA：{message}", { message: text })]);
     }
     setBusy(false);
   }
@@ -111,7 +116,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       setPast(data.suggestions ?? []);
     } catch (e) {
       if (mine !== asked.current) return;
-      setNotes((n) => [...n, `本店历史：${(e as Error).message}`]);
+      setNotes((n) => [...n, t("本店历史：{message}", { message: (e as Error).message })]);
     }
     await alldataTimes();
   }
@@ -125,7 +130,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       setGuess(found);
     } catch (e) {
       if (mine !== asked.current) return;
-      setNotes((n) => [...n, `AI：${(e as Error).message}`]);
+      setNotes((n) => [...n, t("AI：{message}", { message: (e as Error).message })]);
     }
     setBusy(false);
   }
@@ -176,7 +181,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       const data = await read<{ order: { id: string } }>("/api/workbench/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ header, doc: { lines: [] }, note: "零件查询新建" }),
+        body: JSON.stringify({ header, doc: { lines: [] }, note: "零件查询新建" }), // i18n-keep
       });
       if (alive.current) latest.current(data.order.id);
     } catch (e) {
@@ -190,18 +195,18 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
     <li key={key} className="flex items-center justify-between gap-2">
       <span className="min-w-0 truncate text-ink-600">{label}</span>
       <button type="button" onClick={() => take(value, from, add)} className={`${btn} whitespace-nowrap`}>
-        {add ? "+" : "采用 "}
+        {add ? "+" : t("采用 ")}
         {value} h
       </button>
     </li>
   );
 
   return (
-    <section aria-label="待加清单" className="max-h-[55%] space-y-2 overflow-y-auto border-t border-ink-200 bg-ink-50 px-4 py-3 text-xs">
+    <section aria-label={t("待加清单")} className="max-h-[55%] space-y-2 overflow-y-auto border-t border-ink-200 bg-ink-50 px-4 py-3 text-xs">
       <div className="flex items-center justify-between">
-        <b className="text-sm">待加清单</b>
+        <b className="text-sm">{t("待加清单")}</b>
         <button type="button" onClick={onClear} className="text-ink-500 underline">
-          清空
+          {t("清空")}
         </button>
       </div>
       <ul className="space-y-1">
@@ -212,7 +217,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
             </span>
             <span className="whitespace-nowrap">
               {dollars(lineAmount(l))}
-              <button type="button" aria-label={`从清单去掉 ${l.description}`} onClick={() => onRemove(l.id)} className="ml-2 text-ink-500">
+              <button type="button" aria-label={t("从清单去掉 {name}", { name: l.description })} onClick={() => onRemove(l.id)} className="ml-2 text-ink-500">
                 ×
               </button>
             </span>
@@ -221,42 +226,42 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       </ul>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-0.5 text-ink-600">
-          查工时的零件名
+          {t("查工时的零件名")}
           <input value={part || car.part} onChange={(e) => setPart(e.target.value)} className={`${input} w-40`} />
         </label>
         <button type="button" disabled={!lookup || busy} onClick={() => void lookupHours()} className={btn}>
-          {busy ? "查询中…" : "查工时"}
+          {busy ? t("查询中…") : t("查工时")}
         </button>
         <label className="flex flex-col gap-0.5 text-ink-600">
-          工时项目
-          <input value={job} onChange={(e) => setJob(e.target.value)} placeholder={lookup ? `更换 ${lookup}` : "维修项目"} className={`${input} w-48`} />
+          {t("工时项目")}
+          <input value={job} onChange={(e) => setJob(e.target.value)} placeholder={lookup ? t("更换 {part}", { part: lookup }) : t("维修项目")} className={`${input} w-48`} />
         </label>
         <label className="flex flex-col gap-0.5 text-ink-600">
-          小时
+          {t("小时")}
           <input value={hours} inputMode="decimal" onChange={(e) => (setHours(e.target.value), setSource(""))} className={`${input} w-16`} />
         </label>
         <label className="flex flex-col gap-0.5 text-ink-600">
-          工时费 $/h
-          <input value={rate} inputMode="decimal" onChange={(e) => setRate(e.target.value)} placeholder={`按工单（${LABOR.walkInRate}）`} className={`${input} w-28`} />
+          {t("工时费 $/h")}
+          <input value={rate} inputMode="decimal" onChange={(e) => setRate(e.target.value)} placeholder={t("按工单（{rate}）", { rate: LABOR.walkInRate })} className={`${input} w-28`} />
         </label>
       </div>
-      {(!hoursOk || !rateOk) && <p role="alert" className="text-[color:var(--cm-bad)]">小时和工时费要大于 0，最多两位小数。</p>}
+      {(!hoursOk || !rateOk) && <p role="alert" className="text-[color:var(--cm-bad)]">{t("小时和工时费要大于 0，最多两位小数。")}</p>}
       {folded && (
         <button type="button" onClick={() => setFolded(false)} className={btn}>
-          展开工时列表（可加加项）
+          {t("展开工时列表（可加加项）")}
         </button>
       )}
       <div hidden={folded} className="space-y-2">
         {past && (
           <div>
-            <p className="font-semibold">本店历史{past.length ? "" : "：没有同类工时"}</p>
-            <ul className="space-y-1">{past.map((s) => suggestion(`${s.sameCar}${s.hours}`, `${s.sameCar ? "同车型" : "其他车型"} · ${s.text}（${s.count} 次）`, s.hours, "本店历史"))}</ul>
+            <p className="font-semibold">{t("本店历史")}{past.length ? "" : t("：没有同类工时")}</p>
+            <ul className="space-y-1">{past.map((s) => suggestion(`${s.sameCar}${s.hours}`, t("{kind} · {text}（{count} 次）", { kind: s.sameCar ? t("同车型") : t("其他车型"), text: s.text, count: s.count }), s.hours, FROM_HISTORY))}</ul>
           </div>
         )}
-        {alldata?.status === "no_vehicle" && <p>ALLDATA 认不出这个 VIN。</p>}
+        {alldata?.status === "no_vehicle" && <p>{t("ALLDATA 认不出这个 VIN。")}</p>}
         {alldata?.status === "need_car" && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span>ALLDATA 要选具体车型：</span>
+            <span>{t("ALLDATA 要选具体车型：")}</span>
             {alldata.cars.map((c) => (
               <button key={c.carId} type="button" onClick={() => void alldataTimes({ carId: c.carId })} className={btn}>
                 {c.description}
@@ -266,27 +271,27 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
         )}
         {alldata?.status === "ok" && (
           <div className="space-y-1">
-            <p className="font-semibold">ALLDATA 标准工时 · {alldata.vehicle}</p>
+            <p className="font-semibold">{t("ALLDATA 标准工时 · {vehicle}", { vehicle: alldata.vehicle })}</p>
             <div className="flex flex-wrap items-center gap-1.5">
               {alldata.components.map((c) => (
                 <button key={c.id} type="button" aria-pressed={c.id === alldata.componentId} onClick={() => void alldataTimes({ carId: alldata.carId, componentId: c.id })} className={c.id === alldata.componentId ? primary : btn}>
                   {c.name}
                 </button>
               ))}
-              {!alldata.components.length && <span>没有找到“{lookup}”，换个英文零件名。</span>}
+              {!alldata.components.length && <span>{t("没有找到“{part}”，换个英文零件名。", { part: lookup })}</span>}
             </div>
-            {alldata.operations && <ul className="space-y-1">{alldata.operations.map((o, i) => suggestion(`${i}`, `${o.addOn ? "加项 · " : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
-            {alldata.operations?.length === 0 && <p>ALLDATA 这个零件没有工时。</p>}
+            {alldata.operations && <ul className="space-y-1">{alldata.operations.map((o, i) => suggestion(`${i}`, `${o.addOn ? t("加项 · ") : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
+            {alldata.operations?.length === 0 && <p>{t("ALLDATA 这个零件没有工时。")}</p>}
           </div>
         )}
         {past && !busy && (
           <button type="button" onClick={() => void estimate()} className={btn}>
-            AI 估一下
+            {t("AI 估一下")}
           </button>
         )}
         {guess && (
           <ul>
-            {suggestion("ai", `AI 估算，未核实 · ${guess.note}`, guess.hours, "AI 估算")}
+            {suggestion("ai", t("AI 估算，未核实 · {note}", { note: guess.note }), guess.hours, FROM_AI)}
           </ul>
         )}
       </div>
@@ -298,11 +303,11 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
       <div className="flex flex-wrap items-center gap-2 border-t border-ink-200 pt-2">
         {forOrder && (
           <button type="button" disabled={!ready} onClick={() => send(forOrder)} className={primary}>
-            加回这张工单
+            {t("加回这张工单")}
           </button>
         )}
         <button type="button" disabled={!ready} onClick={() => setPick("existing")} className={forOrder ? btn : primary}>
-          加到现有工单
+          {t("加到现有工单")}
         </button>
         <button
           type="button"
@@ -310,36 +315,36 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
           onClick={() => (setPick("new"), setHeader((was) => ({ ...was, vehicle: was.vehicle || car.vehicle, vin: was.vin || car.vin, plate: was.plate || car.plate })))}
           className={btn}
         >
-          新建工单
+          {t("新建工单")}
         </button>
-        <span className="text-ink-500">加进去后在工单里核对，点保存才生效。</span>
+        <span className="text-ink-500">{t("加进去后在工单里核对，点保存才生效。")}</span>
       </div>
       {pick === "existing" && (
         <div className="space-y-1">
-          <input aria-label="搜索工单" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="车牌 / 客户 / VIN / 单号" className={`${input} w-full`} />
+          <input aria-label={t("搜索工单")} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("车牌 / 客户 / VIN / 单号")} className={`${input} w-full`} />
           <ul className="space-y-1">
             {orders?.map((o) => {
               const other = car.vin && o.vin && o.vin.toUpperCase() !== car.vin;
               return (
                 <li key={o.id} className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate">
-                    {orderNo(o.number)} · {o.customerName || "未填客户"} · {o.vehicle || "未填车辆"} {o.plate} · {STATUS_LABEL[o.status]}
-                    {other && <span className="ml-1 text-[color:var(--cm-bad)]">车不一致（VIN 不同）</span>}
-                    {car.vin && o.vin.toUpperCase() === car.vin && <span className="ml-1 text-[color:var(--cm-ok)]">VIN 一致</span>}
+                    {orderNo(o.number)} · {o.customerName || t("未填客户")} · {o.vehicle || t("未填车辆")} {o.plate} · {t(STATUS_LABEL[o.status])}
+                    {other && <span className="ml-1 text-[color:var(--cm-bad)]">{t("车不一致（VIN 不同）")}</span>}
+                    {car.vin && o.vin.toUpperCase() === car.vin && <span className="ml-1 text-[color:var(--cm-ok)]">{t("VIN 一致")}</span>}
                   </span>
                   <button type="button" disabled={!ready} onClick={() => send(o.id)} className={`${btn} whitespace-nowrap`}>
-                    {other ? "仍然加到这张" : "选这张"}
+                    {other ? t("仍然加到这张") : t("选这张")}
                   </button>
                 </li>
               );
             })}
           </ul>
-          {orders?.length === 0 && <p>没有进行中的工单符合。</p>}
+          {orders?.length === 0 && <p>{t("没有进行中的工单符合。")}</p>}
         </div>
       )}
       {pick === "new" && (
         <form
-          aria-label="新建工单"
+          aria-label={t("新建工单")}
           onSubmit={(e) => {
             e.preventDefault();
             void create();
@@ -348,12 +353,12 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
         >
           {(
             [
-              ["customerName", "客户姓名"],
-              ["customerPhone", "电话"],
-              ["vehicle", "车辆"],
+              ["customerName", t("客户姓名")],
+              ["customerPhone", t("电话")],
+              ["vehicle", t("车辆")],
               ["vin", "VIN"],
-              ["plate", "车牌"],
-              ["odometer", "里程"],
+              ["plate", t("车牌")],
+              ["odometer", t("里程")],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex flex-col gap-0.5 text-ink-600">
@@ -362,9 +367,9 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
             </label>
           ))}
           <button type="submit" disabled={!ready} className={primary}>
-            创建工单
+            {t("创建工单")}
           </button>
-          <span className="w-full text-ink-500">老客户可以在打开的工单里从客户记录选。</span>
+          <span className="w-full text-ink-500">{t("老客户可以在打开的工单里从客户记录选。")}</span>
         </form>
       )}
       {error && (

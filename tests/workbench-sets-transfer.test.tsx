@@ -107,8 +107,8 @@ describe("the quote sheet", () => {
     await userEvent.click(screen.getByRole("button", { name: "复制报价给客人" }));
     const text = writeText.mock.calls[0][0];
     expect(text).toContain("$961.88");
-    expect(text).toContain("Brake Rotor R&R · Rear：待补价");
-    expect(text).toContain("已报价部分合计（税前）：$961.88");
+    expect(text).toContain("Brake Rotor R&R · Rear: price to follow");
+    expect(text).toContain("Total of priced items (before tax): $961.88");
     expect(text).not.toMatch(/PFL|PFR|342/);
   });
 });

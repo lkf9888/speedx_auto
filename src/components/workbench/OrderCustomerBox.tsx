@@ -6,6 +6,7 @@ import { phoneKey, type CustomerRecord, type Vehicle } from "@/lib/repair-orders
 import { dollars } from "@/lib/repair-orders/doc";
 import { orderNo, readHeader, STATUS_LABEL, type OrderHeader, type OrderSummary } from "@/lib/repair-orders/order";
 import { PROVINCES } from "@/lib/repair-orders/plate";
+import { t } from "@/lib/workbench/lang";
 import { lookupPlate } from "@/lib/workbench/plate-lookup";
 
 const btn = "rounded-full border border-ink-300 px-3 py-1 text-xs font-semibold text-ink-800 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40";
@@ -24,9 +25,9 @@ interface Answer {
 async function call(url: string, body?: unknown, signal?: AbortSignal): Promise<Answer> {
   try {
     const response = await fetch(url, body === undefined ? { signal } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-    return (await response.json().catch(() => ({ message: "没成功，请再试" }))) as Answer;
+    return (await response.json().catch(() => ({ message: t("没成功，请再试") }))) as Answer;
   } catch {
-    return { message: "网络不通，请稍后再试" };
+    return { message: t("网络不通，请稍后再试") };
   }
 }
 
@@ -78,13 +79,13 @@ function VehiclePicker({ cars, chosen, onChoose }: { cars: Vehicle[]; chosen: st
   const shown = cars.filter((v) => words.every((w) => `${v.description} ${v.plate} ${v.vin}`.toLowerCase().includes(w) || bare(v.plate).includes(bare(w))));
   return (
     <div className="space-y-1" data-testid="vehicle-picker">
-      {cars.length > 6 && <input aria-label="筛选车辆" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`共 ${cars.length} 辆，输入车牌、VIN 或车型筛选`} className={`${input} w-full`} />}
+      {cars.length > 6 && <input aria-label={t("筛选车辆")} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("共 {n} 辆，输入车牌、VIN 或车型筛选", { n: cars.length })} className={`${input} w-full`} />}
       <ul className="max-h-56 divide-y divide-ink-100 overflow-y-auto rounded-lg border border-ink-100">
-        {shown.length === 0 && <li className="px-3 py-2 text-ink-500">没有符合的车辆。</li>}
+        {shown.length === 0 && <li className="px-3 py-2 text-ink-500">{t("没有符合的车辆。")}</li>}
         {shown.map((v) => (
           <li key={v.id}>
             <button type="button" aria-current={v.id === chosen || undefined} onClick={() => onChoose(v)} className={`w-full px-3 py-1.5 text-left hover:bg-slate-50 ${v.id === chosen ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
-              <span className="font-semibold">{v.plate || "无车牌"}</span>
+              <span className="font-semibold">{v.plate || t("无车牌")}</span>
               <span className="ml-2 text-xs text-ink-600">{[v.description, v.vin].filter(Boolean).join(" · ")}</span>
             </button>
           </li>
@@ -189,7 +190,7 @@ export function OrderCustomerBox({
     const answer = await call(`/api/workbench/customers?search=${encodeURIComponent(q)}`);
     if (mine !== searches.current) return;
     setFound(answer.customers ?? null);
-    setError(answer.customers ? "" : (answer.message ?? "没查到"));
+    setError(answer.customers ? "" : (answer.message ?? t("没查到")));
   }
   const runNow = useRef(run);
   useEffect(() => {
@@ -286,14 +287,14 @@ export function OrderCustomerBox({
     const now = fresh?.vehicles.find((v) => v.id === car.id);
     if (!now || now.plate) {
       setBusy(false);
-      return setError(now?.plate ? `这辆车刚记上了车牌 ${now.plate}，请刷新后核对` : "没读到这辆车，请再试");
+      return setError(now?.plate ? t("这辆车刚记上了车牌 {plate}，请刷新后核对", { plate: now.plate }) : t("没读到这辆车，请再试"));
     }
     car = now;
     const answer = await call("/api/workbench/customers", { id: customer!.id, vehicleId: car.id, vehicle: { description: car.description || form.description, plate: form.plate, vin: car.vin || form.vin, odometer: car.odometer } });
     setBusy(false);
     const saved = answer.customer;
-    if (!saved) return setError(answer.message ?? "没存上");
-    if (identityNow.current !== clickedOn) return setError("车牌已补上；单子上的客户或车辆已经换了，没有套用");
+    if (!saved) return setError(answer.message ?? t("没存上"));
+    if (identityNow.current !== clickedOn) return setError(t("车牌已补上；单子上的客户或车辆已经换了，没有套用"));
     pick(saved, saved.vehicles.find((v) => v.id === car.id) ?? null);
   }
 
@@ -308,7 +309,7 @@ export function OrderCustomerBox({
       const found = await alreadyThere();
       if (!found) {
         setBusy(false);
-        return setError("没查成有没有重复记录，请再点一次保存");
+        return setError(t("没查成有没有重复记录，请再点一次保存"));
       }
       if (found.length) {
         setBusy(false);
@@ -337,8 +338,8 @@ export function OrderCustomerBox({
     });
     setBusy(false);
     const saved = answer.customer;
-    if (!saved) return setError(answer.message ?? "没存上");
-    if (identityNow.current !== clickedOn) return setError("客户资料已存；单子上的客户或车辆已经换了，没有套用");
+    if (!saved) return setError(answer.message ?? t("没存上"));
+    if (identityNow.current !== clickedOn) return setError(t("客户资料已存；单子上的客户或车辆已经换了，没有套用"));
     const carId = saved.savedVehicleId ?? (mode === "new" ? "" : vehicleId);
     pick(saved, saved.vehicles.find((v) => v.id === carId) ?? null);
   }
@@ -354,11 +355,11 @@ export function OrderCustomerBox({
     // Cancelled, another form, or a newer lookup: this answer is about a car no longer on screen.
     if (asked !== lookup.current) return;
     setDecoding(false);
-    if (!answer.description) return setError(answer.message ?? "没查到");
+    if (!answer.description) return setError(answer.message ?? t("没查到"));
     // Staff typed while waiting: what they typed stays.
-    if (formNow.current.vin !== before.vin || formNow.current.description !== before.description) return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
+    if (formNow.current.vin !== before.vin || formNow.current.description !== before.description) return setNotice(t("查询期间内容改过，结果没有套用，需要时再查一次"));
     setForm((f) => ({ ...f, vin: answer.vin ?? f.vin, description: answer.description! }));
-    setNotice(answer.warning ?? "");
+    setNotice(t(answer.warning ?? ""));
   }
 
   async function decodeByPlate() {
@@ -371,17 +372,17 @@ export function OrderCustomerBox({
     const answer = await lookupPlate(before.plate, province);
     if (asked !== lookup.current) return;
     setPlating(false);
-    if (answer.message || (!answer.vin && !answer.description)) return setError(answer.message ?? "没查到");
+    if (answer.message || (!answer.vin && !answer.description)) return setError(answer.message ?? t("没查到"));
     const now = formNow.current;
     if (now.plate !== before.plate || now.vin !== before.vin || now.description !== before.description)
-      return setNotice("查询期间内容改过，结果没有套用，需要时再查一次");
+      return setNotice(t("查询期间内容改过，结果没有套用，需要时再查一次"));
     // What the lookup lacks stays only when it is this same saved car: never another car's VIN on this plate.
     const sameCar = mode === "fix" && !!vehicle && bare(vehicle.plate) === bare(before.plate);
     const vin = answer.vin || (sameCar ? before.vin : "");
     const description = answer.description || (sameCar ? before.description : "");
     setForm((f) => ({ ...f, vin, description }));
-    const cleared = [before.vin && !vin && "VIN", before.description && !description && "车型"].filter(Boolean).join("和");
-    setNotice([answer.warning, cleared && `原来填的${cleared}可能是另一辆车的，已清掉`].filter(Boolean).join("；"));
+    const cleared = [before.vin && !vin && "VIN", before.description && !description && t("车型")].filter(Boolean).join(t("和"));
+    setNotice([answer.warning && t(answer.warning), cleared && t("原来填的{fields}可能是另一辆车的，已清掉", { fields: cleared })].filter(Boolean).join(t("；")));
   }
 
   const field = (key: "name" | "phone" | "email" | "address" | "pstNumber" | "rate" | "notes" | "description" | "plate" | "vin", label: string, wide = false) => (
@@ -405,37 +406,37 @@ export function OrderCustomerBox({
             <b>{customer.name || customer.phone}</b>
             {customer.name && customer.phone && <span className="ml-2 text-ink-600">{customer.phone}</span>}
             {vehicle && <span className="ml-2 text-ink-600">· {carName(vehicle)}</span>}
-            <span className="ml-2 text-xs text-ink-500">{customer.vehicles.length} 辆车</span>
+            <span className="ml-2 text-xs text-ink-500">{t("{n} 辆车", { n: customer.vehicles.length })}</span>
             {(customer.pstExempt || customer.gstExempt) && (
               <span className="ml-2 rounded-full bg-[color:var(--cm-warn-bg)] px-2 py-0.5 text-xs text-[color:var(--cm-warn)]">
-                免 {[customer.gstExempt && "GST", customer.pstExempt && "PST"].filter(Boolean).join("、")}
+                {t("免 {taxes}", { taxes: [customer.gstExempt && "GST", customer.pstExempt && "PST"].filter(Boolean).join(t("、")) })}
                 {customer.pstNumber && ` · ${customer.pstNumber}`}
               </span>
             )}
-            {customer.laborRateCents !== null && <span className="ml-2 text-xs text-ink-500">工价 {dollars(customer.laborRateCents)}/h</span>}
+            {customer.laborRateCents !== null && <span className="ml-2 text-xs text-ink-500">{t("工价 {rate}/h", { rate: dollars(customer.laborRateCents) })}</span>}
             {customer.notes && <span className="block text-xs text-ink-500">{customer.notes}</span>}
           </p>
           {!locked && (
             <span className="flex flex-wrap items-center gap-1.5">
               {vehicle && customer.vehicles.length > 1 && (
                 <button type="button" onClick={() => (setMode(""), setPicking(picking ? "" : identity))} className={btn}>
-                  换车辆
+                  {t("换车辆")}
                 </button>
               )}
               <button type="button" onClick={() => open("car")} className={btn}>
-                + 新增一辆车
+                {t("+ 新增一辆车")}
               </button>
               {vehicle && (
                 <button type="button" onClick={() => open("fix")} className={btn}>
-                  改这辆车
+                  {t("改这辆车")}
                 </button>
               )}
               <button type="button" onClick={() => open("edit")} className={btn}>
-                改客户资料
+                {t("改客户资料")}
               </button>
               {!inBook && (
                 <button type="button" onClick={() => (dropLookup(), setError(""), setMode(""), setPicking(""), onClear())} className={btn}>
-                  {directory === undefined ? "换客户" : "← 全部客户"}
+                  {directory === undefined ? t("换客户") : t("← 全部客户")}
                 </button>
               )}
             </span>
@@ -445,14 +446,14 @@ export function OrderCustomerBox({
         !locked && !inBook && (
           <form onSubmit={find} className="flex flex-wrap gap-2">
             <label htmlFor="customer-search" className="sr-only">
-              找客户和车辆
+              {t("找客户和车辆")}
             </label>
-            <input id="customer-search" autoComplete="off" value={search} onChange={(e) => type(e.target.value)} placeholder="车牌、VIN、电话或姓名" className={`${input} min-w-0 flex-1`} />
+            <input id="customer-search" autoComplete="off" value={search} onChange={(e) => type(e.target.value)} placeholder={t("车牌、VIN、电话或姓名")} className={`${input} min-w-0 flex-1`} />
             <button type="submit" disabled={busy || !search.trim()} className={primary}>
-              找客户
+              {t("找客户")}
             </button>
             <button type="button" onClick={() => open("new")} className={btn}>
-              + 新客户
+              {t("+ 新客户")}
             </button>
           </form>
         )
@@ -464,14 +465,14 @@ export function OrderCustomerBox({
 
       {!inBook && !customer && (found ?? (search.trim() ? null : directory)) && (
         <ul className="max-h-80 divide-y divide-ink-100 overflow-y-auto rounded-lg border border-ink-100">
-          {(found ?? directory!).length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
+          {(found ?? directory!).length === 0 && <li className="px-3 py-2 text-ink-500">{t("没有找到。点“+ 新客户”。")}</li>}
           {(found ?? directory!).map((c) => {
             const matched = carsMatching(c.vehicles, search).slice(0, 3);
             return (
               <li key={c.id}>
                 <button type="button" onClick={() => pick(c, c.vehicles.length === 1 && !directory ? c.vehicles[0] : null)} className="w-full px-3 py-2 text-left hover:bg-slate-50">
                   <b>{c.name || c.phone}</b>
-                  <span className="ml-2 text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : `${c.vehicles.length} 辆车`].filter(Boolean).join(" · ")}</span>
+                  <span className="ml-2 text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : t("{n} 辆车", { n: c.vehicles.length })].filter(Boolean).join(" · ")}</span>
                 </button>
                 {/* Searched by plate or VIN: that car is one click away. */}
                 {c.vehicles.length > 1 &&
@@ -489,28 +490,28 @@ export function OrderCustomerBox({
       {mode && !locked && (
         <div className="space-y-2 border-t border-ink-100 pt-2" onInput={inBook ? (e) => (e.currentTarget.dataset.unsaved = "1") : undefined}>
           <p className="text-xs font-semibold text-ink-800">
-            {mode === "new" && "新客户"}
-            {mode === "edit" && "改客户资料（不动任何车辆；以前存好的工单不变）"}
-            {mode === "fix" && "改这辆车的记录。如果客人开来的是另一辆车，请取消后点“+ 新增一辆车”"}
-            {mode === "car" && `新增一辆车，原有的 ${customer?.vehicles.length ?? 0} 辆保留`}
+            {mode === "new" && t("新客户")}
+            {mode === "edit" && t("改客户资料（不动任何车辆；以前存好的工单不变）")}
+            {mode === "fix" && t("改这辆车的记录。如果客人开来的是另一辆车，请取消后点“+ 新增一辆车”")}
+            {mode === "car" && t("新增一辆车，原有的 {n} 辆保留", { n: customer?.vehicles.length ?? 0 })}
           </p>
           <div className="grid gap-2 sm:grid-cols-4">
-            {(mode === "new" || mode === "edit") && field("name", "客户 / 公司名")}
-            {(mode === "new" || mode === "edit") && field("phone", "电话")}
+            {(mode === "new" || mode === "edit") && field("name", t("客户 / 公司名"))}
+            {(mode === "new" || mode === "edit") && field("phone", t("电话"))}
             {mode !== "edit" && (
               <>
             <div className="flex items-end gap-1 sm:col-span-2">
               <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-600">
-                车牌
+                {t("车牌")}
                 <input value={form.plate} onChange={(e) => (dropLookup(), setError(""), setForm({ ...form, plate: e.target.value }))} className={`${input} w-full`} />
               </label>
-              <select aria-label="车牌省份" value={province} onChange={(e) => (dropLookup(), setProvince(e.target.value))} className={`${input} shrink-0`}>
+              <select aria-label={t("车牌省份")} value={province} onChange={(e) => (dropLookup(), setProvince(e.target.value))} className={`${input} shrink-0`}>
                 {PROVINCES.map((p) => (
                   <option key={p}>{p}</option>
                 ))}
               </select>
               <button type="button" disabled={plating || busy || !form.plate.trim()} onClick={() => void decodeByPlate()} className={`${btn} shrink-0`}>
-                {plating ? "查询中…" : "按车牌查"}
+                {plating ? t("查询中…") : t("按车牌查")}
               </button>
             </div>
             <div className="flex items-end gap-1 sm:col-span-2">
@@ -519,64 +520,64 @@ export function OrderCustomerBox({
                 <input value={form.vin} onChange={(e) => (dropLookup(), setError(""), setForm({ ...form, vin: e.target.value }))} className={`${input} w-full`} />
               </label>
               <button type="button" disabled={decoding || busy || !form.vin.trim()} onClick={() => void decode()} className={`${btn} shrink-0`}>
-                {decoding ? "查询中…" : "查车型"}
+                {decoding ? t("查询中…") : t("查车型")}
               </button>
             </div>
-            {field("description", "车型（年 品牌 型号 发动机）", true)}
+            {field("description", t("车型（年 品牌 型号 发动机）"), true)}
               </>
             )}
           </div>
           {(mode === "new" || mode === "edit") && (
             <details open={mode === "edit"}>
-              <summary className="cursor-pointer text-xs text-ink-600">更多：邮箱、地址、PST、工价</summary>
+              <summary className="cursor-pointer text-xs text-ink-600">{t("更多：邮箱、地址、PST、工价")}</summary>
               <div className="mt-2 grid gap-2 sm:grid-cols-4">
-                {field("email", "邮箱", true)}
-                {field("address", "地址", true)}
-                {field("pstNumber", "PST 号")}
-                {field("rate", "这个客户的工价 $/h")}
-                {field("notes", "客户备注", true)}
+                {field("email", t("邮箱"), true)}
+                {field("address", t("地址"), true)}
+                {field("pstNumber", t("PST 号"))}
+                {field("rate", t("这个客户的工价 $/h"))}
+                {field("notes", t("客户备注"), true)}
                 <span className="flex items-center gap-3 sm:col-span-4">
-                  {exempt("gstExempt", "不收 GST")}
-                  {exempt("pstExempt", "不收 PST")}
+                  {exempt("gstExempt", t("不收 GST"))}
+                  {exempt("pstExempt", t("不收 PST"))}
                 </span>
               </div>
             </details>
           )}
           {twin && mode === "car" && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-[color:var(--cm-warn)]">
-              这位客户已经有同车牌或 VIN 的车：{carName(twin)}
+              {t("这位客户已经有同车牌或 VIN 的车：{car}", { car: carName(twin) })}
               {!twin.plate && form.plate.trim() && !customer!.vehicles.some((v) => bare(v.plate) === bare(form.plate)) && (
                 <button type="button" disabled={busy} onClick={() => void fillPlate(twin)} className={primary}>
-                  把车牌 {form.plate.trim().toUpperCase()} 补到这辆车
+                  {t("把车牌 {plate} 补到这辆车", { plate: form.plate.trim().toUpperCase() })}
                 </button>
               )}
               <button type="button" onClick={() => pick(customer!, twin)} className={btn}>
-                用这辆
+                {t("用这辆")}
               </button>
               <button type="button" disabled={busy} onClick={() => void save(true)} className={btn}>
-                仍然新增
+                {t("仍然新增")}
               </button>
             </p>
           )}
           {mode === "new" && dupes?.of === contact && (
             <div role="alert" className="space-y-1 text-[color:var(--cm-warn)]">
-              <p>电话或邮箱已经有记录，是不是这位？</p>
+              <p>{t("电话或邮箱已经有记录，是不是这位？")}</p>
               {dupes.found.map((c) => (
                 <button key={c.id} type="button" onClick={() => (setDupes(null), pick(c, c.vehicles.length === 1 ? c.vehicles[0] : null))} className={`${btn} mr-2`}>
-                  用 {[c.name, c.phone, c.email].filter(Boolean).join(" · ")}
+                  {t("用 {who}", { who: [c.name, c.phone, c.email].filter(Boolean).join(" · ") })}
                 </button>
               ))}
               <button type="button" disabled={busy} onClick={() => (setDupes(null), void save(true))} className={btn}>
-                仍然新建
+                {t("仍然新建")}
               </button>
             </div>
           )}
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void save()} className={primary}>
-              {busy ? "保存中…" : mode === "fix" || mode === "car" ? "存车辆" : "存客户资料"}
+              {busy ? t("保存中…") : mode === "fix" || mode === "car" ? t("存车辆") : t("存客户资料")}
             </button>
             <button type="button" onClick={() => (dropLookup(), setMode(""), startNew && !customer && onClear())} className={btn}>
-              取消
+              {t("取消")}
             </button>
           </div>
         </div>
@@ -588,7 +589,7 @@ export function OrderCustomerBox({
       )}
       {error && (
         <p role="alert" className="text-[color:var(--cm-bad)]">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>
@@ -633,7 +634,7 @@ export function CustomerBook({
     void call("/api/workbench/customers?all=1").then((answer) => {
       if (!live) return;
       if (answer.customers) setAll(answer.customers);
-      else setError(answer.message ?? "没读到客户");
+      else setError(answer.message ?? t("没读到客户"));
     });
     return () => {
       live = false;
@@ -646,13 +647,13 @@ export function CustomerBook({
   const shown = (all ?? []).filter((c) => inBookSearch(c, find));
   const facts = customer
     ? [
-        ["电话", customer.phone],
-        ["邮箱", customer.email],
-        ["地址", customer.address],
-        ["PST 号", customer.pstNumber],
-        ["免税", [customer.gstExempt && "GST", customer.pstExempt && "PST"].filter(Boolean).join("、")],
-        ["工价", customer.laborRateCents === null ? "" : `${dollars(customer.laborRateCents)}/h`],
-        ["备注", customer.notes],
+        ["电话", customer.phone], // i18n-keep
+        ["邮箱", customer.email], // i18n-keep
+        ["地址", customer.address], // i18n-keep
+        ["PST 号", customer.pstNumber], // i18n-keep
+        ["免税", [customer.gstExempt && "GST", customer.pstExempt && "PST"].filter(Boolean).join(t("、"))], // i18n-keep
+        ["工价", customer.laborRateCents === null ? "" : `${dollars(customer.laborRateCents)}/h`], // i18n-keep
+        ["备注", customer.notes], // i18n-keep
       ].filter(([, value]) => value)
     : [];
 
@@ -662,17 +663,17 @@ export function CustomerBook({
     setBusy(true);
     setError("");
     const header = headerFor(readHeader({}), customer!, car);
-    const answer = (await call("/api/workbench/orders", { header, doc: { lines: [] }, note: "从客户页开单", source: "desk" })) as Answer & { order?: { id: string } };
+    const answer = (await call("/api/workbench/orders", { header, doc: { lines: [] }, note: "从客户页开单", source: "desk" })) as Answer & { order?: { id: string } }; // i18n-keep
     setBusy(false);
-    if (!answer.order) return setError(answer.message ?? "没建成工单，请再试");
+    if (!answer.order) return setError(answer.message ?? t("没建成工单，请再试"));
     onOpenOrder!(answer.order.id);
   }
 
   async function remove(car: Vehicle | null) {
     const from = customer!;
     const question = car
-      ? `删除车辆「${carName(car)}」？历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。`
-      : `删除客户 ${from.name || from.phone}？名下车辆一起从列表里消失，历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。`;
+      ? t("删除车辆「{car}」？历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。", { car: carName(car) })
+      : t("删除客户 {name}？名下车辆一起从列表里消失，历史工单保留。30 天内可以在「设置 → 删除记录」里恢复。", { name: from.name || from.phone });
     if (!window.confirm(question)) return;
     setBusy(true);
     setError("");
@@ -680,12 +681,12 @@ export function CustomerBook({
     const answer = await call("/api/workbench/customers", car ? { action: "delete_vehicle", id: from.id, vehicleId: car.id } : { action: "delete", id: from.id });
     setBusy(false);
     const record = answer.customer;
-    if (!record) return setError(answer.message ?? "没删成功，请再试");
+    if (!record) return setError(answer.message ?? t("没删成功，请再试"));
     // The car being moved may be the one just deleted: never let that turn into a merge.
     setMoving(null);
     setAll((was) => (was ?? []).flatMap((c) => (c.id !== record.id ? [c] : car ? [record] : [])));
     setPicked({ customer: "", vehicle: "" });
-    setDone(car ? "车辆已删除。" : "客户已删除。");
+    setDone(car ? t("车辆已删除。") : t("客户已删除。"));
     if (!car) choose("");
   }
 
@@ -693,10 +694,10 @@ export function CustomerBook({
     const from = customer!;
     const car = from.vehicles.find((v) => v.id === moving!.vehicle);
     if (moving!.vehicle && !car) return setMoving(null);
-    const exempt = [from.gstExempt && !to.gstExempt && "GST", from.pstExempt && !to.pstExempt && "PST"].filter(Boolean).join("、");
+    const exempt = [from.gstExempt && !to.gstExempt && "GST", from.pstExempt && !to.pstExempt && "PST"].filter(Boolean).join(t("、"));
     const question = car
-      ? `把「${[carName(car), car.plate].filter(Boolean).join(" ")}」从 ${from.name || from.phone} 换到 ${to.name || to.phone} 名下？这辆车的历史工单一起过去，单上印的名字不变。`
-      : `把 ${from.name || from.phone} 合并到 ${to.name || to.phone}？车辆和工单全部过去，空着的联系方式用旧记录补上，旧记录停用。不能一键撤销。${exempt ? `\n注意：旧记录免 ${exempt}，保留的记录不免。` : ""}`;
+      ? t("把「{car}」从 {from} 换到 {to} 名下？这辆车的历史工单一起过去，单上印的名字不变。", { car: [carName(car), car.plate].filter(Boolean).join(" "), from: from.name || from.phone, to: to.name || to.phone })
+      : `${t("把 {from} 合并到 {to}？车辆和工单全部过去，空着的联系方式用旧记录补上，旧记录停用。不能一键撤销。", { from: from.name || from.phone, to: to.name || to.phone })}${exempt ? t("\n注意：旧记录免 {taxes}，保留的记录不免。", { taxes: exempt }) : ""}`;
     if (!window.confirm(question)) return;
     setBusy(true);
     setError("");
@@ -704,43 +705,43 @@ export function CustomerBook({
     const fresh = await call("/api/workbench/customers?all=1");
     setBusy(false);
     if (fresh.customers) setAll(fresh.customers);
-    if (!answer.customer) return setError(answer.message ?? "没成功，请再试");
+    if (!answer.customer) return setError(answer.message ?? t("没成功，请再试"));
     setMoving(null);
     setPicked({ customer: to.id, vehicle: car?.id ?? "" });
-    setDone(car ? "车辆已换到这位客户名下。" : "两条客户记录已合并。");
+    setDone(car ? t("车辆已换到这位客户名下。") : t("两条客户记录已合并。"));
     choose(to.id);
   }
 
   return (
-    <section aria-label="客户记录" className={`${embedded ? "h-full" : "absolute inset-0 z-10"} flex flex-col overflow-hidden bg-white`}>
+    <section aria-label={t("客户记录")} className={`${embedded ? "h-full" : "absolute inset-0 z-10"} flex flex-col overflow-hidden bg-white`}>
       <header className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
-        <h2 className="font-semibold">📇 客户记录{all && ` · ${all.length} 位`}</h2>
+        <h2 className="font-semibold">📇 {t("客户记录")}{all && t(" · {n} 位", { n: all.length })}</h2>
         <span className="flex gap-1.5">
           <button type="button" onClick={() => leaveOk() && choose("new")} className={btn}>
-            + 新客户
+            {t("+ 新客户")}
           </button>
           {!embedded && (
             <button type="button" onClick={onClose} className={btn}>
-              ← 回到工单
+              {t("← 回到工单")}
             </button>
           )}
         </span>
       </header>
       {error && (
         <p role="alert" className="px-4 pt-3 text-[color:var(--cm-bad)]">
-          {error}
+          {t(error)}
         </p>
       )}
       <div className="flex min-h-0 flex-1">
         <div className={`${open ? "hidden md:flex" : "flex"} w-full flex-col border-ink-100 md:w-80 md:shrink-0 md:border-r`}>
-          <input aria-label="找客户和车辆" value={find} onChange={(e) => setFind(e.target.value)} placeholder="车牌、VIN、电话或姓名" className={`${input} m-2`} />
+          <input aria-label={t("找客户和车辆")} value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("车牌、VIN、电话或姓名")} className={`${input} m-2`} />
           <ul className="min-h-0 flex-1 divide-y divide-ink-100 overflow-y-auto">
-            {all && shown.length === 0 && <li className="px-3 py-2 text-ink-500">没有找到。点“+ 新客户”。</li>}
+            {all && shown.length === 0 && <li className="px-3 py-2 text-ink-500">{t("没有找到。点“+ 新客户”。")}</li>}
             {shown.map((c) => (
               <li key={c.id}>
                 <button type="button" disabled={busy} aria-current={c.id === open ? "true" : undefined} onClick={() => c.id !== open && leaveOk() && choose(c.id)} className={`w-full px-3 py-2 text-left hover:bg-slate-50 ${c.id === open ? "bg-[color:var(--cm-accent-soft)]" : ""}`}>
                   <b className="block">{c.name || c.phone}</b>
-                  <span className="text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : `${c.vehicles.length} 辆车`].filter(Boolean).join(" · ")}</span>
+                  <span className="text-xs text-ink-600">{[c.phone, c.vehicles.length === 1 ? carName(c.vehicles[0]) : t("{n} 辆车", { n: c.vehicles.length })].filter(Boolean).join(" · ")}</span>
                 </button>
               </li>
             ))}
@@ -748,25 +749,25 @@ export function CustomerBook({
         </div>
         <div className={`${open ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-y-auto pb-4`}>
           {!open ? (
-            <p role={done ? "status" : undefined} className="px-4 py-10 text-center text-ink-500">{done || "在左边选一位客户，查看资料、车辆和工单。"}</p>
+            <p role={done ? "status" : undefined} className="px-4 py-10 text-center text-ink-500">{done || t("在左边选一位客户，查看资料、车辆和工单。")}</p>
           ) : (
             <>
               <div className="px-4 pt-3">
                 <button type="button" onClick={() => leaveOk() && choose("")} className={btn}>
-                  ← 返回客户列表
+                  {t("← 返回客户列表")}
                 </button>
                 {customer && onOpenOrder && (
                   <button type="button" disabled={busy} onClick={() => void newOrder(customer.vehicles.find((v) => v.id === vehicleId) ?? null)} className={`${primary} ml-2`}>
-                    开新工单
+                    {t("开新工单")}
                   </button>
                 )}
                 {isOwner && customer && (
                   <>
                     <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: "" }))} className={`${btn} ml-2`}>
-                      合并到其他客户…
+                      {t("合并到其他客户…")}
                     </button>
                     <button type="button" disabled={busy} onClick={() => void remove(null)} className={`${btn} ml-2 text-[color:var(--cm-bad)]`}>
-                      删除客户
+                      {t("删除客户")}
                     </button>
                   </>
                 )}
@@ -779,7 +780,7 @@ export function CustomerBook({
               {customer && moving?.customer === customer.id && (
                 <CustomerPicker
                   key={moving.vehicle}
-                  title={moving.vehicle ? "这辆车换到谁名下？" : "合并到哪位客户？（保留选中的那条记录）"}
+                  title={moving.vehicle ? t("这辆车换到谁名下？") : t("合并到哪位客户？（保留选中的那条记录）")}
                   customers={(all ?? []).filter((c) => c.id !== customer.id)}
                   busy={busy}
                   onPick={(to) => void relink(to)}
@@ -808,14 +809,14 @@ export function CustomerBook({
                   <dl className="grid gap-x-6 gap-y-2 rounded-lg border border-ink-100 p-3 sm:grid-cols-2 lg:grid-cols-3">
                     {facts.map(([name, value]) => (
                       <div key={name}>
-                        <dt className="text-xs text-ink-500">{name}</dt>
+                        <dt className="text-xs text-ink-500">{t(String(name))}</dt>
                         <dd className="break-words">
-                          {name === "电话" ? (
+                          {name === "电话" ? ( // i18n-keep
                             <>
                               <a href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`} className="underline">{value}</a>
-                              <a href={`sms:${customer.phone.replace(/[^\d+]/g, "")}`} className="ml-3 text-xs underline">发短信</a>
+                              <a href={`sms:${customer.phone.replace(/[^\d+]/g, "")}`} className="ml-3 text-xs underline">{t("发短信")}</a>
                             </>
-                          ) : name === "邮箱" ? (
+                          ) : name === "邮箱" ? ( // i18n-keep
                             <a href={`mailto:${customer.email}`} className="underline">{value}</a>
                           ) : (
                             value
@@ -823,10 +824,10 @@ export function CustomerBook({
                         </dd>
                       </div>
                     ))}
-                    {facts.length === 0 && <p className="text-ink-500">还没有联系方式。点“改客户资料”补上。</p>}
+                    {facts.length === 0 && <p className="text-ink-500">{t("还没有联系方式。点“改客户资料”补上。")}</p>}
                   </dl>
                   <div>
-                    <h3 className="mb-1.5 font-semibold">车辆 · {customer.vehicles.length}</h3>
+                    <h3 className="mb-1.5 font-semibold">{t("车辆 · {n}", { n: customer.vehicles.length })}</h3>
                     <ul className="grid gap-2 lg:grid-cols-2">
                       {customer.vehicles.map((v) => {
                         const edit = () => {
@@ -836,31 +837,31 @@ export function CustomerBook({
                         return (
                           <li key={v.id} className={`flex flex-col rounded-xl border ${v.id === vehicleId ? "border-[color:var(--cm-accent)] bg-[color:var(--cm-accent-soft)]" : "border-ink-200"}`}>
                             <button type="button" aria-pressed={v.id === vehicleId} onClick={() => setPicked({ customer: customer.id, vehicle: v.id })} className="w-full flex-1 rounded-t-xl p-3 text-left">
-                              <b className="block">{v.description || "车型没填"}</b>
-                              <span className="block text-xs text-ink-600">车牌 {v.plate || "未登记"} · VIN {v.vin || "—"}</span>
-                              {v.odometer && <span className="block text-xs text-ink-500">里程 {v.odometer}</span>}
+                              <b className="block">{v.description || t("车型没填")}</b>
+                              <span className="block text-xs text-ink-600">{t("车牌 {plate} · VIN {vin}", { plate: v.plate || t("未登记"), vin: v.vin || "—" })}</span>
+                              {v.odometer && <span className="block text-xs text-ink-500">{t("里程 {odometer}", { odometer: v.odometer })}</span>}
                             </button>
                             <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-100 px-3 py-2">
                               {onOpenOrder && (
                                 <button type="button" disabled={busy} onClick={() => void newOrder(v)} className={primary}>
-                                  给这辆车开单
+                                  {t("给这辆车开单")}
                                 </button>
                               )}
                               <button type="button" disabled={busy} onClick={edit} className={btn}>
-                                编辑
+                                {t("编辑")}
                               </button>
                               {!v.plate && (
                                 <button type="button" disabled={busy} onClick={edit} className={`${btn} border-dashed text-[color:var(--cm-warn)]`}>
-                                  + 补车牌
+                                  {t("+ 补车牌")}
                                 </button>
                               )}
                               {isOwner && (
                                 <>
                                   <button type="button" disabled={busy} onClick={() => (setDone(""), setMoving({ customer: customer.id, vehicle: v.id }))} className={btn}>
-                                    换客户
+                                    {t("换客户")}
                                   </button>
                                   <button type="button" disabled={busy} onClick={() => void remove(v)} className={`${btn} ml-auto text-[color:var(--cm-bad)]`}>
-                                    删除车辆
+                                    {t("删除车辆")}
                                   </button>
                                 </>
                               )}
@@ -868,7 +869,7 @@ export function CustomerBook({
                           </li>
                         );
                       })}
-                      {customer.vehicles.length === 0 && <li className="text-ink-500">还没有车。点“+ 新增一辆车”。</li>}
+                      {customer.vehicles.length === 0 && <li className="text-ink-500">{t("还没有车。点“+ 新增一辆车”。")}</li>}
                     </ul>
                   </div>
                   {vehicleId && <CarOrders key={vehicleId} vehicleId={vehicleId} onOpen={onOpenOrder} />}
@@ -892,12 +893,12 @@ function CustomerPicker({ title, customers, busy, onPick, onCancel }: { title: s
       <p className="mb-2 flex items-center justify-between gap-2 font-semibold">
         {title}
         <button type="button" onClick={onCancel} className={btn}>
-          取消
+          {t("取消")}
         </button>
       </p>
-      <input aria-label="找目标客户" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder="姓名、电话、车牌或 VIN" className={`${input} w-full`} />
+      <input aria-label={t("找目标客户")} autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("姓名、电话、车牌或 VIN")} className={`${input} w-full`} />
       <ul className="mt-2 divide-y divide-ink-100">
-        {words.length > 0 && shown.length === 0 && <li className="py-1 text-ink-500">没有找到。</li>}
+        {words.length > 0 && shown.length === 0 && <li className="py-1 text-ink-500">{t("没有找到。")}</li>}
         {shown.map((c) => (
           <li key={c.id}>
             <button type="button" disabled={busy} onClick={() => onPick(c)} className="w-full py-1.5 text-left hover:bg-slate-50">
@@ -926,15 +927,15 @@ function CarOrders({ vehicleId, onOpen }: { vehicleId: string; onOpen?: (id: str
   if (!rows) return null;
   return (
     <div>
-      <h3 className="mb-1.5 font-semibold">这辆车的工单 · {rows.length}</h3>
+      <h3 className="mb-1.5 font-semibold">{t("这辆车的工单 · {n}", { n: rows.length })}</h3>
       <ul className="divide-y divide-ink-100 rounded-lg border border-ink-100">
-        {rows.length === 0 && <li className="px-3 py-2 text-ink-500">还没有工单。</li>}
+        {rows.length === 0 && <li className="px-3 py-2 text-ink-500">{t("还没有工单。")}</li>}
         {rows.map((o) => (
           <li key={o.id}>
             <button type="button" disabled={!onOpen} onClick={() => onOpen?.(o.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left enabled:hover:bg-slate-50">
               <span>
                 <b>{orderNo(o.number)}</b>
-                <span className="ml-2 text-xs text-ink-600">{STATUS_LABEL[o.status]}</span>
+                <span className="ml-2 text-xs text-ink-600">{t(STATUS_LABEL[o.status])}</span>
               </span>
               <span className="tabular-nums">{dollars(o.totalCents)}</span>
             </button>

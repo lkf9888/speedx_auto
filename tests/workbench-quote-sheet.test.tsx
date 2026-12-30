@@ -122,7 +122,7 @@ describe("the combined quote sheet", () => {
     await userEvent.click(screen.getByRole("button", { name: "复制报价给客人" }));
     const text = writeText.mock.calls[0][0];
     // Friend: front F-2 cost 70 + 100 = 170, capped at its $150 list, + $96 = 246; rear 80 + 100 = 180 (= list) + 86.4 = 266.4.
-    expect(text).toContain("合计（税前）：$512.40");
+    expect(text).toContain("Total (before tax): $512.40");
     expect(text).not.toMatch(/进价|cost/i);
   });
 });

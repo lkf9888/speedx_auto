@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { setBridgeViewOnly } from "@/lib/workbench/alldata-bridge";
+import { t } from "@/lib/workbench/lang";
 
 const LOOKUPS = ["/api/workbench/tires", "/api/workbench/parts/check", "/api/workbench/parts/labor-estimate"];
-const TEXT = "你的权限是只能查看，这次修改没有保存。需要修改的话，请联系门店管理员。";
+const TEXT = t("你的权限是只能查看，这次修改没有保存。需要修改的话，请联系门店管理员。");
 
 /**
  * For a member who may only look. The server refuses their changes (staffFor); this says so in plain words instead of
@@ -31,7 +32,7 @@ export function ViewOnly() {
   }, []);
   return (
     <div role="status" key={refused} className={`shrink-0 px-4 py-2 text-sm ${refused ? "bg-[#fbe8e7] text-[#a3312f]" : "bg-[#fff2d6] text-[#8a5a00]"}`}>
-      {refused ? TEXT : "只能查看：可以看报价、维修单和客户，不能新建或修改。"}
+      {refused ? TEXT : t("只能查看：可以看报价、维修单和客户，不能新建或修改。")}
     </div>
   );
 }

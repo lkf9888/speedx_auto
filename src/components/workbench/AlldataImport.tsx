@@ -4,11 +4,22 @@
 import { useState } from "react";
 import type { ImportResult } from "@/lib/repair-orders/alldata-import";
 import { dollars } from "@/lib/repair-orders/doc";
+import { t } from "@/lib/workbench/lang";
+import { LangRoot } from "./LangRoot";
 
 const BATCH = 25;
-const STATUS = { ready: "可导入", exists: "已导入过", created: "已导入", error: "不能导入" } as const;
+const STATUS = { ready: t("可导入"), exists: t("已导入过"), created: t("已导入"), error: t("不能导入") } as const;
 
+/** Its own page: rendered only in the browser, where the chosen language is known. */
 export function AlldataImport() {
+  return (
+    <LangRoot>
+      <ImportScreen />
+    </LangRoot>
+  );
+}
+
+function ImportScreen() {
   const [invoices, setInvoices] = useState<unknown[]>([]);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [tried, setTried] = useState(false);
@@ -27,7 +38,7 @@ export function AlldataImport() {
       // Oldest first, so the order numbers follow the invoice dates.
       setInvoices([...data.invoices].sort((a, b) => String((a as { date?: string }).date).localeCompare(String((b as { date?: string }).date))));
     } catch {
-      setError("这个文件不是 ALLDATA 导出文件");
+      setError(t("这个文件不是 ALLDATA 导出文件"));
     }
   }
 
@@ -44,13 +55,13 @@ export function AlldataImport() {
           body: JSON.stringify({ dryRun, invoices: invoices.slice(i, Math.min(i + BATCH, limit)) }),
         });
         const data = (await response.json().catch(() => ({}))) as { results?: ImportResult[]; message?: string };
-        if (!response.ok || !data.results) throw new Error(data.message ?? `出错了（${response.status}）`);
+        if (!response.ok || !data.results) throw new Error(data.message ?? t("出错了（{status}）", { status: response.status }));
         all.push(...data.results);
         setResults([...all]);
       }
       if (dryRun) setTried(true);
     } catch (e) {
-      setError(`${e instanceof Error ? e.message : "出错了"}。已经导入的不会重复，可以再点一次。`);
+      setError(t("{message}。已经导入的不会重复，可以再点一次。", { message: e instanceof Error ? t(e.message) : t("出错了") }));
     }
     setBusy(false);
   }
@@ -60,21 +71,21 @@ export function AlldataImport() {
   const button = "rounded-full border px-4 py-2 text-sm disabled:opacity-40";
   return (
     <main className="mx-auto max-w-3xl space-y-4 p-6 text-sm">
-      <h1 className="text-lg font-semibold">导入 ALLDATA 发票</h1>
-      <p>导入后是已结单、已收款的工单。工单只能作废，不能删除，请先试跑核对。</p>
-      <input type="file" accept="application/json" aria-label="ALLDATA 导出文件" onChange={(e) => void open(e.target.files?.[0])} />
+      <h1 className="text-lg font-semibold">{t("导入 ALLDATA 发票")}</h1>
+      <p>{t("导入后是已结单、已收款的工单。工单只能作废，不能删除，请先试跑核对。")}</p>
+      <input type="file" accept="application/json" aria-label={t("ALLDATA 导出文件")} onChange={(e) => void open(e.target.files?.[0])} />
       {invoices.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={busy} onClick={() => void run(true)}>试跑 {invoices.length} 张（不写数据）</button>
-          <button className={button} disabled={busy || !tried} onClick={() => void run(false, 5)}>先导最早的 5 张</button>
-          <button className={button} disabled={busy || !tried} onClick={() => window.confirm(`导入全部 ${invoices.length} 张？工单不能删除。`) && void run(false)}>导入全部</button>
+          <button className={button} disabled={busy} onClick={() => void run(true)}>{t("试跑 {n} 张（不写数据）", { n: invoices.length })}</button>
+          <button className={button} disabled={busy || !tried} onClick={() => void run(false, 5)}>{t("先导最早的 5 张")}</button>
+          <button className={button} disabled={busy || !tried} onClick={() => window.confirm(t("导入全部 {n} 张？工单不能删除。", { n: invoices.length })) && void run(false)}>{t("导入全部")}</button>
         </div>
       )}
       {error && <p role="alert" className="text-red-600">{error}</p>}
       {results.length > 0 && (
         <>
           <p role="status">
-            {busy ? "处理中…" : "完成"}：共 {results.length}，可导入 {count("ready")}，新导入 {count("created")}，已导入过 {count("exists")}，不能导入 {count("error")}；合计 {dollars(total)}
+            {t("{state}：共 {n}，可导入 {ready}，新导入 {created}，已导入过 {exists}，不能导入 {failed}；合计 {sum}", { state: busy ? t("处理中…") : t("完成"), n: results.length, ready: count("ready"), created: count("created"), exists: count("exists"), failed: count("error"), sum: dollars(total) })}
           </p>
           <table className="w-full">
             <tbody>
@@ -83,7 +94,7 @@ export function AlldataImport() {
                   <td>ALLDATA #{r.alldataNumber}</td>
                   <td>{r.number ? `SX-${r.number}` : ""}</td>
                   <td className="text-right">{dollars(r.totalCents)}</td>
-                  <td className="pl-4">{STATUS[r.status]}{r.message ? `：${r.message}` : ""}</td>
+                  <td className="pl-4">{STATUS[r.status]}{r.message ? `${t("：")}${t(r.message)}` : ""}</td>
                 </tr>
               ))}
             </tbody>
