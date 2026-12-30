@@ -124,3 +124,30 @@ describe("parts lookup", () => {
     expect(staffPartQuotes({ quotes: [{ productQuotes: rows }] }, null)[0].brand).toBe("Akebono");
   });
 });
+
+describe("parts search history", () => {
+  it("reopens a past search without asking the sellers again", async () => {
+    window.localStorage.clear();
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (calls.push(url), url.startsWith("/api/workbench/parts") ? ask(url.split("?")[1]) : Response.json({}))));
+    const first = render(<PartsLookup onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    const found = (await screen.findAllByRole("button", { name: "加进购物车" })).length;
+    first.unmount();
+
+    render(<PartsLookup onClose={() => {}} />);
+    calls.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: /查询历史/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Camry/ }));
+    expect(screen.getAllByRole("button", { name: "加进购物车" })).toHaveLength(found);
+    expect((screen.getByLabelText("VIN") as HTMLInputElement).value).toBe(VIN);
+    expect(screen.getByRole("status")).toHaveTextContent("价格和库存可能已经变了");
+    expect(calls).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await screen.findAllByRole("button", { name: "加进购物车" });
+    expect(calls.some((u) => u.includes("q=Brake+Pad"))).toBe(true);
+  });
+});

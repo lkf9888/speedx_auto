@@ -75,12 +75,19 @@ export function useRockAuto() {
   /** Being asked, or answered: a search doesn't open those again unless staff ask for this very number. */
   const asked = useRef(new Map<string, "busy" | "done">());
 
+  /** Moves on when the results are swapped, so an older answer is dropped. */
+  const era = useRef(0);
+
   async function lookup(parts: string[], again = false) {
+    const mine = era.current;
     const unique = new Map(parts.map((p) => p.trim()).filter((p) => PART.test(p)).map((p) => [partKey(p), p]));
     const wanted = [...unique].filter(([key]) => (again ? asked.current.get(key) !== "busy" : !asked.current.has(key))).slice(0, ROCKAUTO_AUTO);
     if (!wanted.length) return;
     for (const [key] of wanted) asked.current.set(key, "busy");
-    const put = (answer: (part: string) => RockAutoResult) => setResults((was) => ({ ...was, ...Object.fromEntries(wanted.map(([key, part]) => [key, answer(part)])) }));
+    const put = (answer: (part: string) => RockAutoResult) => {
+      if (mine !== era.current) return;
+      setResults((was) => ({ ...was, ...Object.fromEntries(wanted.map(([key, part]) => [key, answer(part)])) }));
+    };
     const fail = (error: string, key: string): RockAutoResult => (asked.current.delete(key), { busy: false, rows: null, error });
     put(() => ({ busy: true, rows: null, error: "" }));
     try {
@@ -99,7 +106,14 @@ export function useRockAuto() {
     }
   }
 
-  return { results, lookup };
+  /** Swaps in what a past search found (or nothing); the next search asks again. */
+  function replace(saved: Record<string, RockAutoResult>) {
+    era.current++;
+    asked.current.clear();
+    setResults(saved);
+  }
+
+  return { results, lookup, replace };
 }
 
 /** Under a part that has this number: how RockAuto did with it (what it found is in the list itself). */

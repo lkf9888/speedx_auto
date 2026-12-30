@@ -15,8 +15,9 @@ import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/a
 import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNumber, RockAutoOffers, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
 import { partKey } from "@/lib/rockauto/search";
 import { makeLine, toCents, type OrderLine } from "@/lib/repair-orders/doc";
+import { clearHistory, HISTORY_DAYS, readHistory, remember, type HistoryEntry } from "@/lib/workbench/parts-history";
 import { PROVINCES } from "@/lib/repair-orders/plate";
-import { t } from "@/lib/workbench/lang";
+import { dateLocale, t } from "@/lib/workbench/lang";
 import { lookupPlate } from "@/lib/workbench/plate-lookup";
 import { Drawer } from "./Drawer";
 
@@ -146,6 +147,25 @@ function AddToCart({ option, vehicleKey, categoryCode }: { option: Option; vehic
   );
 }
 
+/** Everything needed to show a past search again as it was. */
+interface Snapshot {
+  vin: string;
+  ymm: typeof NO_CAR;
+  lists: { makes: string[]; models: string[] };
+  plate: string;
+  province: string;
+  /** What the plate was read as. */
+  car: string;
+  name: string;
+  number: string;
+  picked: Record<string, string>;
+  answer: Answer | null;
+  rock: Record<string, RockAutoResult>;
+  nexpart: ReturnType<typeof useNexpart>["results"];
+}
+
+const when = (at: number) => new Date(at).toLocaleString(dateLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
 /** 查询和订购零件: VIN or year/make/model → the car → one kind of part → WorldPac prices and stock → the cart. */
 export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrder = "", onSend }: { onClose: () => void; embedded?: boolean; initialVin?: string; forOrder?: string; onSend?: SendLines }) {
   /** 待加清单; it stays here until it is sent to an order. */
@@ -188,6 +208,65 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   const hasCar = !!vin.trim() || byModel;
   /** A search by part number: WorldPac is searched by name, so only RockAuto answers it. */
   const [number, setNumber] = useState("");
+  /** The history list while it is open. */
+  const [history, setHistory] = useState<HistoryEntry<Snapshot>[] | null>(null);
+  /** When the results on screen were found, if they came from the history. */
+  const [past, setPast] = useState(0);
+  /** The plate the car on screen was found by, as it was when the search ran. */
+  const from = useRef({ plate: "", province: "", car: "" });
+
+  /** Old results leave the screen as soon as something new is asked. */
+  function leavePast() {
+    if (!past) return;
+    rock.replace({});
+    setPast(0);
+  }
+
+  function restore({ at, snapshot: was }: HistoryEntry<Snapshot>) {
+    reset();
+    // A part number belongs to no car: whatever car is on screen stays.
+    if (!was.number) {
+      dropPlate();
+      listed.current++;
+      setListing("");
+      setVin(was.vin);
+      setYmm(was.ymm);
+      setLists(was.lists);
+      setPlate(was.plate);
+      if (was.province) setProvince(was.province);
+      setCar(was.car);
+      setPicked(was.picked);
+    }
+    setName(was.name);
+    setNumber(was.number);
+    setAnswer(was.answer);
+    nexpart.restore(was.nexpart);
+    rock.replace(was.rock);
+    setPast(at);
+    setHistory(null);
+    setTab("parts");
+  }
+
+  // Saved as each seller answers; a search that found nothing is not worth coming back to.
+  useEffect(() => {
+    if (past) return;
+    const parts = answer?.parts;
+    const asked = number ? [number] : (parts?.options.map((o) => o.partNumber).filter(Boolean) ?? []);
+    const done = Object.fromEntries(asked.map((n) => [partKey(n), rock.results[partKey(n)]] as const).filter(([, r]) => r && !r.busy && !r.error)) as Record<string, RockAutoResult>;
+    const sellers = Object.fromEntries(Object.entries(nexpart.results).filter(([, r]) => !r.busy)) as Snapshot["nexpart"];
+    if (number ? !Object.values(done).some((r) => r.rows?.length) : !parts?.options.length) return;
+    const model = byModel ? `${ymm.year} ${ymm.make} ${ymm.model}` : "";
+    remember<Snapshot>({
+      id: number ? `#${number}` : [cleanVin(vin) || model, parts!.name, answer!.position ?? ""].join("|"),
+      at: Date.now(),
+      car: number ? "" : [answer!.vehicle || model, from.current.plate || cleanVin(vin)].filter(Boolean).join(" · "),
+      part: number || `${parts!.name}${answer!.position === "Front" ? t("（前）") : answer!.position === "Rear" ? t("（后）") : ""}`,
+      snapshot: number
+        ? { vin: "", ymm: NO_CAR, lists: { makes: [], models: [] }, plate: "", province: "", car: "", name: number, number, picked: {}, answer: null, rock: done, nexpart: {} }
+        : { vin, ymm, lists, ...from.current, name, number, picked, answer, rock: done, nexpart: sellers },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only results changing is a reason to save
+  }, [answer, number, rock.results, nexpart.results]);
 
   /** Puts lines in the tray under the car they were picked for, asking before two cars' parts share it. */
   function addFrom(source: "parts" | "used" | "tires") {
@@ -200,6 +279,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       const now = source === "tires" ? { vin: "", plate: "", vehicle: "" } : source === "used" && typed !== answer?.vehicle ? { vin: "", plate: "", vehicle: typed } : searched;
       const held = tray.length ? trayCar : { vin: "", plate: "", vehicle: "" };
       const other = held.vin && now.vin ? held.vin !== now.vin : !!(held.vehicle && now.vehicle && held.vehicle !== now.vehicle);
+      const ordered = cleanVin(initialVin);
+      if (forOrder && VIN.test(ordered) && now.vin && now.vin !== ordered && !window.confirm(t("这张工单的车架号是 {order}，这个零件是按另一台车 {now} 查的。仍然加入清单？", { order: ordered, now: now.vehicle || now.vin }))) return;
       if (other && !window.confirm(t("待加清单里是 {held} 的零件，这一件是 {now} 的。仍然放在同一张清单？", { held: held.vehicle || held.vin, now: now.vehicle || now.vin }))) return;
       if (!other) setTrayCar({ vin: held.vin || now.vin, plate: held.plate || now.plate, vehicle: held.vehicle || now.vehicle });
       setTray((was) => [...was, ...lines]);
@@ -259,6 +340,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
 
   /** The part name changed: the car (and its questions) stays, the parts go. */
   function retype() {
+    leavePast();
     asked.current++;
     nexpart.clear();
     setNumber("");
@@ -269,6 +351,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   }
 
   function reset() {
+    leavePast();
     cars.current++;
     setIdentifying(false);
     asked.current++;
@@ -291,7 +374,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   async function pickModel(next: typeof NO_CAR) {
     reset();
     setPicked({});
-    setCar("");
+    if (car) (setCar(""), setPlate(""));
     setVin("");
     setYmm(next);
     const mine = ++listed.current;
@@ -314,6 +397,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
   }
 
   async function search(part = name, choices = picked) {
+    leavePast();
+    from.current = car ? { plate: plate.trim().toUpperCase(), province, car } : { plate: "", province: "", car: "" };
     if (isPartNumber(part)) {
       reset();
       setNumber(part.trim().toUpperCase());
@@ -509,6 +594,17 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-expanded={!!history}
+          onClick={() => {
+            setTab("parts");
+            setHistory((was) => (was ? null : readHistory<Snapshot>()));
+          }}
+          className={btn}
+        >
+          🕘 {t("查询历史")}
+        </button>
         {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">{t("查到后点“加入清单”")}</span>}
         {!embedded && (
           <button type="button" onClick={onClose} aria-label={t("关闭零件查询")} className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
@@ -517,6 +613,41 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
         )}
       </div>
       <div hidden={tab !== "parts"} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        {history && (
+          <section aria-label={t("查询历史")} className="rounded-lg border border-ink-200">
+            <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-3 py-1.5 text-xs text-ink-600">
+              <span>{t("本机最近的查询，保留 {days} 天。点一条回到当时的结果。", { days: HISTORY_DAYS })}</span>
+              {!!history.length && (
+                <button type="button" onClick={() => window.confirm(t("清空本机的查询历史？")) && (clearHistory(), setHistory([]))} className="shrink-0 font-semibold underline">
+                  {t("清空")}
+                </button>
+              )}
+            </div>
+            {history.length ? (
+              <ul className="max-h-72 divide-y divide-ink-100 overflow-y-auto">
+                {history.map((entry) => (
+                  <li key={entry.id}>
+                    <button type="button" onClick={() => restore(entry)} className="flex w-full items-baseline gap-3 px-3 py-2 text-left hover:bg-ink-50">
+                      <span className="w-28 shrink-0 text-xs text-ink-500">{when(entry.at)}</span>
+                      <b className="shrink-0">{entry.part}</b>
+                      <span className="min-w-0 truncate text-xs text-ink-600">{entry.car}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-3 py-2 text-xs text-ink-500">{t("还没有查询记录。")}</p>
+            )}
+          </section>
+        )}
+        {!!past && (
+          <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--cm-warn)] px-3 py-2 text-xs text-[color:var(--cm-warn)]">
+            {t("这是 {time} 查到的结果，价格和库存可能已经变了。", { time: when(past) })}
+            <button type="button" disabled={busy} onClick={() => void search()} className={btn}>
+              {t("重新查询")}
+            </button>
+          </p>
+        )}
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
@@ -547,6 +678,8 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                 reset();
                 setPicked({});
                 clearModel();
+                // The plate belonged to the VIN it was read as.
+                if (car) (setCar(""), setPlate(""));
                 setVin(e.target.value);
                 const whole = cleanVin(e.target.value);
                 if (VIN.test(whole)) void identify({ vin: whole });

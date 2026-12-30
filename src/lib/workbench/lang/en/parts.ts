@@ -1,6 +1,13 @@
 /** English for the parts screens: the Simplified Chinese source text is the key. */
 export const PARTS: Record<string, string> = {
   "没有零件号可查": "No part numbers to check",
+  "查询历史": "Search history",
+  "本机最近的查询，保留 {days} 天。点一条回到当时的结果。": "Recent searches on this device, kept {days} days. Click one to see its results again.",
+  "清空本机的查询历史？": "Clear the search history on this device?",
+  "还没有查询记录。": "No searches yet.",
+  "这是 {time} 查到的结果，价格和库存可能已经变了。": "Results from {time} — prices and stock may have changed.",
+  "重新查询": "Search again",
+  "这张工单的车架号是 {order}，这个零件是按另一台车 {now} 查的。仍然加入清单？": "This order's VIN is {order}, but this part was looked up for another car: {now}. Add it to the list anyway?",
   "查询中…": "Searching…",
   "{n} 个零件号有结果": "part numbers with results: {n}",
   "{n} 个无匹配": "no match: {n}",
