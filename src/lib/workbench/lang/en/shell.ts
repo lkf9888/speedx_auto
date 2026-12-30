@@ -221,6 +221,7 @@ export const SHELL: Record<string, string> = {
   "GPS 定位": "GPS tracking",
   "chebot 平台": "chebot platform",
   "首页": "Home",
+  "员工任务": "Tasks",
   "你的权限是只能查看，这次修改没有保存。需要修改的话，请联系门店管理员。": "You have view-only access, so this change wasn't saved. Ask the shop admin if you need to make changes.",
   "只能查看：可以看报价、维修单和客户，不能新建或修改。": "View only: you can see quotes, work orders and customers, but not create or change them.",
   "里面填的内容还没保存，确定关闭吗？": "What you typed isn't saved. Close anyway?",
