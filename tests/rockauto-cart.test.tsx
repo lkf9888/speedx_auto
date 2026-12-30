@@ -53,7 +53,8 @@ describe("RockAuto on the parts screen", () => {
     // What RockAuto found joins the one list; the line under the part says so.
     expect(await screen.findByTestId("rockauto-row")).toHaveTextContent("CAD$7.70");
     expect(offers).toHaveTextContent("已排进列表");
-    expect(bridge.calls).toEqual([["rockautoSearch", { parts: ["51356"] }]]);
+    // The labor card asks ALLDATA for hours on its own.
+    expect(bridge.calls.filter(([op]) => op !== "laborTimes")).toEqual([["rockautoSearch", { parts: ["51356"] }]]);
     vi.unstubAllGlobals();
   });
 });

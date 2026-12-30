@@ -143,11 +143,38 @@ describe("parts search history", () => {
     expect(screen.getAllByRole("button", { name: "加进购物车" })).toHaveLength(found);
     expect((screen.getByLabelText("VIN") as HTMLInputElement).value).toBe(VIN);
     expect(screen.getByRole("status")).toHaveTextContent("价格和库存可能已经变了");
+    // A past search asks nothing, hours included, until staff want them.
+    expect(screen.getByRole("button", { name: "查工时" })).toBeInTheDocument();
     expect(calls).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     await screen.findAllByRole("button", { name: "加进购物车" });
     expect(calls.some((u) => u.includes("q=Brake+Pad"))).toBe(true);
+  });
+});
+
+describe("labor time with the parts", () => {
+  it("answers with the guide's hours, only the end that was asked for", async () => {
+    const both = await (await ask(`vin=${VIN}&q=brake+pad&hours=1`)).json();
+    expect(both.labor.times.map((x: { position: string }) => x.position)).toEqual(["Front", "Rear"]);
+    const front = await (await ask(`vin=${VIN}&q=brake+pad&position=Front&hours=1`)).json();
+    expect(front.labor).toMatchObject({ status: "ok", times: [{ position: "Front", hours: 1 }] });
+    expect((await ask(`vin=${VIN}&q=brake+pad&hours=1`, { ...deps, user: async () => null })).status).toBe(401);
+  });
+
+  it("shows the hours by the parts and sends the chosen ones with their source", async () => {
+    window.localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("/api/workbench/parts") ? ask(url.split("?")[1]) : Response.json({ suggestions: [{ sameCar: true, hours: 1.3, text: "Replace Brake Pad", count: 2 }] })));
+    const sent: Array<{ kind: string; qty: number; source?: string }> = [];
+    render(<PartsLookup onClose={() => {}} forOrder="o1" onSend={(_, lines) => sent.push(...lines)} />);
+    fireEvent.change(screen.getByLabelText("VIN"), { target: { value: VIN } });
+    fireEvent.click(screen.getByRole("button", { name: "Brake Pad" }));
+    expect(await screen.findByRole("button", { name: /本店历史 .*1\.3 h/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /WorldPac .*Front 1 h/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "加回这张工单" }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "labor", qty: 1, source: "WorldPac" });
   });
 });

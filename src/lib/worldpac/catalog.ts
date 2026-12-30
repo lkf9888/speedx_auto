@@ -1322,6 +1322,54 @@ async function pricedParts(api: CatalogApi, vehicle: VehicleRef, codes: string[]
   return staffPartQuotes({ ...pna, quotes }, null);
 }
 
+// ------------------------------------------------- hours for the parts page
+
+export interface GuideTime {
+  /** The labor-guide operation, so staff can see it is the job they mean. */
+  name: string;
+  position: string;
+  hours: number;
+  note: string;
+}
+
+export type GuideTimes = { status: "ok"; times: GuideTime[] } | { status: "none" } | { status: "need_details" };
+
+/**
+ * Labor-guide hours for one kind of part, without asking any price. `typeIds`
+ * are ACES part types (the guide files its jobs under the same numbers); when
+ * none has a job, the guide is searched by name. Ends with their own time are
+ * listed separately.
+ */
+export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name: string, position: string | null, typeIds: number[]): Promise<GuideTimes> {
+  const base = { refinedVehAttrIDs: attributePayload(vehicle), baseVehicleID: String(vehicle.baseVehicleId) };
+  const timesFor = async (serviceId: number): Promise<GuideTimes> => {
+    const list = await api.post<LaborListResponse>("labor-ops-list", { ...base, selectedFilters: [], ACAPartTerminologyID: serviceId });
+    if ((list.vehAttrOptions ?? []).length > 0) return { status: "need_details" };
+    const all = (list.laborOperations ?? []).filter((op) => op.applicationID && op.assetName);
+    const wanted = position ? normalize(position) : "";
+    const matching = wanted ? all.filter((op) => normalize(op.position?.description ?? "").includes(wanted)) : [];
+    const operations = [...new Map((matching.length ? matching : all).map((op) => [op.position?.description?.trim() ?? "", op])).values()].slice(0, 4);
+    const times = await Promise.all(
+      operations.map(async (op): Promise<GuideTime | null> => {
+        const details = await api.post<LaborDetailsResponse>("labor-ops-details", { ...base, ACAPartTerminologyID: serviceId, applicationID: op.applicationID, assetName: op.assetName, positionID: op.positionID });
+        const labor = details.laborOperation;
+        const hours = Number(labor?.estimateTimeHour);
+        if (!labor || !Number.isFinite(hours) || hours <= 0) return null;
+        return { name: labor.laborCategoryName ?? "Service", position: op.position?.description?.trim() ?? "", hours: Math.round(hours * 100) / 100, note: (labor.applicationNote ?? "").slice(0, 400) };
+      }),
+    );
+    const found = times.filter((x): x is GuideTime => !!x);
+    return found.length ? { status: "ok", times: found } : { status: "none" };
+  };
+
+  for (const id of typeIds) {
+    const answer = await timesFor(id);
+    if (answer.status !== "none") return answer;
+  }
+  const [match] = await findServices(api, vehicle, name, 1);
+  return match && !typeIds.includes(match.serviceId) ? timesFor(match.serviceId) : { status: "none" };
+}
+
 // ------------------------------------------------------- jobs done together
 
 export interface DoneWith {

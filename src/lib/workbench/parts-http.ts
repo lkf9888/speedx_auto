@@ -3,8 +3,9 @@
  * parts for a VIN (or year=&make=&model= instead) in the shop's WorldPac account: the car first, then (with q)
  * the parts of one kind with cost, list price and stock. Read-only.
  * With only year= (or year=&make=) it lists the makes (or models) to pick from.
+ * With hours=1 (and type=, the part category found) it answers with the labor-guide hours instead of parts.
  */
-import { applyVehicleDetails, encodeVehicleKey, identifyByVin, identifyByYearMakeModel, listMakes, listModels, staffPartsByName, type CatalogApi } from "@/lib/worldpac/catalog";
+import { applyVehicleDetails, encodeVehicleKey, identifyByVin, identifyByYearMakeModel, listMakes, listModels, staffLaborTimes, staffPartsByName, type CatalogApi } from "@/lib/worldpac/catalog";
 import { getCatalogApi } from "@/lib/worldpac/api";
 import type { StaffUser } from "./access";
 import { etaLabel } from "./quote";
@@ -52,6 +53,11 @@ export async function handleParts(request: Request, deps: PartsDeps = defaultDep
       questions: lookup.status === "needs_details" ? lookup.questions : [],
     };
     if (!name) return json(car);
+    if (query.has("hours")) {
+      const found = Number(/^N(\d+)$/.exec(query.get("type") ?? "")?.[1] ?? 0);
+      const ids = [...new Set([...knownPartTypes(name, position), found])].filter(Boolean).slice(0, 4);
+      return json({ labor: await staffLaborTimes(api, lookup.vehicle, name, position, ids) });
+    }
     const parts = await staffPartsByName(api, lookup.vehicle, name, position);
     const ids = knownPartTypes(name, position);
     const nexpartIds = ids.map((id) => `N${id}`).join(",");
