@@ -558,7 +558,9 @@ function OrderList({ onOpen, selected, refresh, onWide, isOwner, onShelved }: { 
 }
 
 /** A percentage line names itself until staff write their own words. */
-const percentName = (description: string, percent: number): string => (!description || description === "折扣" || /^[\d.]+% 折扣$/.test(description) ? `${percent}% 折扣` : description);
+/** A description the desk filled in itself (in English now, in Chinese on older orders) follows the percentage. */
+const autoPercent = (description: string): boolean => /^[\d.]+% (discount|折扣)$/.test(description);
+const percentName = (description: string, percent: number): string => (!description || description === "Discount" || description === "折扣" || autoPercent(description) ? `${percent}% discount` : description);
 
 /** One editable line; prices are typed in dollars and kept as text until the field is left. */
 function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: OrderLine; index: number; targets: OrderLine[]; onChange: (line: OrderLine) => void; onRemove: () => void; locked: boolean }) {
@@ -603,7 +605,7 @@ function LineRow({ line, index, targets, onChange, onRemove, locked }: { line: O
     else {
       const fixed = { ...line };
       delete fixed.percent;
-      onChange({ ...fixed, description: /^[\d.]+% 折扣$/.test(line.description) ? "折扣" : line.description });
+      onChange({ ...fixed, description: autoPercent(line.description) ? "Discount" : line.description });
     }
   };
   return (
@@ -994,7 +996,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   /** A new line with the customer's tax exemptions, under a job when given. */
   function newLine(kind: LineKind, jobId?: string): OrderLine {
     const rate = kind === "labor" ? (order!.fleet ? laborRateOf(doc, true) : (record?.laborRateCents ?? laborRateOf(doc, false))) : 0;
-    const line = makeLine(kind, kind === "labor" ? "工时" : "", 1, rate);
+    const line = makeLine(kind, kind === "labor" ? "Labor" : "", 1, rate);
     const taxed = record ? applyExemptions({ lines: [line] }, record).lines[0] : line;
     return { ...taxed, ...(jobId ? { jobId } : {}) };
   }
@@ -1005,7 +1007,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
   const addDiscount = (jobId: string) => {
     if (customerUnknown()) return;
     const on = doc.lines.find((l) => l.jobId === jobId && l.kind === "labor")?.id ?? "job";
-    change({ ...doc, lines: [...doc.lines, { ...newLine("discount", jobId), description: "折扣", on }] });
+    change({ ...doc, lines: [...doc.lines, { ...newLine("discount", jobId), description: "Discount", on }] });
   };
   const addJob = () => {
     if (customerUnknown()) return;
@@ -1041,7 +1043,7 @@ function OrderEditor({ links, booked, me, id, isOwner, onBack, onCreated, onChan
     for (const group of jobGroups(from)) {
       const copied = group.lines.filter((l) => l.kind !== "discount" && l.source !== FLAT_SOURCE);
       if (!copied.length) continue;
-      const job = { id: newLineId(), title: group.job?.title || `来自 ${label}` };
+      const job = { id: newLineId(), title: group.job?.title || `From ${label}` };
       jobs.push(job);
       const fresh = { lines: copied.map((l) => ({ ...setTax(l, { gst: true, pst: true }), id: newLineId(), jobId: job.id })) };
       lines.push(...(record ? applyExemptions(fresh, record) : fresh).lines);

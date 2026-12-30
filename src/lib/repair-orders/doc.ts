@@ -14,6 +14,8 @@ export const PST_PERCENT = TAX.pstPercent;
 
 export type LineKind = "part" | "labor" | "fee" | "discount";
 export const LINE_KINDS: readonly LineKind[] = ["part", "labor", "fee", "discount"];
+/** The same kinds as they are written on an order. */
+export const KIND_TEXT: Record<LineKind, string> = { part: "Part", labor: "Labor", fee: "Fee", discount: "Discount" };
 export const KIND_LABEL: Record<LineKind, string> = { part: "零件", labor: "工时", fee: "杂费", discount: "折扣" };
 
 export interface OrderLine {
@@ -326,7 +328,7 @@ export function makeLine(kind: LineKind, description = "", qty = 1, unitCents = 
  * too. Rounding can make an exact cent impossible; then the closest total at or
  * under the target is used.
  */
-export function lineForTotal(doc: OrderDoc, targetCents: number, description = "价格调整"): OrderLine | null {
+export function lineForTotal(doc: OrderDoc, targetCents: number, description = "Price adjustment"): OrderLine | null {
   const now = totalsOf(doc);
   if (targetCents === now.total) return null;
   const priced = doc.lines.filter((l) => l.kind !== "discount");
@@ -363,7 +365,7 @@ function taxGroups(lines: OrderLine[]): TaxGroup[] {
   return [...groups.values()];
 }
 
-const taxNoteOf = (g: TaxGroup): string => (g.gst && g.pst ? "（含税项目）" : !g.gst && !g.pst ? "（免税项目）" : g.gst ? "（免 PST 项目）" : "（免 GST 项目）");
+const taxNoteOf = (g: TaxGroup): string => (g.gst && g.pst ? " (taxable items)" : !g.gst && !g.pst ? " (tax-exempt items)" : g.gst ? " (no PST items)" : " (no GST items)");
 
 /** What each tax treatment of the work still charges, after the discounts already on the order. */
 function chargedGroups(doc: OrderDoc): TaxGroup[] {
@@ -413,7 +415,7 @@ export function withFlatSubtotal(doc: OrderDoc, targetCents: number): OrderDoc |
     const share = i === groups.length - 1 ? left : Math.min(left, Math.round((size * g.base) / all));
     left -= share;
     if (share <= 0) return [];
-    const description = (delta < 0 ? "价格优惠" : "价格调整") + (several ? taxNoteOf(g) : "");
+    const description = (delta < 0 ? "Price discount" : "Price adjustment") + (several ? taxNoteOf(g) : "");
     const line: OrderLine = { ...withTax(makeLine(delta < 0 ? "discount" : "fee", description, 1, share), g.gst, g.pst, { gst: g.gstExempted, pst: g.pstExempted }), source: FLAT_SOURCE };
     return [line];
   });
@@ -459,7 +461,7 @@ export type DiscountScope = "all" | "labor" | "parts";
  */
 export function percentDiscountLines(doc: OrderDoc, percent: number, scope: DiscountScope, description?: string): OrderLine[] {
   if (!(percent > 0 && percent <= 100)) return [];
-  const what = scope === "labor" ? "工时" : scope === "parts" ? "零件" : "整单";
+  const what = scope === "labor" ? "labor " : scope === "parts" ? "parts " : "";
   // Off what the line and job discounts have left.
   const { left } = targetedCuts(doc);
   const inScope = doc.lines.filter((l) => isPriced(l) && (scope === "all" || (scope === "labor" ? l.kind === "labor" : l.kind === "part")));
@@ -469,7 +471,7 @@ export function percentDiscountLines(doc: OrderDoc, percent: number, scope: Disc
     const off = Math.round((g.base * percent) / 100);
     if (off <= 0) return [];
     const taxNote = several ? taxNoteOf(g) : "";
-    return [withTax(makeLine("discount", (description || `${what} ${percent}% 折扣`) + taxNote, 1, off), g.gst, g.pst, { gst: g.gstExempted, pst: g.pstExempted })];
+    return [withTax(makeLine("discount", (description || `${percent}% ${what}discount`) + taxNote, 1, off), g.gst, g.pst, { gst: g.gstExempted, pst: g.pstExempted })];
   });
 }
 

@@ -10,12 +10,12 @@
 import { DEFAULT_DOC_SETTINGS, type DocSettings } from "@/lib/workbench/doc-settings";
 import { pagePdf } from "@/lib/workbench/quote-pdf";
 import { TAX } from "@/lib/pricing/rules";
-import { jobGroups, lineAmount, type LineKind, type OrderLine } from "./doc";
+import { jobGroups, KIND_TEXT as ITEM, lineAmount, type LineKind, type OrderLine } from "./doc";
+import { englishDefault } from "./english";
 import { current, METHOD_LABEL, orderNo, paidCents, type Order } from "./order";
 
 export type OrderPdfKind = "estimate" | "invoice" | "receipt";
 const TITLE: Record<OrderPdfKind, string> = { estimate: "Estimate", invoice: "Invoice", receipt: "Receipt" };
-const ITEM: Record<LineKind, string> = { part: "Part", labor: "Labor", fee: "Fee", discount: "Discount" };
 const METHOD_EN: Record<string, string> = { cash: "Cash", etransfer: "e-Transfer", card: "Card", stripe: "Online payment", cheque: "Cheque", other: "Other" };
 const INK = "#000000";
 const MUTED = "#6b7280";
@@ -79,7 +79,7 @@ const cells = (texts: Array<string | HTMLElement>, style: Partial<CSSStyleDeclar
 function lineRow(line: OrderLine): HTMLElement {
   const taxNote = line.gst && line.pst ? "" : line.gst ? "no PST" : line.pst ? "no GST" : "tax exempt";
   const description = el("div", {}, undefined, [
-    el("span", {}, `${line.description || ITEM[line.kind]}${line.partNumber ? `  #${line.partNumber}` : ""}`),
+    el("span", {}, `${englishDefault(line.description) || ITEM[line.kind]}${line.partNumber ? `  #${line.partNumber}` : ""}`),
     taxNote ? el("span", { color: MUTED, fontStyle: "italic", fontSize: "10.5px" }, `  (${taxNote})`) : null,
   ]);
   const discount = line.kind === "discount";
@@ -147,7 +147,7 @@ export function buildOrderPage(order: Order, kind: OrderPdfKind, gstNumber: stri
   const table = el("div", { marginTop: "24px" }, undefined, [
     keep(cells(COLUMNS.map((c) => c.head), { fontSize: "10px", borderBottom: `2px solid ${INK}`, paddingBottom: "4px", marginBottom: "6px" })),
     ...jobGroups(version.doc).flatMap(({ job, lines: jobLines }) => [
-      ...(job?.title && jobLines.length ? [keep(el("div", { fontWeight: "700", padding: "8px 10px 2px" }, job.title))] : []),
+      ...(job?.title && jobLines.length ? [keep(el("div", { fontWeight: "700", padding: "8px 10px 2px" }, englishDefault(job.title)))] : []),
       ...jobLines.map(lineRow),
     ]),
   ]);

@@ -147,7 +147,7 @@ export function AddTray({ lines, car, forOrder, onRemove, onClear, onSend }: { l
   /** The picked lines, with the labor line and the job heading over them. A rate of 0 means "the order's own rate". */
   function built(): { lines: OrderLine[]; jobs: OrderJob[] } {
     if (!(h > 0)) return { lines, jobs: [] };
-    const heading: OrderJob = { id: newLineId(), title: job.trim() || `更换 ${lookup}`.trim() || "维修" };
+    const heading: OrderJob = { id: newLineId(), title: job.trim() || (lookup.trim() ? `Replace ${lookup.trim()}` : "Repair") };
     const labor: OrderLine = { id: newLineId(), kind: "labor", description: heading.title, partNumber: "", qty: h, unitCents: rate === "" ? 0 : Math.round(r * 100), gst: true, pst: true, ...(source ? { source } : {}) };
     return { lines: [labor, ...lines].map((l) => ({ ...l, jobId: heading.id })), jobs: [heading] };
   }

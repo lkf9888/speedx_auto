@@ -3,8 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { CustomerView } from "@/lib/repair-orders/approval";
 import { dollars } from "@/lib/repair-orders/doc";
+import { KIND_TEXT, type LineKind } from "@/lib/repair-orders/doc";
+import { englishDefault } from "@/lib/repair-orders/english";
 
-const KIND: Record<string, string> = { part: "零件 Part", labor: "工时 Labour", fee: "杂费 Fee", discount: "折扣 Discount" };
 const when = (iso: string) => new Date(iso).toLocaleString("zh-CN", { timeZone: "America/Vancouver", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const qtyText = (qty: number) => (Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0$/, ""));
 
@@ -80,9 +81,9 @@ export function CustomerApproval({ token }: { token: string }) {
             <li key={i} className="flex flex-wrap items-start justify-between gap-x-3 py-2 text-sm">
               {l.job && <span className="w-full pb-1 font-semibold">{l.job}</span>}
               <span className="min-w-0 flex-1">
-                <span className="block">{l.description || KIND[l.kind]}</span>
+                <span className="block">{englishDefault(l.description) || KIND_TEXT[l.kind as LineKind]}</span>
                 <span className="text-xs text-ink-500">
-                  {KIND[l.kind]}
+                  {KIND_TEXT[l.kind as LineKind]}
                   {l.kind !== "labor" && l.qty !== 1 ? ` × ${qtyText(l.qty)}` : ""}
                 </span>
               </span>
