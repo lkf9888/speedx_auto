@@ -100,11 +100,16 @@ const clean = (text: string, known: string[] = []): string => MORE_CONTACTS.redu
 /** "…123456" back from a read must not be written over the real VIN. */
 const shortVin = (vin: string) => (vin.length > 6 ? `…${vin.slice(-6)}` : vin);
 const typedVin = (vin: string | undefined) => (vin?.includes("…") ? no("bad_request", "VIN 要给完整的号，不能用缩写") : vin);
+/** What the AI cannot read it cannot blank out either; clearing it is staff's to do. */
+function keepsHidden(field: string, before: string, after: string | undefined) {
+  if (after !== undefined && before && !after.trim()) no("not_allowed", `AI 不能清空 ${field}，请让员工改`);
+}
 /**
  * A VIN ending like the one on file would confirm or deny a guess at the rest
  * of it, so it is refused whether it is right or wrong.
  */
 function otherVin(before: string, after: string | undefined) {
+  keepsHidden("vin", before, after);
   if (after !== undefined && before.length > 6 && after.replace(/\s/g, "").slice(-6).toUpperCase() === before.slice(-6).toUpperCase()) no("not_allowed", "和现在的 VIN 后六位相同，请让员工核对后改");
 }
 
@@ -452,6 +457,7 @@ const WRITES: Record<string, Tool> = {
     if (found && need(args, "revision") !== found.revision) no("changed", "客户资料刚被改过，请重新读取后再改");
     if (found) replaceable(args, { name: found.record.name, notes: found.record.notes }, contacts(found.record));
     const given = Object.fromEntries(["name", "phone", "email", "address", "notes"].flatMap((k) => (has(args, k) ? [[k, str(args, k)]] : [])));
+    if (found) for (const field of ["phone", "email", "address"] as const) keepsHidden(field, found.record[field], str(args, field));
     // Exemptions, PST number and labor rate change money: they stay whatever they were.
     const merged = readCustomer({ ...found?.record, ...given, active: true });
     if ("error" in merged) return no("bad_request", merged.error);

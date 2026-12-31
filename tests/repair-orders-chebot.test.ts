@@ -243,6 +243,14 @@ describe("customers and vehicles", () => {
     expect((await call("save_repair_customer", { id: c.id, revision: found.revision, address: "x" })).body.error).toBe("changed");
   });
 
+  it("cannot blank what it cannot read", async () => {
+    const c = (await save({ email: "cy@x.test", address: "1 St" }))!;
+    const car = (await store.saveVehicle(c.id, { description: "Fit", plate: "Z1", vin: "JHMGK5H50CS000777", odometer: "", active: true }, "staff@x.test"))!;
+    const found = (await find("Cy"))[0];
+    for (const blank of [{ phone: "" }, { email: " " }, { address: "" }]) expect((await call("save_repair_customer", { id: c.id, revision: found.revision, ...blank })).body.error).toBe("not_allowed");
+    expect((await call("save_repair_vehicle", { customerId: c.id, id: car.savedVehicleId, revision: found.vehicles[0].revision, vin: "" })).body.error).toBe("not_allowed");
+  });
+
   it("will not overwrite notes or a VIN it was not shown in full", async () => {
     const c = (await save({ notes: "call 604-555-0222" }))!;
     const car = (await store.saveVehicle(c.id, { description: "Fit", plate: "Z1", vin: "JHMGK5H50CS000777", odometer: "", active: true }, "staff@x.test"))!;
