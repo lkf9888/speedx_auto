@@ -105,7 +105,7 @@ export function LaborCard({ query, part, vehicle, vin, auto, onPick }: { query: 
             ) : guide === "failed" ? (
               failed
             ) : guide.status === "ok" ? (
-              <ul className="space-y-1">{guide.times.map((g) => row(`${g.name}${g.position}`, [g.name, g.position].filter(Boolean).join(" · "), g.hours, "WorldPac", false, g.note))}</ul>
+              <ul className="space-y-1">{guide.times.map((g, i) => row(`${i}`, `${g.addOn ? t("加项 · ") : ""}${[g.name, g.position].filter(Boolean).join(" · ")}${g.addOn && g.note && g.note.length <= 20 ? ` (${g.note})` : ""}`, g.hours, "WorldPac", g.addOn, g.note))}</ul>
             ) : (
               <p className="text-ink-500">{guide.status === "need_details" ? t("先补全发动机 / 配置，才能给出工时。") : t("这台车的工时指南里没有这一项。")}</p>
             )}
