@@ -56,6 +56,48 @@ export interface Change {
   also?: Array<{ kind: string; detail: Record<string, unknown> }>;
 }
 
+/** What chebot's AI changed, kept beside the change itself (auto-manager migration 023, `repair_agent_done`). */
+export interface AgentDone {
+  requestId: string;
+  keyId: string;
+  tool: string;
+  before: unknown;
+  after: unknown;
+  result: unknown;
+}
+
+export interface AgentOrder {
+  order: Order;
+  /** Opaque; differs after any write to the order. */
+  revision: string;
+}
+export interface AgentCustomer {
+  record: CustomerRecord;
+  revision: string;
+  vehicleRevisions: Record<string, string>;
+}
+
+/**
+ * One request from chebot's AI in one transaction: the request lock, the change
+ * and the row that says it was done are all written, or none are.
+ */
+export interface AgentTx {
+  /** Holds the request's lock (chebot takes the same one) until the end; true when it was already done. */
+  claim(requestId: string): Promise<boolean>;
+  /** Whether the database's clock has reached this instant. */
+  expired(deadline: string): Promise<boolean>;
+  /** Locked until the end. */
+  order(id: string): Promise<AgentOrder | null>;
+  change(order: Order, by: string, change: Change): Promise<AgentOrder>;
+  create(input: NewOrder, by: string): Promise<AgentOrder>;
+  /** Locked with its active vehicles. */
+  customer(id: string): Promise<AgentCustomer | null>;
+  /** The id written; null when there is no such record. */
+  saveCustomer(input: CustomerInput, by: string, id?: string): Promise<string | null>;
+  saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<string | null>;
+  done(row: AgentDone): Promise<void>;
+}
+
 export class OrderError extends Error {
   constructor(
     readonly kind: "not_found" | "invalid" | "conflict" | "forbidden" | "config" | "upstream",
@@ -105,6 +147,8 @@ export interface OrderStore {
   findBySource(source: string): Promise<string | null>;
   /** Once per source: closed, dated input.at, and paid in full ("other"). */
   importOrder(input: ImportedOrder, by: string): Promise<{ number: number; created: boolean }>;
+  /** One transaction for a request of chebot's AI. */
+  agent<T>(work: (tx: AgentTx) => Promise<T>): Promise<T>;
   /** decide throws OrderError to refuse. */
   change(id: string, by: string, decide: (order: Order) => Change): Promise<Order>;
   /** Labor lines on recent orders (void and binned ones left out), newest first: the shop's own hours. No customer data. */
@@ -208,6 +252,7 @@ export class MemoryOrderStore implements OrderStore {
     if (id && !this.customers.has(id)) return null;
     const customer: Customer = { ...input, id: id ?? crypto.randomUUID() };
     this.customers.set(customer.id, customer);
+    this.saves.set(customer.id, (this.saves.get(customer.id) ?? 0) + 1);
     return this.record(customer);
   }
 
@@ -216,6 +261,7 @@ export class MemoryOrderStore implements OrderStore {
     if (!customer || (id && this.vehicles.get(id)?.customerId !== customerId)) return null;
     const vehicle: Vehicle = { ...input, id: id ?? crypto.randomUUID(), customerId };
     this.vehicles.set(vehicle.id, vehicle);
+    this.saves.set(vehicle.id, (this.saves.get(vehicle.id) ?? 0) + 1);
     return { ...this.record(customer), savedVehicleId: vehicle.id };
   }
 
@@ -327,6 +373,37 @@ export class MemoryOrderStore implements OrderStore {
     const total = totalsOf(input.doc).total;
     if (total) order.payments.push({ id: crypto.randomUUID(), amountCents: total, method: "other", reference: "", note: "ALLDATA 导入", reverses: null, receivedAt: input.at, by, at: order.versions[0].at });
     return { number: order.number, created: true };
+  }
+
+  /** Requests done, and how often each record was saved (tests read both). */
+  readonly agentDone = new Map<string, AgentDone>();
+  private saves = new Map<string, number>();
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** One at a time, as the database's locks would have it. */
+  agent<T>(work: (tx: AgentTx) => Promise<T>): Promise<T> {
+    const revisionOf = (order: Order): AgentOrder => ({ order, revision: `${order.updatedAt}/${order.events.length}` });
+    const saved = (id: string) => String(this.saves.get(id) ?? 0);
+    const tx: AgentTx = {
+      claim: async (requestId) => this.agentDone.has(requestId),
+      expired: async (deadline) => this.now().getTime() >= Date.parse(deadline),
+      order: async (id) => {
+        const order = await this.get(id);
+        return order && revisionOf(order);
+      },
+      change: async (order, by, change) => revisionOf(await this.change(order.id, by, () => change)),
+      create: async (input, by) => revisionOf(await this.create(input, by)),
+      customer: async (id) => {
+        const record = await this.getCustomer(id);
+        return record && { record, revision: saved(id), vehicleRevisions: Object.fromEntries(record.vehicles.map((v) => [v.id, saved(v.id)])) };
+      },
+      saveCustomer: async (input, by, id) => (await this.saveCustomer(input, by, id))?.id ?? null,
+      saveVehicle: async (customerId, input, by, id) => (await this.saveVehicle(customerId, input, by, id))?.savedVehicleId ?? null,
+      done: async (row) => void this.agentDone.set(row.requestId, structuredClone(row)),
+    };
+    const run = this.queue.then(() => work(tx));
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   async change(id: string, by: string, decide: (order: Order) => Change): Promise<Order> {

@@ -195,7 +195,7 @@ export class JwksCache {
 }
 
 const caches = new Map<string, JwksCache>();
-function sharedCache(config: CarManagerConfig): JwksCache {
+export function sharedCache(config: CarManagerConfig): JwksCache {
   const key = `${config.jwksUrl}|${config.ttlMs}`;
   let cache = caches.get(key);
   if (!cache) caches.set(key, (cache = new JwksCache(config.jwksUrl, config.ttlMs)));
