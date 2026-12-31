@@ -78,7 +78,8 @@ const need = (args: Args, key: string): string => str(args, key) || no("bad_requ
 const num = (args: Args, key: string, missing = 0): number => {
   if (!has(args, key)) return missing;
   const value = args[key];
-  return typeof value === "number" || typeof value === "string" ? Number(value) : no("bad_request", `${key} 要是数字`);
+  const n = typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : no("bad_request", `${key} 要是数字`);
 };
 
 // ---- what the AI sees ----------------------------------------------------------
@@ -216,11 +217,13 @@ function writable(found: AgentOrder | null, revision: string): Order {
 }
 
 /**
- * Notes that were not shown whole cannot be replaced. Asked before anything is
- * compared: "the same text is fine" would confirm a guess at what was hidden.
+ * A field that was not shown whole cannot be replaced: what was hidden would be
+ * lost. Asked before anything is compared, or "the same text is fine" would
+ * confirm a guess at it.
  */
-function replaceable(args: Args, before: string, known: string[]) {
-  if (has(args, "notes") && clean(before, known) !== before) no("not_allowed", "原备注里有电话、邮箱或地址，AI 看不到全文，不能覆盖；请让员工改");
+function replaceable(args: Args, stored: Record<string, string>, known: string[]) {
+  for (const [arg, before] of Object.entries(stored))
+    if (has(args, arg) && clean(before, known) !== before) no("not_allowed", `原来的 ${arg} 里有 AI 看不到的内容（电话、邮箱、地址或 VIN），不能覆盖；请让员工改`);
 }
 
 /** Staff's own change, marked with the request it came from. */
@@ -305,7 +308,7 @@ type OpName = OrderOp["op"];
 const AI_OPS: readonly string[] = ["set_unit_price", "set_qty", "set_description", "remove_line", "add_line", "discount_percent", "discount_amount", "set_tax"];
 
 /** One operation after another on the doc as it then stands, lines named by id. */
-function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExempt: boolean } | null): OrderDoc {
+function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExempt: boolean } | null, known: string[]): OrderDoc {
   let next: OrderDoc = structuredClone(doc);
   for (const raw of ops) {
     const name = need(raw, "op");
@@ -332,6 +335,7 @@ function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExe
       continue;
     }
     if (["set_unit_price", "set_qty", "set_description", "remove_line"].includes(name) && at < 0) no("bad_request", "这个操作要给 lineId");
+    if (name === "set_description") replaceable(raw, { description: next.lines[at].description }, known);
     const applied = applyOps(next, [
       {
         op: name as OpName,
@@ -403,11 +407,11 @@ const WRITES: Record<string, Tool> = {
     if (num(args, "version") !== order.version) no("changed", "明细刚被改过，请重新读取后再改");
     const customer = order.customerId ? await ctx.tx.customer(order.customerId) : null;
     const before = current(order).doc;
-    const doc = quoted(before, list(args, "ops", 20), customer?.record ?? null);
+    const doc = quoted(before, list(args, "ops", 20), customer?.record ?? null, [order.customerPhone, order.customerEmail]);
     if (JSON.stringify(doc) === JSON.stringify(checked(before))) return orderChange(ctx, order, null, found!.revision);
     ownerGate(before, doc);
-    // Several small cuts are one big one: measured against the person's price too.
-    if (totalsOf(doc).total < totalsOf(before).total) ownerGate(staffDoc(order), doc);
+    // Several small cuts are one big one, even with something added between them: measured against the person's price too.
+    ownerGate(staffDoc(order), doc);
     const note = `AI：${(str(args, "reason") ?? "改报价").replace(/\s+/g, " ").trim().slice(0, 400)}`;
     return orderChange(ctx, order, staffRules(ctx.user, "save", { baseVersion: order.version, doc, note }, ctx.now)(order), found!.revision);
   },
@@ -416,7 +420,8 @@ const WRITES: Record<string, Tool> = {
     const found = await ctx.tx.order(need(args, "id"));
     const order = writable(found, need(args, "revision"));
     otherVin(order.vin, typedVin(str(args, "vin")));
-    replaceable(args, order.notes, [order.customerPhone, order.customerEmail]);
+    const { notes, odometer, technician, advisor, vehicle, plate } = order;
+    replaceable(args, { notes, odometer, technician, advisor, vehicle, plate }, [order.customerPhone, order.customerEmail]);
     const given = Object.fromEntries(Object.entries(HEADER_ARGS).flatMap(([arg, field]) => (has(args, arg) ? [[field, str(args, arg)]] : [])));
     const header = readHeader(given, order);
     const changedFields = Object.values(HEADER_ARGS).filter((k) => header[k] !== order[k]);
@@ -445,7 +450,7 @@ const WRITES: Record<string, Tool> = {
     if (id && !found) no("not_found", "没有这位客户");
     if (found && !found.record.active) no("not_allowed", "这位客户已删除或已合并");
     if (found && need(args, "revision") !== found.revision) no("changed", "客户资料刚被改过，请重新读取后再改");
-    if (found) replaceable(args, found.record.notes, contacts(found.record));
+    if (found) replaceable(args, { name: found.record.name, notes: found.record.notes }, contacts(found.record));
     const given = Object.fromEntries(["name", "phone", "email", "address", "notes"].flatMap((k) => (has(args, k) ? [[k, str(args, k)]] : [])));
     // Exemptions, PST number and labor rate change money: they stay whatever they were.
     const merged = readCustomer({ ...found?.record, ...given, active: true });
@@ -468,6 +473,7 @@ const WRITES: Record<string, Tool> = {
     if (id && !car) no("not_found", "这位客户名下没有这辆车");
     if (car && need(args, "revision") !== found.vehicleRevisions[car.id]) no("changed", "车辆资料刚被改过，请重新读取后再改");
     otherVin(car?.vin ?? "", typedVin(str(args, "vin")));
+    if (car) replaceable(args, { description: car.description, plate: car.plate, odometer: car.odometer }, contacts(found.record));
     const given = Object.fromEntries(["description", "plate", "vin", "odometer"].flatMap((k) => (has(args, k) ? [[k, str(args, k)]] : [])));
     const merged = readVehicle({ ...car, ...given, active: true });
     if ("error" in merged) return no("bad_request", merged.error);
@@ -563,9 +569,9 @@ export async function handleChebot(request: Request, deps: ChebotDeps = defaultD
       if (await tx.claim(claims.requestId)) return; // sent twice: it was done once
       if (await tx.expired(deadline as string)) no("too_late", "超过了时限，没有改");
       const written = await write({ tx, claims, user, now }, args as Args);
-      // Waiting for a row may have taken us past it: nothing is kept then.
-      if (await tx.expired(deadline as string)) no("too_late", "超过了时限，没有改");
       await tx.done({ requestId: claims.requestId, keyId: claims.keyId, tool: claims.tool, ...written });
+      // Asked last: waiting for a row may have taken us past it, and then nothing is kept.
+      if (await tx.expired(deadline as string)) no("too_late", "超过了时限，没有改");
     });
     deps.log({ tool: claims.tool, by: user.email, request: claims.requestId });
     return json({ ok: true });

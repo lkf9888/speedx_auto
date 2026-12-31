@@ -126,6 +126,8 @@ describe("the quote", () => {
     const o = await order();
     expect((await quote(o.id, [{ op: "discount_amount", amount: 25 }])).body).toEqual({ ok: true });
     expect((await quote(o.id, [{ op: "discount_amount", amount: 25 }])).body.error).toBe("owner_needed");
+    // Hidden behind something added at the same time.
+    expect((await quote(o.id, [{ op: "set_unit_price", lineId: "b", amount: 70 }, { op: "add_line", kind: "part", description: "Extra", amount: 40 }])).body.error).toBe("owner_needed");
     expect((await quote(o.id, [{ op: "set_unit_price", lineId: "a", amount: 210 }])).body).toEqual({ ok: true });
   });
 
@@ -195,12 +197,19 @@ describe("what stays hidden", () => {
     }
   });
 
+  it("leaves a description it was not shown whole", async () => {
+    const o = await order([{ id: "a", kind: "part", description: "Pads, call 604-555-0100", qty: 1, unitCents: 100 }]);
+    const r = await call("update_repair_quote", { id: o.id, version: 1, revision: (await read(o.id)).revision, ops: [{ op: "set_description", lineId: "a", description: "Pads, call [电话]" }] });
+    expect(r.body.error).toBe("not_allowed");
+  });
+
   it("refuses values that are not plain numbers or text", async () => {
     const o = await order();
     const now = await read(o.id);
     const bad = { toString: 1, valueOf: 1 };
     for (const ops of [[{ op: bad }], [{ op: "set_qty", lineId: "a", qty: bad }]]) expect((await call("update_repair_quote", { id: o.id, version: 1, revision: now.revision, ops })).body.error).toBe("bad_request");
     expect((await call("update_repair_quote", { id: o.id, version: bad, revision: now.revision, ops: [] })).body.error).toBe("bad_request");
+    for (const amount of ["", "  ", "Infinity"]) expect((await call("update_repair_quote", { id: o.id, version: 1, revision: now.revision, ops: [{ op: "set_unit_price", lineId: "a", amount }] })).body.error).toBe("bad_request");
   });
 
   it("holds no more of a request than the limit, and reads none without a token", async () => {
