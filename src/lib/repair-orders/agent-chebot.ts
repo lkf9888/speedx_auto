@@ -16,6 +16,7 @@ import { bearerToken } from "@/lib/workbench/car-manager-auth";
 import { withoutContacts } from "@/lib/workbench/data-tools";
 import { agentView } from "./agent-api";
 import { AGENT_PREFIX } from "./agent-proposal";
+import { scrubForAi } from "./ai";
 import { verifyAgentToken, agentTokensOn, type AgentClaims, type AgentTokenDeps } from "./agent-token";
 import { currentLink, LINK_EVENT } from "./approval";
 import { readCustomer, readVehicle, type CustomerRecord, type Vehicle } from "./customers";
@@ -25,7 +26,7 @@ import { applyOps, type OrderOp } from "./ops";
 import { current, FLEET_CUSTOMER, paidCents, readFleet, readHeader, type Order, type OrderHeader } from "./order";
 import { PAY_LINK_EVENT } from "./payment-link";
 import { hasShareLink, SHARE_EVENT } from "./share-link";
-import { OrderError, plateKey, type AgentCustomer, type AgentOrder, type AgentTx, type Change, type OrderStore } from "./store";
+import { OrderError, type AgentCustomer, type AgentOrder, type AgentTx, type Change, type OrderStore } from "./store";
 import { getOrderStore } from "./store-access";
 
 export interface ChebotDeps {
@@ -73,46 +74,92 @@ const str = (args: Args, key: string): string | undefined => {
 };
 const need = (args: Args, key: string): string => str(args, key) || no("bad_request", `缺 ${key}`);
 
+/** A number, or text holding one; anything else is refused before it is converted. */
+const num = (args: Args, key: string, missing = 0): number => {
+  if (!has(args, key)) return missing;
+  const value = args[key];
+  return typeof value === "number" || typeof value === "string" ? Number(value) : no("bad_request", `${key} 要是数字`);
+};
+
 // ---- what the AI sees ----------------------------------------------------------
+
+const SEP = "[\\s().\\/\\-–—]";
+/** Phone numbers however staff spaced them, and street addresses, on top of what the staff AI already has taken out. */
+const MORE_CONTACTS: [RegExp, string][] = [
+  [new RegExp(`\\+\\d(?:${SEP}{0,3}\\d){6,}`, "g"), "[电话]"],
+  [new RegExp(`(?<!\\d)(?:1${SEP}{0,3})?\\(?\\d{3}${SEP}{0,3}\\d{3}${SEP}{0,3}\\d{4}(?!\\d)`, "g"), "[电话]"],
+  [/(?<!\d)1\d{2}[\s-]?\d{4}[\s-]?\d{4}(?!\d)/g, "[电话]"],
+  [/(?<![\w-])\d{3}\s?[-–—./]\s?\d{4}(?![\w-])/g, "[电话]"],
+  [/\b\d{3,6}\s+(?:[\w.'-]+\s+){1,4}(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Blvd|Way|Cres|Crescent|Hwy|Highway|Lane|Ln|Court|Ct|Place|Pl)\b\.?/gi, "[地址]"],
+];
+
+/** Text typed by hand, before the AI reads it. `known` is what the record holds: its phone, email, address. */
+const clean = (text: string, known: string[] = []): string => MORE_CONTACTS.reduce((out, [pattern, mark]) => out.replace(pattern, mark), scrubForAi(text, known));
 
 /** "…123456" back from a read must not be written over the real VIN. */
 const shortVin = (vin: string) => (vin.length > 6 ? `…${vin.slice(-6)}` : vin);
 const typedVin = (vin: string | undefined) => (vin?.includes("…") ? no("bad_request", "VIN 要给完整的号，不能用缩写") : vin);
+/**
+ * A VIN ending like the one on file would confirm or deny a guess at the rest
+ * of it, so it is refused whether it is right or wrong.
+ */
+function otherVin(before: string, after: string | undefined) {
+  if (after !== undefined && before.length > 6 && after.replace(/\s/g, "").slice(-6).toUpperCase() === before.slice(-6).toUpperCase()) no("not_allowed", "和现在的 VIN 后六位相同，请让员工核对后改");
+}
 
 const jobTitle = (doc: OrderDoc, line: OrderLine) => doc.jobs?.find((j) => j.id === line.jobId)?.title;
 
 function aiOrder({ order, revision }: AgentOrder) {
   const doc = current(order).doc;
+  const known = [order.customerPhone, order.customerEmail];
   const view: Omit<ReturnType<typeof agentView>, "doc"> & { doc?: unknown } = agentView(order);
   delete view.doc;
   return {
     ...view,
+    customerName: clean(order.customerName, known),
+    vehicle: clean(order.vehicle, known),
+    plate: clean(order.plate, known),
+    odometer: clean(order.odometer, known),
+    notes: clean(order.notes, known),
+    technician: clean(order.technician, known),
+    advisor: clean(order.advisor, known),
+    fleet: order.fleet ? { ...order.fleet, label: clean(order.fleet.label, known) } : order.fleet,
     revision,
     lines: doc.lines.map((l) => ({
       lineId: l.id,
       kind: l.kind,
-      description: withoutContacts(l.description),
-      partNumber: l.partNumber,
+      description: clean(l.description, known),
+      partNumber: scrubForAi(l.partNumber, known),
       qty: l.qty,
       unit: l.unitCents,
       gst: l.gst,
       pst: l.pst,
-      ...(jobTitle(doc, l) ? { job: withoutContacts(jobTitle(doc, l)!) } : {}),
+      ...(jobTitle(doc, l) ? { job: clean(jobTitle(doc, l)!, known) } : {}),
     })),
   };
 }
 
-const aiVehicle = (v: Vehicle, revision: string) => ({ id: v.id, revision, customerId: v.customerId, description: v.description, plate: v.plate, vin: shortVin(v.vin), odometer: v.odometer });
+const contacts = (r: CustomerRecord) => [r.phone, r.email, r.address];
+
+const aiVehicle = (r: CustomerRecord, v: Vehicle, revision: string) => ({
+  id: v.id,
+  revision,
+  customerId: v.customerId,
+  description: clean(v.description, contacts(r)),
+  plate: clean(v.plate, contacts(r)),
+  vin: shortVin(v.vin),
+  odometer: clean(v.odometer, contacts(r)),
+});
 
 const aiCustomer = ({ record, revision, vehicleRevisions }: AgentCustomer) => ({
   id: record.id,
   revision,
-  name: record.name,
+  name: clean(record.name, contacts(record)),
   hasPhone: !!record.phone,
   hasEmail: !!record.email,
   hasAddress: !!record.address,
-  notes: withoutContacts(record.notes),
-  vehicles: record.vehicles.map((v) => aiVehicle(v, vehicleRevisions[v.id] ?? "")),
+  notes: clean(record.notes, contacts(record)),
+  vehicles: record.vehicles.map((v) => aiVehicle(record, v, vehicleRevisions[v.id] ?? "")),
 });
 
 // ---- before and after, for chebot's record ----------------------------------------------------------
@@ -168,9 +215,12 @@ function writable(found: AgentOrder | null, revision: string): Order {
   return order;
 }
 
-/** Notes with a phone or email in them were never shown whole, so they cannot be replaced. */
-function replaceable(before: string, after: string | undefined) {
-  if (after !== undefined && after !== before && withoutContacts(before) !== before) no("not_allowed", "原备注里有电话或邮箱，AI 看不到全文，不能覆盖；请让员工改");
+/**
+ * Notes that were not shown whole cannot be replaced. Asked before anything is
+ * compared: "the same text is fine" would confirm a guess at what was hidden.
+ */
+function replaceable(args: Args, before: string, known: string[]) {
+  if (has(args, "notes") && clean(before, known) !== before) no("not_allowed", "原备注里有电话、邮箱或地址，AI 看不到全文，不能覆盖；请让员工改");
 }
 
 /** Staff's own change, marked with the request it came from. */
@@ -214,8 +264,8 @@ function newLine(raw: Args, jobs: OrderJob[]): OrderLine {
   const kind = raw.kind;
   if (kind !== "part" && kind !== "labor" && kind !== "fee") return no("bad_request", "kind 只能是 part、labor、fee");
   const description = need(raw, "description").trim() || no("bad_request", "缺 description");
-  const qty = has(raw, "qty") ? Number(raw.qty) : 1;
-  const amount = Number(raw.amount);
+  const qty = num(raw, "qty", 1);
+  const amount = num(raw, "amount");
   if (!(qty > 0 && qty <= LINE_LIMIT.qty)) no("bad_request", "数量要大于 0");
   if (!has(raw, "amount") || !(amount >= 0 && amount <= LINE_LIMIT.amount)) no("bad_request", "amount 是单价（加元），不能是负数");
   const line = makeLine(kind, description, Math.round(qty * 100) / 100, Math.round(amount * 100), str(raw, "partNumber") ?? "");
@@ -258,7 +308,7 @@ const AI_OPS: readonly string[] = ["set_unit_price", "set_qty", "set_description
 function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExempt: boolean } | null): OrderDoc {
   let next: OrderDoc = structuredClone(doc);
   for (const raw of ops) {
-    const name = String(raw.op);
+    const name = need(raw, "op");
     if (!AI_OPS.includes(name)) no("bad_request", `不支持的操作：${name.slice(0, 40)}`);
     const lineId = str(raw, "lineId");
     const at = lineId ? next.lines.findIndex((l) => l.id === lineId) : -1;
@@ -288,9 +338,9 @@ function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExe
         line: at + 1,
         kind: "",
         description: (str(raw, "description") ?? "").slice(0, 200),
-        qty: Number(raw.qty ?? 0),
-        amount: has(raw, "amount") ? Number(raw.amount) : name === "set_unit_price" ? no("bad_request", "缺 amount") : 0,
-        percent: Number(raw.percent ?? 0),
+        qty: num(raw, "qty"),
+        amount: has(raw, "amount") ? num(raw, "amount") : name === "set_unit_price" ? no("bad_request", "缺 amount") : 0,
+        percent: num(raw, "percent"),
         scope: str(raw, "scope") ?? "",
         gst: false,
         pst: false,
@@ -350,7 +400,7 @@ const WRITES: Record<string, Tool> = {
     const found = await ctx.tx.order(need(args, "id"));
     const order = writable(found, need(args, "revision"));
     if (locked(order)) no("not_allowed", "已完工、已结单或已收款的单不能改明细");
-    if (Number(args.version) !== order.version) no("changed", "明细刚被改过，请重新读取后再改");
+    if (num(args, "version") !== order.version) no("changed", "明细刚被改过，请重新读取后再改");
     const customer = order.customerId ? await ctx.tx.customer(order.customerId) : null;
     const before = current(order).doc;
     const doc = quoted(before, list(args, "ops", 20), customer?.record ?? null);
@@ -365,13 +415,13 @@ const WRITES: Record<string, Tool> = {
   async update_repair_order(ctx, args) {
     const found = await ctx.tx.order(need(args, "id"));
     const order = writable(found, need(args, "revision"));
-    typedVin(str(args, "vin"));
+    otherVin(order.vin, typedVin(str(args, "vin")));
+    replaceable(args, order.notes, [order.customerPhone, order.customerEmail]);
     const given = Object.fromEntries(Object.entries(HEADER_ARGS).flatMap(([arg, field]) => (has(args, arg) ? [[field, str(args, arg)]] : [])));
     const header = readHeader(given, order);
     const changedFields = Object.values(HEADER_ARGS).filter((k) => header[k] !== order[k]);
     if (!changedFields.length) return orderChange(ctx, order, null, found!.revision);
     if (locked(order) && changedFields.some((k) => k === "vehicle" || k === "plate" || k === "vin")) no("not_allowed", "已完工、已结单或已收款的单不能换车辆");
-    replaceable(order.notes, header.notes);
     // Another plate or VIN is another car: the link to the saved one goes.
     if (order.vehicleId && (["plate", "vin"] as const).some((k) => order[k] !== "" && header[k] !== order[k])) given.vehicleId = "";
     return orderChange(ctx, order, staffRules(ctx.user, "header", { header: given }, ctx.now)(order), found!.revision);
@@ -395,11 +445,11 @@ const WRITES: Record<string, Tool> = {
     if (id && !found) no("not_found", "没有这位客户");
     if (found && !found.record.active) no("not_allowed", "这位客户已删除或已合并");
     if (found && need(args, "revision") !== found.revision) no("changed", "客户资料刚被改过，请重新读取后再改");
+    if (found) replaceable(args, found.record.notes, contacts(found.record));
     const given = Object.fromEntries(["name", "phone", "email", "address", "notes"].flatMap((k) => (has(args, k) ? [[k, str(args, k)]] : [])));
     // Exemptions, PST number and labor rate change money: they stay whatever they were.
     const merged = readCustomer({ ...found?.record, ...given, active: true });
     if ("error" in merged) return no("bad_request", merged.error);
-    if (found) replaceable(found.record.notes, merged.customer.notes);
     const before = found ? customerRecord(found.record) : null;
     const same = found && JSON.stringify(customerRecord({ ...found.record, ...merged.customer })) === JSON.stringify(before);
     const saved = same ? id! : (await ctx.tx.saveCustomer(merged.customer, ctx.user.email, id)) ?? no("not_found", "没有这位客户");
@@ -417,7 +467,7 @@ const WRITES: Record<string, Tool> = {
     const car = id ? found.record.vehicles.find((v) => v.id === id) : undefined;
     if (id && !car) no("not_found", "这位客户名下没有这辆车");
     if (car && need(args, "revision") !== found.vehicleRevisions[car.id]) no("changed", "车辆资料刚被改过，请重新读取后再改");
-    typedVin(str(args, "vin"));
+    otherVin(car?.vin ?? "", typedVin(str(args, "vin")));
     const given = Object.fromEntries(["description", "plate", "vin", "odometer"].flatMap((k) => (has(args, k) ? [[k, str(args, k)]] : [])));
     const merged = readVehicle({ ...car, ...given, active: true });
     if ("error" in merged) return no("bad_request", merged.error);
@@ -426,25 +476,9 @@ const WRITES: Record<string, Tool> = {
     const saved = same ? id! : (await ctx.tx.saveVehicle(customerId, merged.vehicle, ctx.user.email, id)) ?? no("not_found", "没有这辆车");
     const now = (await ctx.tx.customer(customerId))!;
     const after = now.record.vehicles.find((v) => v.id === saved)!;
-    return { before, after: vehicleRecord(now.record, after), result: { vehicle: aiVehicle(after, now.vehicleRevisions[after.id]) } };
+    return { before, after: vehicleRecord(now.record, after), result: { vehicle: aiVehicle(now.record, after, now.vehicleRevisions[after.id]) } };
   },
 };
-
-/**
- * Names, plates and VINs only: a match on phone or email would let the AI spell
- * them out digit by digit, and a VIN is shown only by its last six.
- */
-function findable(record: CustomerRecord, search: string): boolean {
-  const q = search.toLowerCase();
-  const bare = plateKey(q);
-  return (
-    record.name.toLowerCase().includes(q) ||
-    record.vehicles.some((v) => {
-      const vin = v.vin.toLowerCase();
-      return (bare.length >= 3 && plateKey(v.plate).includes(bare)) || vin === q || (q.length >= 4 && vin.slice(-6).includes(q));
-    })
-  );
-}
 
 const READS: Record<string, (store: OrderStore, args: Args) => Promise<unknown>> = {
   async get_repair_order(store, args) {
@@ -455,12 +489,10 @@ const READS: Record<string, (store: OrderStore, args: Args) => Promise<unknown>>
   async find_repair_customers(store, args) {
     const search = need(args, "search").trim().slice(0, 60);
     if (search.length < 2) no("bad_request", "搜索至少 2 个字");
-    // Searched first: the transaction must not wait for a second connection.
-    const matches = (await store.searchCustomers(search, 50)).filter((r) => findable(r, search)).slice(0, 12);
     return store.agent(async (tx) => {
       const customers = [];
-      for (const match of matches) {
-        const found = await tx.customer(match.id);
+      for (const id of await tx.find(search, 12)) {
+        const found = await tx.customer(id);
         if (found?.record.active) customers.push(aiCustomer(found));
       }
       return { customers };
@@ -479,16 +511,32 @@ function refusal(error: unknown): { code: Code; message: string } | null {
   return code ? { code, message: error.message } : null;
 }
 
+/** The body, or null once it passes the limit: nothing larger is ever held. */
+async function readCapped(request: Request, limit: number): Promise<Buffer | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body?.getReader();
+  for (let next = await reader?.read(); next && !next.done; next = await reader!.read()) {
+    size += next.value.length;
+    if (size > limit) {
+      await reader!.cancel();
+      return null;
+    }
+    parts.push(next.value);
+  }
+  return Buffer.concat(parts);
+}
+
 export async function handleChebot(request: Request, deps: ChebotDeps = defaultDeps): Promise<Response> {
   if (request.method !== "POST") return json({ error: "method" }, 405);
   const env = deps.env();
   const store = deps.store();
   if (!agentTokensOn(env) || !store) return json({ error: "off" }, 503);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "bad_request", message: "请求太大" }, 400);
-  const raw = Buffer.from(await request.arrayBuffer());
-  if (raw.length > MAX_BODY) return json({ error: "bad_request", message: "请求太大" }, 400);
   const token = bearerToken(request.headers);
-  const claims = token ? await verifyAgentToken(token, raw, env, deps.token) : null;
+  if (!token) return json({ error: "unauthorized" }, 401);
+  const raw = await readCapped(request, MAX_BODY);
+  if (!raw) return json({ error: "bad_request", message: "请求太大" }, 400);
+  const claims = await verifyAgentToken(token, raw, env, deps.token);
   if (!claims) return json({ error: "unauthorized" }, 401);
 
   try {

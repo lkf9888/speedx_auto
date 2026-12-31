@@ -598,6 +598,19 @@ export class PgOrderStore implements OrderStore {
       },
       change: async (order, by, change) => written(await this.writeChange(c, order, by, change)),
       create: async (input, by) => written(await this.insertOrder(c, input, by)),
+      find: async (search, limit) => {
+        const q = search.trim();
+        const bare = plateKey(q);
+        const { rows } = await c.query<{ id: string }>(
+          `SELECT k.id FROM repair_customer k
+            WHERE k.active AND (k.name ILIKE $1
+               OR EXISTS (SELECT 1 FROM repair_vehicle v WHERE v.tenant_id = k.tenant_id AND v.customer_id = k.id AND v.active
+                            AND (($2 <> '' AND regexp_replace(v.plate, '[\\s-]', '', 'g') ILIKE $2) OR ($3 <> '' AND right(v.vin, 6) ILIKE $3))))
+            ORDER BY k.updated_at DESC LIMIT $4`,
+          [likeEscape(q), bare.length >= 3 ? likeEscape(bare) : "", q.length >= 4 ? likeEscape(q) : "", limit],
+        );
+        return rows.map((r) => r.id);
+      },
       customer: async (id) => {
         if (!UUID.test(id)) return null;
         const r = await revision("repair_customer", id);

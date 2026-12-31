@@ -92,6 +92,11 @@ export interface AgentTx {
   create(input: NewOrder, by: string): Promise<AgentOrder>;
   /** Locked with its active vehicles. */
   customer(id: string): Promise<AgentCustomer | null>;
+  /**
+   * Customer ids by name, plate or a VIN's last six, newest first. Never by phone
+   * or email: which records came back would spell them out.
+   */
+  find(search: string, limit: number): Promise<string[]>;
   /** The id written; null when there is no such record. */
   saveCustomer(input: CustomerInput, by: string, id?: string): Promise<string | null>;
   saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<string | null>;
@@ -393,6 +398,16 @@ export class MemoryOrderStore implements OrderStore {
       },
       change: async (order, by, change) => revisionOf(await this.change(order.id, by, () => change)),
       create: async (input, by) => revisionOf(await this.create(input, by)),
+      find: async (search, limit) => {
+        const q = search.trim().toLowerCase();
+        const bare = plateKey(q);
+        // plateKey upper-cases and strips; both sides go through it.
+        const hit = (c: CustomerRecord) =>
+          c.name.toLowerCase().includes(q) ||
+          c.vehicles.some((v) => v.active && ((bare.length >= 3 && plateKey(v.plate).includes(bare)) || (q.length >= 4 && v.vin.toLowerCase().slice(-6).includes(q))));
+        const all = [...this.customers.values()].filter((c) => c.active).map((c) => this.record(c));
+        return all.filter(hit).slice(0, limit).map((c) => c.id);
+      },
       customer: async (id) => {
         const record = await this.getCustomer(id);
         return record && { record, revision: saved(id), vehicleRevisions: Object.fromEntries(record.vehicles.map((v) => [v.id, saved(v.id)])) };

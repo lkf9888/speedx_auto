@@ -173,6 +173,44 @@ describe("status and new orders", () => {
   });
 });
 
+describe("what stays hidden", () => {
+  it("takes contacts, addresses and VINs out of text staff typed, however they wrote them", async () => {
+    const o = await order([{ id: "a", kind: "part", description: "Call 604 - 555 - 0100 or 555-0101", qty: 1, unitCents: 100 }], {
+      customerName: "604/555/0102",
+      notes: "VIN 2T3P1RFV8LC123456, deliver to 1234 Main St, wechat +86 138 0013 8000, bo@x.test",
+      technician: "Al 604–555–0103",
+    });
+    const seen = JSON.stringify(await read(o.id));
+    expect(seen).not.toMatch(/0100|0101|0102|0103|2T3P1|Main St|8000|bo@x/);
+    expect(seen).toMatch(/电话/);
+    const same = await call("update_repair_order", { id: o.id, revision: (await read(o.id)).revision, notes: (await store.get(o.id))!.notes });
+    expect(same.body.error).toBe("not_allowed");
+  });
+
+  it("answers a guessed VIN the same whether it is right or wrong", async () => {
+    const o = await order(undefined, { vin: "2T3P1RFV8LC123456" });
+    for (const vin of ["2T3P1RFV8LC123456", "2T3P1RFV9LC123456"]) {
+      const r = await call("update_repair_order", { id: o.id, revision: (await read(o.id)).revision, vin });
+      expect([r.status, r.body.error]).toEqual([403, "not_allowed"]);
+    }
+  });
+
+  it("refuses values that are not plain numbers or text", async () => {
+    const o = await order();
+    const now = await read(o.id);
+    const bad = { toString: 1, valueOf: 1 };
+    for (const ops of [[{ op: bad }], [{ op: "set_qty", lineId: "a", qty: bad }]]) expect((await call("update_repair_quote", { id: o.id, version: 1, revision: now.revision, ops })).body.error).toBe("bad_request");
+    expect((await call("update_repair_quote", { id: o.id, version: bad, revision: now.revision, ops: [] })).body.error).toBe("bad_request");
+  });
+
+  it("holds no more of a request than the limit, and reads none without a token", async () => {
+    const big = "x".repeat(300_000);
+    const send = (headers: Record<string, string>) => handleChebot(new Request("https://x.test", { method: "POST", headers, body: big }), deps);
+    expect((await send({})).status).toBe(401);
+    expect((await send({ authorization: "Bearer a.b.c" })).status).toBe(400);
+  });
+});
+
 describe("customers and vehicles", () => {
   const save = (over: Record<string, unknown> = {}) => store.saveCustomer({ name: "Cy", phone: "604-555-0111", email: "", address: "", pstNumber: "P", gstExempt: true, pstExempt: false, laborRateCents: 9000, notes: "", active: true, ...over }, "staff@x.test");
   const find = async (search: string) => (await call("find_repair_customers", { search })).body.data.customers;
@@ -182,7 +220,8 @@ describe("customers and vehicles", () => {
     await store.saveVehicle(c.id, { description: "Fit", plate: "QQ1 234", vin: "JHMGK5H50CS000777", odometer: "", active: true }, "staff@x.test");
     expect((await find("Cy"))[0]).toMatchObject({ name: "Cy", hasPhone: true, vehicles: [{ vin: "…000777" }] });
     expect((await find("qq1234")).length).toBe(1);
-    for (const probe of ["604-555-0111", "0111", "secret", "cy@secret.test", "JHMGK5"]) expect(await find(probe)).toEqual([]);
+    expect((await find("000777")).length).toBe(1);
+    for (const probe of ["604-555-0111", "0111", "secret", "cy@secret.test", "JHMGK5", "JHMGK5H50CS000777"]) expect(await find(probe)).toEqual([]);
   });
 
   it("changes only what was given", async () => {
