@@ -12,6 +12,7 @@ import { nexpartCart } from "./StaffQuoteCard";
 import { PARTS } from "@/lib/pricing/rules";
 import { readPartName, withPosition, type PartPosition } from "@/lib/workbench/part-names";
 import { etaLabel } from "@/lib/workbench/quote";
+import { sameKind } from "@/lib/workbench/rockauto";
 import { bridgeInstalled, CART_URLS, ROCKAUTO_CART_URL } from "@/lib/workbench/alldata-bridge";
 import { isPartNumber, ROCKAUTO_AUTO, ROCKAUTO_NOTE, RockAutoActions, RockAutoNumber, RockAutoOffers, useRockAuto, type RockAutoResult } from "./RockAutoSupplier";
 import { partKey } from "@/lib/rockauto/search";
@@ -473,9 +474,17 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             ? t("没查（WorldPac 没给出零件类别）")
             : t("还没查零件");
   const numbers = number ? [number] : [...new Map((answer?.parts?.options ?? []).filter((o) => o.partNumber).map((o) => [partKey(o.partNumber), o.partNumber])).values()];
+  /** RockAuto's answer for a number as shown: after a search by name, only the kind of part searched for. */
+  const rockFor = (n: string): RockAutoResult | undefined => {
+    const result = rock.results[partKey(n)];
+    const parts = number ? null : answer?.parts;
+    if (!parts || !result?.rows) return result;
+    const job = [parts.name, ...parts.options.map((o) => o.description)].join(" ");
+    return { ...result, rows: result.rows.filter((row) => sameKind(row, parts.options, job)) };
+  };
   const suppliers: Array<[SupplierName, string]> = [
     ["WorldPac", worldpac],
-    ["RockAuto", busy ? t("等 WorldPac 的零件号") : rockAutoTotal(numbers.map((n) => rock.results[partKey(n)]))],
+    ["RockAuto", busy ? t("等 WorldPac 的零件号") : rockAutoTotal(numbers.map(rockFor))],
     ...NEXPART_SUPPLIERS.map(({ id, name }): [SupplierName, string] => [name, nexpart.results[id]?.state ?? unasked]),
   ];
 
@@ -498,7 +507,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             <span className="block text-xs text-ink-600">{o.description}</span>
             {o.note && <span className="block text-xs text-ink-500">{o.note}</span>}
             {/* Once per part number. */}
-            {first && <RockAutoNumber part={o.partNumber} result={rock.results[partKey(o.partNumber)]} onLookup={() => void rock.lookup([o.partNumber], true)} />}
+            {first && <RockAutoNumber part={o.partNumber} result={rockFor(o.partNumber)} onLookup={() => void rock.lookup([o.partNumber], true)} />}
           </>
         ),
         stock: (
@@ -521,7 +530,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
     });
     const listed = new Set<string>();
     for (const n of numbers) {
-      for (const row of rock.results[partKey(n)]?.rows ?? []) {
+      for (const row of rockFor(n)?.rows ?? []) {
         // Two numbers can bring up the same listing.
         const id = `${partKey(row.brand)}|${partKey(row.partNumber)}`;
         if (listed.has(id)) continue;
