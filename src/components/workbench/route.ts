@@ -7,7 +7,7 @@ import { t } from "@/lib/workbench/lang";
  * Where the desk is, kept in the address: ?view= the main page, ?order= the open
  * order, ?win= a temporary window on top. So the browser's back button is "go back".
  */
-export type View = "chat" | "orders" | "customers" | "parts" | "settings";
+export type View = "chat" | "orders" | "customers" | "ledger" | "parts" | "settings";
 export interface Route {
   view: View;
   order: string;
@@ -17,17 +17,19 @@ export interface Route {
   win: string;
   /** The open customer in the book, so "back" returns to the list. */
   customer: string;
+  /** The open account under 账款, "new" for the new-account form. */
+  account: string;
   /** The open section of 设置. */
   tab: string;
 }
 
 const EVENT = "fixdesk-route";
-const VIEWS: View[] = ["chat", "orders", "customers", "parts", "settings"];
+const VIEWS: View[] = ["chat", "orders", "customers", "ledger", "parts", "settings"];
 
 export function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
   const view = VIEWS.find((v) => v === q.get("view")) ?? "chat";
-  return { view, order: q.get("order") ?? "", vin: q.get("vin") ?? "", forOrder: q.get("for") ?? "", win: q.get("win") ?? "", customer: q.get("customer") ?? "", tab: q.get("tab") ?? "" };
+  return { view, order: q.get("order") ?? "", vin: q.get("vin") ?? "", forOrder: q.get("for") ?? "", win: q.get("win") ?? "", customer: q.get("customer") ?? "", account: q.get("account") ?? "", tab: q.get("tab") ?? "" };
 }
 
 function subscribe(changed: () => void) {
@@ -53,6 +55,7 @@ export function go(patch: Partial<Route>, replace = false) {
   if (next.forOrder) q.set("for", next.forOrder);
   if (next.win) q.set("win", next.win);
   if (next.customer) q.set("customer", next.customer);
+  if (next.account) q.set("account", next.account);
   if (next.tab) q.set("tab", next.tab);
   const search = q.size ? `?${q}` : "";
   if (search === window.location.search) return;
