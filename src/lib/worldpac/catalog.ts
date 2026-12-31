@@ -1346,10 +1346,24 @@ export interface GuideTime {
 
 export type GuideTimes = { status: "ok"; times: GuideTime[] } | { status: "none" } | { status: "need_details" };
 
-/** The word that says what the part is: "brake rotor" is a rotor, whatever else shares "brake". */
-function partHead(name: string): string {
-  const words = normalize(name).split(" ").filter((w) => w && !["set", "kit", "assembly"].includes(w));
-  return (words.at(-1) ?? "").replace(/(?<=..)s$/, "");
+/** A part's name word by word, without what only says how it is sold or worked on. */
+function partWords(name: string): string[] {
+  return tokens(name.replace(/\ba\/c\b/gi, "ac")).filter((w) => !["set", "kit", "assembly"].includes(w));
+}
+
+/**
+ * A guide job is for the part asked for: it has every word of it and names the
+ * same thing last. "Disc Brake Caliper" is not a brake disc, and "Fuel Filter"
+ * is not a transmission filter.
+ */
+function samePart(asked: string, service: string): boolean {
+  const want = partWords(asked);
+  const have = partWords(service);
+  // "Starter Motor" is the starter.
+  if (have.at(-1) === "motor" && want.at(-1) !== "motor") have.pop();
+  const same = (a: string, b: string) => a === b || (SAME_WORD[a] ?? []).includes(b);
+  const last = want.at(-1);
+  return !!last && same(last, have.at(-1) ?? "") && want.every((w) => have.some((h) => same(w, h)));
 }
 
 /** Parts the guide times only as extra work on another part's job. */
@@ -1357,10 +1371,10 @@ const TIMED_UNDER: Record<string, string> = { rotor: "brake pad", disc: "brake p
 
 /**
  * Labor-guide hours for one kind of part, without asking any price. `typeIds`
- * are ACES part types (the guide files its jobs under the same numbers); when
- * none has a job, the guide is searched by name, and only a job that names the
- * same part counts. Ends with their own time are listed separately, each
- * followed by the extra work the guide allows on top of it.
+ * are ACES part types, asked first; the guide files many of its jobs under
+ * numbers of its own, so next the vehicle's own job list is searched by name,
+ * and only a job for the same part counts. Ends with their own time are listed
+ * separately, each followed by the extra work the guide allows on top of it.
  */
 export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name: string, position: string | null, typeIds: number[]): Promise<GuideTimes> {
   const base = { refinedVehAttrIDs: attributePayload(vehicle), baseVehicleID: String(vehicle.baseVehicleId) };
@@ -1397,14 +1411,16 @@ export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name
     const answer = await timesFor(id);
     if (answer.status !== "none") return answer;
   }
-  const head = partHead(name);
-  const match = (await findServices(api, vehicle, name, 8)).find((s) => normalize(s.name).includes(head));
-  if (match && !typeIds.includes(match.serviceId)) {
-    const answer = await timesFor(match.serviceId);
+  const listed = async (part: string) => (await findServices(api, vehicle, part, 12)).find((s) => samePart(part, s.name))?.serviceId;
+  const match = await listed(name);
+  if (match && !typeIds.includes(match)) {
+    const answer = await timesFor(match);
     if (answer.status !== "none") return answer;
   }
-  if (!TIMED_UNDER[head]) return { status: "none" };
-  for (const id of knownPartTypes(TIMED_UNDER[head], position)) {
+  const under = TIMED_UNDER[partWords(name).at(-1) ?? ""];
+  if (!under) return { status: "none" };
+  for (const id of new Set([...knownPartTypes(under, position), await listed(under)])) {
+    if (!id) continue;
     const answer = await timesFor(id, "rotor");
     if (answer.status !== "none") return answer;
   }

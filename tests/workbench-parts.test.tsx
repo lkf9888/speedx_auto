@@ -165,16 +165,29 @@ describe("labor time with the parts", () => {
   });
 
   it("finds rotor time under the pads and never gives another part's job", async () => {
-    // As in WorldPac: no job of its own for the rotor, and a caliper job that shares the word "brake".
+    // As in WorldPac: the guide's jobs are under its own numbers, not the part types'.
+    const jobs: Record<number, string> = { 501: "Disc Brake Caliper R&R", 502: "Brake Pads R&R", 503: "Fuel Filter R&R" };
     const api = {
-      post: async (path: string, body: { ACAPartTerminologyID?: number }) => {
-        if (path === "labor-ops-list") return { laborOperations: body.ACAPartTerminologyID === 1684 ? [{ applicationID: 1, assetName: "pads", position: { description: "Front" } }] : [] };
-        return { laborOperation: { estimateTimeHour: 1, laborCategoryName: "Brake Pads R&R", optionalLaborOperations: [{ laborCategoryName: "Brake Rotor R&R", estimateTimeHour: 0.2 }, { laborCategoryName: "Brake Line R&R", estimateTimeHour: 0.1 }] } };
+      post: async (path: string, body: { categoryCode?: string; ACAPartTerminologyID?: number }) => {
+        if (path === "category/details")
+          return body.categoryCode
+            ? { laborOperations: Object.entries(jobs).map(([id, description]) => ({ acaPartTerminologyID: Number(id), description })) }
+            : { replacementParts: [{ code: "1", description: "Brakes" }] };
+        const job = jobs[body.ACAPartTerminologyID ?? 0];
+        if (path === "labor-ops-list") return { laborOperations: job ? [{ applicationID: 1, assetName: "a", position: { description: "Front" } }] : [] };
+        return { laborOperation: { estimateTimeHour: 1, laborCategoryName: job, optionalLaborOperations: [{ laborCategoryName: "Brake Rotor R&R", estimateTimeHour: 0.2 }, { laborCategoryName: "Brake Line R&R", estimateTimeHour: 0.1 }] } };
       },
       get: async () => ({}),
     } as unknown as CatalogApi;
-    const found = await staffLaborTimes(api, { baseVehicleId: 991, label: "test", attributes: [] } as never, "brake rotor", "Front", [1896]);
-    expect(found).toMatchObject({ status: "ok", times: [{ name: "Brake Pads R&R", addOn: false }, { name: "Brake Rotor R&R", position: "Front", hours: 0.2, addOn: true }] });
+    const car = { baseVehicleId: 991, label: "test", attributes: [] } as never;
+    for (const name of ["brake rotor", "brake disc"]) {
+      const found = await staffLaborTimes(api, car, name, "Front", [1896]);
+      expect(found).toEqual({ status: "ok", times: [
+        { name: "Brake Pads R&R", position: "Front", hours: 1, note: "", addOn: false },
+        { name: "Brake Rotor R&R", position: "Front", hours: 0.2, note: "", addOn: true },
+      ] });
+    }
+    expect(await staffLaborTimes(api, car, "transmission filter", null, [8600])).toEqual({ status: "none" });
   });
 
   it("shows the hours by the parts and sends the chosen ones with their source", async () => {
