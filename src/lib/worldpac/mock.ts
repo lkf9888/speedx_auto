@@ -45,6 +45,7 @@ interface Job {
   hours: number;
   /** Front/rear jobs ask which end. */
   positions?: Array<{ description: string; id: number }>;
+  addOns?: Array<{ laborCategoryName: string; estimateTimeHour: number; applicationNote?: string }>;
   category: string;
   categoryName: string;
   parts: Array<[string, string, number]>;
@@ -56,6 +57,7 @@ const JOBS: Job[] = [
     name: "Brake Pads R&R",
     system: "Brakes",
     hours: 1.0,
+    addOns: [{ laborCategoryName: "Brake Rotor R&R", estimateTimeHour: 0.2, applicationNote: "Each" }],
     positions: [
       { description: "Front", id: 22 },
       { description: "Rear", id: 30 },
@@ -246,6 +248,7 @@ export function mockWorldpacApi(): CatalogApi {
             laborCategoryName: job.name,
             applicationNote: "MOCK labor time (local test data).",
             applications: [{ categoryCode: job.category, categoryName: job.categoryName }],
+            optionalLaborOperations: job.addOns ?? [],
           },
         } as T;
       }

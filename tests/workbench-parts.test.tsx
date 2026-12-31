@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PartsLookup } from "@/components/workbench/PartsLookup";
 import { handleParts, type PartsDeps } from "@/lib/workbench/parts-http";
-import { staffPartQuotes, type CatalogApi } from "@/lib/worldpac/catalog";
+import { staffLaborTimes, staffPartQuotes, type CatalogApi } from "@/lib/worldpac/catalog";
 import { mockWorldpacApi } from "@/lib/worldpac/mock";
 
 /** The mock catalogue, plus a VIN that decodes. */
@@ -157,10 +157,24 @@ describe("parts search history", () => {
 describe("labor time with the parts", () => {
   it("answers with the guide's hours, only the end that was asked for", async () => {
     const both = await (await ask(`vin=${VIN}&q=brake+pad&hours=1`)).json();
-    expect(both.labor.times.map((x: { position: string }) => x.position)).toEqual(["Front", "Rear"]);
+    const jobs = both.labor.times.filter((x: { addOn: boolean }) => !x.addOn);
+    expect(jobs.map((x: { position: string }) => x.position)).toEqual(["Front", "Rear"]);
     const front = await (await ask(`vin=${VIN}&q=brake+pad&position=Front&hours=1`)).json();
-    expect(front.labor).toMatchObject({ status: "ok", times: [{ position: "Front", hours: 1 }] });
+    expect(front.labor).toMatchObject({ status: "ok", times: [{ position: "Front", hours: 1, addOn: false }, { name: "Brake Rotor R&R", position: "Front", hours: 0.2, addOn: true }] });
     expect((await ask(`vin=${VIN}&q=brake+pad&hours=1`, { ...deps, user: async () => null })).status).toBe(401);
+  });
+
+  it("finds rotor time under the pads and never gives another part's job", async () => {
+    // As in WorldPac: no job of its own for the rotor, and a caliper job that shares the word "brake".
+    const api = {
+      post: async (path: string, body: { ACAPartTerminologyID?: number }) => {
+        if (path === "labor-ops-list") return { laborOperations: body.ACAPartTerminologyID === 1684 ? [{ applicationID: 1, assetName: "pads", position: { description: "Front" } }] : [] };
+        return { laborOperation: { estimateTimeHour: 1, laborCategoryName: "Brake Pads R&R", optionalLaborOperations: [{ laborCategoryName: "Brake Rotor R&R", estimateTimeHour: 0.2 }, { laborCategoryName: "Brake Line R&R", estimateTimeHour: 0.1 }] } };
+      },
+      get: async () => ({}),
+    } as unknown as CatalogApi;
+    const found = await staffLaborTimes(api, { baseVehicleId: 991, label: "test", attributes: [] } as never, "brake rotor", "Front", [1896]);
+    expect(found).toMatchObject({ status: "ok", times: [{ name: "Brake Pads R&R", addOn: false }, { name: "Brake Rotor R&R", position: "Front", hours: 0.2, addOn: true }] });
   });
 
   it("shows the hours by the parts and sends the chosen ones with their source", async () => {

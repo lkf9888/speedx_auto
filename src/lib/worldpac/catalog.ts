@@ -14,6 +14,7 @@
  */
 import { TtlCache } from "./cache";
 import { LABOR } from "@/lib/pricing/rules";
+import { knownPartTypes } from "@/lib/workbench/part-types";
 
 export interface CatalogApi {
   get<T>(path: string): Promise<T>;
@@ -566,8 +567,17 @@ interface LaborListResponse {
   vehAttrOptions?: Array<{ attrName?: string; attrDesc?: string; vehAttrs?: Array<{ value?: { value?: string } }> }>;
 }
 
+interface OptionalLabor {
+  estimateTimeHour?: number;
+  laborCategoryName?: string;
+  applicationNote?: string;
+  position?: { description?: string };
+}
+
 interface LaborDetailsResponse {
   laborOperation?: {
+    /** Work the guide times on top of this job ("Brake Rotor R&R" under the pads). */
+    optionalLaborOperations?: OptionalLabor[] | null;
     estimateTimeHour?: number;
     laborCategoryName?: string;
     applicationNote?: string;
@@ -1330,19 +1340,36 @@ export interface GuideTime {
   position: string;
   hours: number;
   note: string;
+  /** Time on top of the job above it, not a job of its own. */
+  addOn: boolean;
 }
 
 export type GuideTimes = { status: "ok"; times: GuideTime[] } | { status: "none" } | { status: "need_details" };
 
+/** The word that says what the part is: "brake rotor" is a rotor, whatever else shares "brake". */
+function partHead(name: string): string {
+  const words = normalize(name).split(" ").filter((w) => w && !["set", "kit", "assembly"].includes(w));
+  return (words.at(-1) ?? "").replace(/(?<=..)s$/, "");
+}
+
+/** Parts the guide times only as extra work on another part's job. */
+const TIMED_UNDER: Record<string, string> = { rotor: "brake pad", disc: "brake pad" };
+
 /**
  * Labor-guide hours for one kind of part, without asking any price. `typeIds`
  * are ACES part types (the guide files its jobs under the same numbers); when
- * none has a job, the guide is searched by name. Ends with their own time are
- * listed separately.
+ * none has a job, the guide is searched by name, and only a job that names the
+ * same part counts. Ends with their own time are listed separately, each
+ * followed by the extra work the guide allows on top of it.
  */
 export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name: string, position: string | null, typeIds: number[]): Promise<GuideTimes> {
   const base = { refinedVehAttrIDs: attributePayload(vehicle), baseVehicleID: String(vehicle.baseVehicleId) };
-  const timesFor = async (serviceId: number): Promise<GuideTimes> => {
+  const time = (labor: OptionalLabor | undefined, end: string, addOn: boolean): GuideTime | null => {
+    const hours = Number(labor?.estimateTimeHour);
+    if (!labor || !Number.isFinite(hours) || hours <= 0) return null;
+    return { name: labor.laborCategoryName ?? "Service", position: end, hours: Math.round(hours * 100) / 100, note: (labor.applicationNote ?? "").slice(0, 400), addOn };
+  };
+  const timesFor = async (serviceId: number, onlyAddOns?: string): Promise<GuideTimes> => {
     const list = await api.post<LaborListResponse>("labor-ops-list", { ...base, selectedFilters: [], ACAPartTerminologyID: serviceId });
     if ((list.vehAttrOptions ?? []).length > 0) return { status: "need_details" };
     const all = (list.laborOperations ?? []).filter((op) => op.applicationID && op.assetName);
@@ -1350,15 +1377,19 @@ export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name
     const matching = wanted ? all.filter((op) => normalize(op.position?.description ?? "").includes(wanted)) : [];
     const operations = [...new Map((matching.length ? matching : all).map((op) => [op.position?.description?.trim() ?? "", op])).values()].slice(0, 4);
     const times = await Promise.all(
-      operations.map(async (op): Promise<GuideTime | null> => {
+      operations.map(async (op): Promise<GuideTime[]> => {
         const details = await api.post<LaborDetailsResponse>("labor-ops-details", { ...base, ACAPartTerminologyID: serviceId, applicationID: op.applicationID, assetName: op.assetName, positionID: op.positionID });
-        const labor = details.laborOperation;
-        const hours = Number(labor?.estimateTimeHour);
-        if (!labor || !Number.isFinite(hours) || hours <= 0) return null;
-        return { name: labor.laborCategoryName ?? "Service", position: op.position?.description?.trim() ?? "", hours: Math.round(hours * 100) / 100, note: (labor.applicationNote ?? "").slice(0, 400) };
+        const end = op.position?.description?.trim() ?? "";
+        const job = time(details.laborOperation, end, false);
+        if (!job) return [];
+        const extras = (details.laborOperation?.optionalLaborOperations ?? [])
+          .map((x) => time(x, x.position?.description?.trim() || end, true))
+          .filter((x): x is GuideTime => !!x && (!onlyAddOns || normalize(x.name).includes(onlyAddOns)))
+          .slice(0, 12);
+        return onlyAddOns && !extras.length ? [] : [job, ...extras];
       }),
     );
-    const found = times.filter((x): x is GuideTime => !!x);
+    const found = times.flat();
     return found.length ? { status: "ok", times: found } : { status: "none" };
   };
 
@@ -1366,8 +1397,18 @@ export async function staffLaborTimes(api: CatalogApi, vehicle: VehicleRef, name
     const answer = await timesFor(id);
     if (answer.status !== "none") return answer;
   }
-  const [match] = await findServices(api, vehicle, name, 1);
-  return match && !typeIds.includes(match.serviceId) ? timesFor(match.serviceId) : { status: "none" };
+  const head = partHead(name);
+  const match = (await findServices(api, vehicle, name, 8)).find((s) => normalize(s.name).includes(head));
+  if (match && !typeIds.includes(match.serviceId)) {
+    const answer = await timesFor(match.serviceId);
+    if (answer.status !== "none") return answer;
+  }
+  if (!TIMED_UNDER[head]) return { status: "none" };
+  for (const id of knownPartTypes(TIMED_UNDER[head], position)) {
+    const answer = await timesFor(id, "rotor");
+    if (answer.status !== "none") return answer;
+  }
+  return { status: "none" };
 }
 
 // ------------------------------------------------------- jobs done together
