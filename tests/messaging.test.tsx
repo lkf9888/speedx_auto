@@ -243,15 +243,18 @@ describe("the HTTP side", () => {
     expect((await store.get(id))!.turns.at(-1)!.text).toBe("hello from whatsapp");
   });
 
+  // jsdom's URLSearchParams is not the one Node's Request knows, so bodies go in as text.
+  const urlencoded = { "content-type": "application/x-www-form-urlencoded" };
+
   it("takes a signed Twilio SMS and refuses an unsigned one", async () => {
     const { store } = setup();
     const id = await lead(store);
     const params = { From: "+16045550182", Body: "yes please", MessageSid: "SMabc" };
     const form = new URLSearchParams(params);
-    const unsigned = await handleSmsWebhook(new Request("https://speedxrental.com/api/sms/webhook", { method: "POST", body: form }), http(store));
+    const unsigned = await handleSmsWebhook(new Request("https://speedxrental.com/api/sms/webhook", { method: "POST", body: form.toString(), headers: urlencoded }), http(store));
     expect(unsigned.status).toBe(401);
     const sig = createHmac("sha1", "auth").update("https://speedxrental.com/api/sms/webhook" + "Bodyyes pleaseFrom+16045550182MessageSidSMabc").digest("base64");
-    const signed = await handleSmsWebhook(new Request("https://speedxrental.com/api/sms/webhook", { method: "POST", body: new URLSearchParams(params), headers: { "x-twilio-signature": sig } }), http(store));
+    const signed = await handleSmsWebhook(new Request("https://speedxrental.com/api/sms/webhook", { method: "POST", body: form.toString(), headers: { ...urlencoded, "x-twilio-signature": sig } }), http(store));
     expect(signed.status).toBe(200);
     expect((await store.get(id))!.turns.at(-1)).toMatchObject({ text: "yes please", channel: "sms" });
   });
@@ -260,7 +263,7 @@ describe("the HTTP side", () => {
     const { store } = setup();
     const bare: MessagingHttpDeps = { ...http(store), env: () => ({}) as NodeJS.ProcessEnv };
     expect((await handleWhatsAppWebhook(new Request("https://x/api/whatsapp/webhook", { method: "POST", body: raw }), bare)).status).toBe(503);
-    expect((await handleSmsWebhook(new Request("https://x/api/sms/webhook", { method: "POST", body: new URLSearchParams({}) }), bare)).status).toBe(503);
+    expect((await handleSmsWebhook(new Request("https://x/api/sms/webhook", { method: "POST", body: "", headers: urlencoded }), bare)).status).toBe(503);
   });
 
   it("lets signed-in staff send and see what's set up, and nobody else", async () => {

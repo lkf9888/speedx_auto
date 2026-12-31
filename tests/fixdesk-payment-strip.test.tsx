@@ -32,6 +32,17 @@ describe("payments on the order itself", () => {
     expect(screen.getByLabelText<HTMLInputElement>("金额 $").value).toBe("68.64");
     expect(screen.getByLabelText<HTMLSelectElement>("类型").value).toBe("尾款");
   });
+  it("keeps 尾款 at what is owed when the order changes, but not a cleared box", () => {
+    const view = (balance: number) => <PaymentStrip {...props} finished balance={balance} onPay={vi.fn()} payments={[]} />;
+    const amount = () => screen.getByLabelText<HTMLInputElement>("金额 $").value;
+    const { rerender } = render(view(6864));
+    fireEvent.click(screen.getByRole("button", { name: "+ 收尾款并结单" }));
+    rerender(view(5000));
+    expect(amount()).toBe("50.00");
+    fireEvent.change(screen.getByLabelText("金额 $"), { target: { value: "" } });
+    rerender(view(4000));
+    expect(amount()).toBe("");
+  });
   it("reads back the kind and the memo", () => {
     expect(readNote(paymentNote("定金", " x "))).toEqual({ kind: "定金", memo: "x" });
     expect(readNote("客人转账")).toEqual({ kind: "", memo: "客人转账" });

@@ -125,11 +125,12 @@ describe("SharedConversationView", () => {
   it("shows the messages and quote cards read-only, with the expiry date", async () => {
     const { conversations } = await seeded();
     const conversation = (await conversations.get("cabc1234"))!;
-    render(<SharedConversationView shared={{ token: "x".repeat(22), createdBy: "kevin@x.com", createdAt: Date.UTC(2026, 10, 14, 20), expiresAt: Date.UTC(2026, 10, 17, 20), conversation }} />);
+    render(<SharedConversationView shared={{ token: "x".repeat(22), createdBy: "kevin@x.com", createdAt: Date.UTC(2026, 6, 14, 19), expiresAt: Date.UTC(2026, 6, 17, 19), conversation }} />);
     expect(screen.getByText("2019 Camry 前刹车盘")).toBeInTheDocument();
     expect(screen.getByTestId("staff-quote")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "✎ 改价" })).toBeNull();
-    expect(screen.getAllByText(/11\/17 12:00 到期|11\/17 12:00 自动失效/).length).toBeGreaterThan(0);
+    // A July date: Vancouver's winter offset differs between time zone data versions (BC stopped changing clocks in 2026).
+    expect(screen.getAllByText(/7\/17 12:00 到期|7\/17 12:00 自动失效/).length).toBeGreaterThan(0);
   });
 });
 
