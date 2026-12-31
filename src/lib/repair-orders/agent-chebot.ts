@@ -246,8 +246,9 @@ const staffDoc = (order: Order) => (order.versions.findLast((v) => !v.by.startsW
 function ownerGate(before: OrderDoc, after: OrderDoc) {
   const was = totalsOf(before).total;
   const drop = was - totalsOf(after).total;
-  if ((drop > 0 && drop >= Math.min(5000, Math.round(was * 0.1))) || needsOwner(before, after))
-    no("owner_needed", `含税降价 ${dollars(Math.max(0, drop))}，达到 $50 或 10%，需要老板来改`);
+  if (drop > 0 && drop >= Math.min(5000, Math.round(was * 0.1))) no("owner_needed", `含税降价 ${dollars(drop)}，达到 $50 或 10%，需要老板来改`);
+  // Lines cut while others were added: the total hides it, the staff rule does not.
+  if (needsOwner(before, after)) no("owner_needed", "明细里的降价或折扣达到 $50 或 10%，需要老板来改");
 }
 
 type OpName = OrderOp["op"];
