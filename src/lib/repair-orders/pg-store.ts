@@ -38,7 +38,7 @@ export function pgConfig(env: NodeJS.ProcessEnv = process.env): PgConfig | null 
   return { url, tenantId, ca, ssl };
 }
 
-function createPool(config: PgConfig): pg.Pool {
+export function createPool(config: PgConfig): pg.Pool {
   const u = new URL(config.url);
   const pool = new pg.Pool({
     host: u.hostname,

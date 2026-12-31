@@ -30,6 +30,7 @@ import { TopBar } from "./TopBar";
 import { SettingsPage } from "./SettingsPage";
 import { Modal } from "./Window";
 import { closeWindow, go, useRoute } from "./route";
+import { LedgerPanel } from "./LedgerPanel";
 import { CustomerBook } from "./OrderCustomerBox";
 import { RepairOrdersPanel } from "./RepairOrdersPanel";
 import { AlldataChangeCard } from "./AlldataChangeCard";
@@ -1377,6 +1378,11 @@ export function Workbench({ email, isOwner = false }: { email: string; isOwner?:
       {route.view === "customers" && (
         <div className="relative mx-auto h-full max-w-[1600px] overflow-hidden rounded-lg bg-white text-sm text-ink-900 shadow-lg">
           <CustomerBook embedded isOwner={isOwner} selected={route.customer} onSelect={(customer) => go({ customer })} onOpenOrder={(id) => openOrders(id)} onClose={() => go({ view: "chat" })} />
+        </div>
+      )}
+      {route.view === "ledger" && (
+        <div className="mx-auto h-full max-w-[1600px]">
+          <LedgerPanel isOwner={isOwner} selected={route.account} onSelect={(account) => go({ account })} />
         </div>
       )}
       {visited.includes("parts") && (
