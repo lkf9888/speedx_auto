@@ -84,6 +84,15 @@ function categoryFits(category: string, job: string): boolean {
 }
 
 /**
+ * The parts screen's filter. RockAuto answers a number with other makers' parts that carry the same one (the F-150
+ * alternator "AL-5651" brought up AL-KO shocks and steering dampers), so a listing stays only when its category names
+ * the part that was searched for, or it is that maker's own number.
+ */
+export function sameKind(row: RockAutoRow, searched: Array<{ brand: string; partNumber: string }>, job: string): boolean {
+  return categoryFits(row.category, job) || searched.some((o) => partKey(o.partNumber) === partKey(row.partNumber) && sameBrand(o.brand, row.brand));
+}
+
+/**
  * RockAuto's cheapest listing of this exact part number. With a real WorldPac
  * maker it must be the same maker. When WorldPac's brand is only a description
  * the maker can't be compared, so the number must also be in a category the job
