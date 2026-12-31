@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ship one pull request to production, or take the last one back. Railway deploys main.
 #
-#   scripts/ship.sh <PR number>     green checks → merge → wait for the deploy → check the site;
+#   scripts/ship.sh <PR number>     site healthy, green checks → merge → wait for the deploy → check the site;
 #                                   a failed deploy or check reverts the merge
 #   scripts/ship.sh rollback [sha]  revert a merge on main (default: the newest commit)
 #   scripts/ship.sh verify          only check the live site
@@ -17,15 +17,26 @@ REPO=$(cd "$ROOT" && gh repo view --json nameWithOwner -q .nameWithOwner)
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
-status_of() { curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$@" || true; }
+status_of() { curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$@" || echo ' (cut off)'; }
+TMP=$(mktemp -d)
+TMP=$(cd "${TMP:?}" && pwd -P) # the real path: the verifier does nothing when started through a symlink
+# Only the one file this script writes, then the folder if that left it empty: nothing recursive.
+trap 'rm -f "$TMP/verify.mjs"; rmdir "$TMP" 2>/dev/null || true' EXIT
+
+# The verifier as it is on main, whatever this checkout has, pointed at the live site.
+verifier() {
+  local out
+  git -C "$ROOT" fetch -q origin main && git -C "$ROOT" show origin/main:scripts/verify-production.mjs >"$TMP/verify.mjs" || return 1
+  out=$(env -u VERIFY_BASE_URL -u NEXT_PUBLIC_SITE_URL node "$TMP/verify.mjs" --split 2>&1) && [ -n "$out" ]
+}
 
 check_once() {
   local bad=0 got
   got=$(status_of -L "$SITE/"); [ "$got" = 200 ] || { say "  home page: $got, expected 200"; bad=1; }
-  got=$(curl -s -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "$DESK/workbench" || true)
+  got=$(curl -s -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "$DESK/workbench") || got='no answer'
   case $got in "302 https://"*.cloudflareaccess.com/*) ;; *) say "  workbench without sign-in: ${got%%\?*}, expected the Cloudflare sign-in"; bad=1 ;; esac
   got=$(status_of -X POST -H 'content-type: application/json' -d '{}' "$SITE/api/clover/webhook"); [ "$got" = 401 ] || { say "  unsigned Clover webhook: $got, expected 401"; bad=1; }
-  (cd "$ROOT" && node scripts/verify-production.mjs --split >/dev/null 2>&1) || { say "  scripts/verify-production.mjs --split failed"; bad=1; }
+  verifier || { say "  scripts/verify-production.mjs --split failed"; bad=1; }
   return $bad
 }
 
@@ -39,16 +50,19 @@ verify() {
   return 1
 }
 
-# 0 deployed, 1 Railway says it failed, 2 no answer in 20 minutes (CI, then the build).
+# 0 deployed, 1 the checks on main or Railway say it failed, 2 no answer in 20 minutes.
 wait_deploy() {
-  local sha=$1 id states i
+  local sha=$1 id state ci i
   for i in $(seq 1 120); do
-    id=$(gh api "repos/$REPO/deployments?sha=$sha" -q '.[0].id' 2>/dev/null || true)
+    ci=$(cd "$ROOT" && gh run list --commit "$sha" --workflow ci --event push --json conclusion -q '.[0].conclusion' 2>/dev/null) || ci=''
+    case $ci in failure | timed_out | startup_failure) say "The checks failed on main."; return 1 ;; esac
+    id=$(gh api "repos/$REPO/deployments?sha=$sha" -q '[.[]|select(.environment|endswith("production"))][0].id' 2>/dev/null) || id=''
     if [ -n "$id" ]; then
-      states=$(gh api "repos/$REPO/deployments/$id/statuses" -q '[.[].state]|join(" ")' 2>/dev/null || true)
-      case " $states " in
-        *" success "*) return 0 ;;
-        *" failure "* | *" error "*) return 1 ;;
+      # Newest first. "inactive" after a success only means a later deploy took over.
+      state=$(gh api "repos/$REPO/deployments/$id/statuses" -q 'if .[0].state=="inactive" and any(.[];.state=="success") then "success" else .[0].state end' 2>/dev/null) || state=''
+      case $state in
+        success) return 0 ;;
+        failure | error) return 1 ;;
       esac
     fi
     sleep 10
@@ -82,9 +96,9 @@ revert_on_main() {
 }
 
 rollback() {
-  local sha=${1:-}
+  local sha
   git -C "$ROOT" fetch -q origin main
-  [ -n "$sha" ] || sha=$(git -C "$ROOT" rev-parse origin/main)
+  sha=$(git -C "$ROOT" rev-parse --verify --quiet "${1:-origin/main}^{commit}") || die "No such commit: ${1:-origin/main}"
   say "Reverting $(git -C "$ROOT" log -1 --format='%h %s' "$sha")"
   revert_on_main "$sha"
   [ -z "${DRY_RUN:-}" ] || return 0
@@ -95,20 +109,29 @@ rollback() {
 }
 
 ship() {
-  local pr=$1 state base head behind sha result=0
+  local pr=$1 info state base head behind sha='' result=0 i
   read -r state base head < <(cd "$ROOT" && gh pr view "$pr" --json state,baseRefName,headRefOid -q '[.state,.baseRefName,.headRefOid]|join(" ")')
   [ "$state" = OPEN ] && [ "$base" = main ] || die "PR $pr is $state against $base; only an open PR against main can ship."
   behind=$(gh api "repos/$REPO/compare/main...$head" -q .behind_by)
   [ "$behind" = 0 ] || die "PR $pr is $behind commits behind main: update the branch, let the checks run, try again."
+  say "Checking the live site before anything changes…"
+  verify || die "The site checks already fail, so nothing was merged."
   say "Waiting for the checks of PR $pr…"
   (cd "$ROOT" && gh pr checks "$pr" --watch --fail-fast >/dev/null) || die "The checks are not green (or have not started). Nothing was merged."
   if [ -n "${DRY_RUN:-}" ]; then say "DRY_RUN: checks are green; would merge ${head:0:8}."; return 0; fi
-  (cd "$ROOT" && gh pr merge "$pr" --merge --match-head-commit "$head")
-  sha=$(cd "$ROOT" && gh pr view "$pr" --json mergeCommit -q .mergeCommit.oid)
+  (cd "$ROOT" && gh pr merge "$pr" --merge --match-head-commit "$head") || say "gh reported an error; looking whether the PR merged anyway…"
+  for i in 1 2 3 4 5 6; do
+    info=$(cd "$ROOT" && gh pr view "$pr" --json state,mergeCommit -q '.state+" "+(.mergeCommit.oid // "")') || info=''
+    case $info in "MERGED "?*) sha=${info#MERGED }; break ;; esac
+    sleep 10
+  done
+  [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "Could not confirm that PR $pr merged. Look at it on GitHub and at Railway; nothing was reverted."
   say "Merged as ${sha:0:8}. Waiting for the deploy…"
   wait_deploy "$sha" || result=$?
   if [ $result = 2 ]; then die "No deploy result after 20 minutes. Nothing was reverted: look at Railway, then run: scripts/ship.sh rollback $sha"; fi
   if [ $result = 0 ] && verify; then say "PR $pr is live."; return 0; fi
+  git -C "$ROOT" fetch -q origin main
+  [ "$(git -C "$ROOT" rev-parse origin/main)" = "$sha" ] || die "PR $pr failed, but main has newer commits, so nothing was reverted. Decide by hand: scripts/ship.sh rollback $sha"
   say "The deploy or the site check failed: rolling back."
   rollback "$sha"
   exit 1
