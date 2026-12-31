@@ -166,7 +166,7 @@ export function LedgerPanel({ isOwner, selected, onSelect }: { isOwner: boolean;
             }}
           />
         ) : selected ? (
-          <AccountView key={selected} id={selected} onChanged={reload} />
+          <AccountView key={selected} id={selected} onChanged={reload} onKind={setKind} />
         ) : (
           <p className="p-6 text-ink-500">{t("选一个账户，或新建一个。这里的账全部手动记，和工单不联网。")}</p>
         )}
@@ -464,7 +464,7 @@ function eventAmount(detail: Record<string, unknown>): string {
   return amount(detail.amountCents) || (typeof detail.name === "string" ? detail.name : "");
 }
 
-function AccountView({ id, onChanged }: { id: string; onChanged: () => void }) {
+function AccountView({ id, onChanged, onKind }: { id: string; onChanged: () => void; onKind: (kind: AccountKind) => void }) {
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -484,13 +484,16 @@ function AccountView({ id, onChanged }: { id: string; onChanged: () => void }) {
     let live = true;
     void call(url).then((answer) => {
       if (!live) return;
-      if (answer.entries) setBook(answer as Book);
-      else setError(answer.message ?? t("没读到账户"));
+      if (answer.entries) {
+        setBook(answer as Book);
+        // After a reload or a shared address, the list shows the same kind as the open account.
+        onKind((answer as Book).account.kind);
+      } else setError(answer.message ?? t("没读到账户"));
     });
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, onKind]);
 
   if (!book) return <p className="p-6 text-ink-500">{error ? t(error) : t("读取中…")}</p>;
   const { account, entries, events, owner } = book;
