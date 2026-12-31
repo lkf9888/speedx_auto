@@ -122,6 +122,20 @@ describe("the quote", () => {
     expect((await store.get(o.id))!.version).toBe(1);
   });
 
+  it("adds small cuts up from the price a person set", async () => {
+    const o = await order();
+    expect((await quote(o.id, [{ op: "discount_amount", amount: 25 }])).body).toEqual({ ok: true });
+    expect((await quote(o.id, [{ op: "discount_amount", amount: 25 }])).body.error).toBe("owner_needed");
+    expect((await quote(o.id, [{ op: "set_unit_price", lineId: "a", amount: 210 }])).body).toEqual({ ok: true });
+  });
+
+  it("unlinks the saved car when the plate becomes another one", async () => {
+    const carId = randomUUID();
+    const o = await order(undefined, { vehicleId: carId });
+    await call("update_repair_order", { id: o.id, revision: (await read(o.id)).revision, plate: "ZZ9" });
+    expect((await store.get(o.id))!).toMatchObject({ plate: "ZZ9", vehicleId: "" });
+  });
+
   it("leaves finished and paid orders alone", async () => {
     const o = await order();
     await store.change(o.id, "staff@x.test", () => ({ payment: { amountCents: 100, method: "cash", reference: "", note: "", reverses: null, receivedAt: null }, event: { kind: "payment", detail: {} } }));
@@ -141,7 +155,7 @@ describe("status and new orders", () => {
     const o = await order();
     const set = async (status: string) => call("set_repair_status", { id: o.id, revision: (await read(o.id)).revision, status });
     expect((await set("completed")).body).toEqual({ ok: true });
-    for (const status of ["closed", "void"]) expect((await set(status)).body.error).toBe("not_allowed");
+    for (const status of ["closed", "void", "in_progress", "estimate"]) expect((await set(status)).body.error).toBe("not_allowed");
   });
 
   it("makes an estimate for a saved customer, keeping contacts and exemptions out of the AI's hands", async () => {

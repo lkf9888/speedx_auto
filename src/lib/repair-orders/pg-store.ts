@@ -601,10 +601,12 @@ export class PgOrderStore implements OrderStore {
       customer: async (id) => {
         if (!UUID.test(id)) return null;
         const r = await revision("repair_customer", id);
-        const record = r ? await this.loadCustomer(c, id) : null;
-        if (!record) return null;
+        if (!r) return null;
+        // Locked before they are read, so each car's details and revision are of the same moment.
         const cars = await c.query<{ id: string; r: string }>(`SELECT id, extract(epoch FROM updated_at)::text AS r FROM repair_vehicle WHERE customer_id = $1 AND active FOR UPDATE`, [id]);
-        return { record, revision: r!, vehicleRevisions: Object.fromEntries(cars.rows.map((v) => [v.id, v.r])) };
+        const record = await this.loadCustomer(c, id);
+        if (!record) return null;
+        return { record, revision: r, vehicleRevisions: Object.fromEntries(cars.rows.map((v) => [v.id, v.r])) };
       },
       saveCustomer: (input, by, id) => this.writeCustomer(c, input, by, id),
       saveVehicle: (customerId, input, by, id) => this.writeVehicle(c, customerId, input, by, id),

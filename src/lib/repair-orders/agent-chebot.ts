@@ -239,6 +239,9 @@ const checked = (doc: OrderDoc): OrderDoc => {
   return "error" in parsed ? no("bad_request", parsed.error) : parsed.doc;
 };
 
+/** The last version a person saved; for an order only the AI has written, its first. */
+const staffDoc = (order: Order) => (order.versions.findLast((v) => !v.by.startsWith(AGENT_PREFIX)) ?? order.versions[0]).doc;
+
 /** After tax, so that removing lines, fewer hours and tax changes count too (Kevin's $50 / 10% gate). */
 function ownerGate(before: OrderDoc, after: OrderDoc) {
   const was = totalsOf(before).total;
@@ -271,14 +274,9 @@ function quoted(doc: OrderDoc, ops: Args[], exempt: { gstExempt: boolean; pstExe
       const targets = at < 0 ? next.lines : [next.lines[at]];
       for (const line of targets) {
         if ((raw.gst === false && line.gst) || (raw.pst === false && line.pst)) no("not_allowed", "AI 不能取消税，请让员工改");
-        if (raw.gst === true) {
-          line.gst = true;
-          delete line.gstExempted;
-        }
-        if (raw.pst === true) {
-          line.pst = true;
-          delete line.pstExempted;
-        }
+        if ((raw.gst === true && line.gstExempted) || (raw.pst === true && line.pstExempted)) no("not_allowed", "这位客户免税，要改税请让员工改");
+        if (raw.gst === true) line.gst = true;
+        if (raw.pst === true) line.pst = true;
       }
       continue;
     }
@@ -357,6 +355,8 @@ const WRITES: Record<string, Tool> = {
     const doc = quoted(before, list(args, "ops", 20), customer?.record ?? null);
     if (JSON.stringify(doc) === JSON.stringify(checked(before))) return orderChange(ctx, order, null, found!.revision);
     ownerGate(before, doc);
+    // Several small cuts are one big one: measured against the person's price too.
+    if (totalsOf(doc).total < totalsOf(before).total) ownerGate(staffDoc(order), doc);
     const note = `AI：${(str(args, "reason") ?? "改报价").replace(/\s+/g, " ").trim().slice(0, 400)}`;
     return orderChange(ctx, order, staffRules(ctx.user, "save", { baseVersion: order.version, doc, note }, ctx.now)(order), found!.revision);
   },
@@ -371,6 +371,8 @@ const WRITES: Record<string, Tool> = {
     if (!changedFields.length) return orderChange(ctx, order, null, found!.revision);
     if (locked(order) && changedFields.some((k) => k === "vehicle" || k === "plate" || k === "vin")) no("not_allowed", "已完工、已结单或已收款的单不能换车辆");
     replaceable(order.notes, header.notes);
+    // Another plate or VIN is another car: the link to the saved one goes.
+    if (order.vehicleId && (["plate", "vin"] as const).some((k) => order[k] !== "" && header[k] !== order[k])) given.vehicleId = "";
     return orderChange(ctx, order, staffRules(ctx.user, "header", { header: given }, ctx.now)(order), found!.revision);
   },
 
@@ -380,6 +382,8 @@ const WRITES: Record<string, Tool> = {
     const status = need(args, "status");
     if (!["estimate", "approved", "in_progress", "completed"].includes(status)) no("not_allowed", "AI 只能改成报价、客人已同意、施工中、已完工");
     if (order.status === "closed") no("not_allowed", "已结单的单不能改状态");
+    // Back to a working state would open its lines and car again.
+    if (order.status === "completed" && status !== "completed") no("not_allowed", "已完工的单请让员工退回");
     if (status === order.status) return orderChange(ctx, order, null, found!.revision);
     return orderChange(ctx, order, staffRules(ctx.user, "status", { status }, ctx.now)(order), found!.revision);
   },
@@ -510,6 +514,8 @@ export async function handleChebot(request: Request, deps: ChebotDeps = defaultD
       if (await tx.claim(claims.requestId)) return; // sent twice: it was done once
       if (await tx.expired(deadline as string)) no("too_late", "超过了时限，没有改");
       const written = await write({ tx, claims, user, now }, args as Args);
+      // Waiting for a row may have taken us past it: nothing is kept then.
+      if (await tx.expired(deadline as string)) no("too_late", "超过了时限，没有改");
       await tx.done({ requestId: claims.requestId, keyId: claims.keyId, tool: claims.tool, ...written });
     });
     deps.log({ tool: claims.tool, by: user.email, request: claims.requestId });
