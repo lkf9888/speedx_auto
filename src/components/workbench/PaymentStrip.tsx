@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { dollars } from "@/lib/repair-orders/doc";
 import { METHOD_LABEL, PAYMENT_METHODS, type Payment, type PaymentMethod } from "@/lib/repair-orders/order";
 import { CLOVER_BY } from "@/lib/repair-orders/payment-link";
@@ -58,9 +58,11 @@ export function PaymentStrip({ payments, balance, canTake, unsaved, busy, startO
   const [method, setMethod] = useState<PaymentMethod>("card");
   const [memo, setMemo] = useState("");
   // 尾款 is whatever is still owed, also after the order's lines change.
-  useEffect(() => {
-    if (kind === "尾款" /* i18n-keep */) setAmount((current) => (current ? (balance / 100).toFixed(2) : current));
-  }, [balance, kind]);
+  const [owed, setOwed] = useState(balance);
+  if (owed !== balance) {
+    setOwed(balance);
+    if (kind === "尾款" /* i18n-keep */ && amount) setAmount((balance / 100).toFixed(2));
+  }
   // A mistake and its reversal stay in 确认与收款; here only the money that counts.
   const reversed = new Set(payments.flatMap((p) => (p.reverses ? [p.id, p.reverses] : [])));
   const shown = payments.filter((p) => !reversed.has(p.id));

@@ -84,6 +84,7 @@ describe("fleet link", () => {
     const voided = await create(store, { fleet: corolla, doc: doc(999) });
     await create(store, { fleet: { carId: "veh_2", label: "Tesla · XYZ9" }, doc: doc(10) });
     await create(store, { doc: doc(500) });
+    await new Promise((done) => setTimeout(done, 5)); // or veh_2 and this car can share a millisecond
     await act(store, a.id, { action: "status", status: "approved" });
     await act(store, a.id, { action: "status", status: "completed" });
     await act(store, voided.id, { action: "status", status: "void" }, owner);
