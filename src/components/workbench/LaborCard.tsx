@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FROM_HISTORY } from "./AddTray";
 import { bridgeErrorText, bridgeInstalled, callAlldata, type LaborTimes } from "@/lib/workbench/alldata-bridge";
+import { shownOperations } from "@/lib/workbench/alldata-labor";
+import type { PartPosition } from "@/lib/workbench/part-names";
 import type { HoursSuggestion } from "@/lib/repair-orders/labor";
 import type { GuideTimes } from "@/lib/worldpac/catalog";
 import { t } from "@/lib/workbench/lang";
@@ -17,7 +19,7 @@ type Pick = (hours: number, source: string, add: boolean) => void;
  * (on a computer with the extension) and the shop's own past orders. Each says
  * where it is from; staff choose one and it goes to the tray.
  */
-export function LaborCard({ query, part, vehicle, vin, auto, onPick }: { query: string; part: string; vehicle: string; vin: string; auto: boolean; onPick?: Pick }) {
+export function LaborCard({ query, part, position = "", vehicle, vin, auto, onPick }: { query: string; part: string; position?: PartPosition; vehicle: string; vin: string; auto: boolean; onPick?: Pick }) {
   /** A past search reopened from the history asks nothing until staff want it. */
   const [asked, setAsked] = useState(false);
   const go = auto || asked;
@@ -68,9 +70,10 @@ export function LaborCard({ query, part, vehicle, vin, auto, onPick }: { query: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the card is remounted for another car or part
   }, [go]);
 
-  const row = (key: string, label: string, hours: number, source: string, add = false, hint = "") => (
+  /** `wrap`: the whole name on screen, however long (ALLDATA's differ only at the end). */
+  const row = (key: string, label: string, hours: number, source: string, add = false, hint = "", wrap = false) => (
     <li key={key} className="flex items-center justify-between gap-2">
-      <span className="min-w-0 truncate" title={hint || label}>
+      <span className={wrap ? "min-w-0 break-words" : "min-w-0 truncate"} title={hint || label}>
         {label}
       </span>
       <span className="flex shrink-0 items-center gap-2">
@@ -134,7 +137,7 @@ export function LaborCard({ query, part, vehicle, vin, auto, onPick }: { query: 
                   ))}
                 </div>
                 {!alldata.components.length && <p>{t("没有找到“{part}”，换个英文零件名。", { part })}</p>}
-                {alldata.operations && <ul className="max-h-32 space-y-1 overflow-y-auto">{alldata.operations.map((o, i) => row(`${i}`, `${o.addOn ? t("加项 · ") : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
+                {alldata.operations && <ul className="max-h-32 space-y-1 overflow-y-auto">{shownOperations(alldata.operations, position).map((o, i) => row(`${i}`, `${o.addOn ? t("加项 · ") : ""}${o.label}`, o.hours, "ALLDATA", o.addOn, o.name, true))}</ul>}
                 {alldata.operations?.length === 0 && <p>{t("ALLDATA 这个零件没有工时。")}</p>}
               </div>
             )}
