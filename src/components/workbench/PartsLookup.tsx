@@ -810,6 +810,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
                   key={hours.toString()}
                   query={hours.toString()}
                   part={found.name}
+                  position={answer.position}
                   vehicle={answer.vehicle ?? ""}
                   vin={VIN.test(cleanVin(vin)) ? cleanVin(vin) : ""}
                   auto={!past}
@@ -923,7 +924,7 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
       {onSend && (tray.length > 0 || labor) && (
         <AddTray
           lines={tray}
-          car={{ ...trayCar, part: answer?.parts?.name ?? (name.trim() || used.part) }}
+          car={{ ...trayCar, part: answer?.parts?.name ?? (name.trim() || used.part), position: answer?.parts ? answer.position : undefined }}
           forOrder={forOrder}
           onRemove={(id) => setTray((was) => was.filter((l) => l.id !== id))}
           picked={labor}

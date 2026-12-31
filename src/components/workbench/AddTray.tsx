@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { bridgeErrorText, callAlldata, type LaborTimes } from "@/lib/workbench/alldata-bridge";
+import { shownOperations } from "@/lib/workbench/alldata-labor";
+import { readPartName, type PartPosition } from "@/lib/workbench/part-names";
 import { dollars, lineAmount, newLineId, type OrderJob, type OrderLine } from "@/lib/repair-orders/doc";
 import type { HoursSuggestion } from "@/lib/repair-orders/labor";
 import type { OrderSummary } from "@/lib/repair-orders/order";
@@ -19,6 +21,8 @@ export interface TrayCar {
   vehicle: string;
   /** The part that was last searched, for the labor lookup. */
   part: string;
+  /** Which end of the car that search was for, when it said. */
+  position?: PartPosition;
 }
 
 export type SendLines = (orderId: string, lines: OrderLine[], jobs: OrderJob[]) => void;
@@ -65,6 +69,8 @@ export function AddTray({ lines, car, forOrder, picked, onRemove, onClear, onSen
   const [creating, setCreating] = useState(false);
 
   const lookup = (part || car.part).trim();
+  // A part typed here says its own end; otherwise the search's.
+  const position = (!part && car.position) || readPartName(lookup).position;
   const h = Number(hours);
   const r = Number(rate);
   const hoursOk = hours === "" || (h > 0 && h <= 999 && Math.abs(Math.round(h * 100) - h * 100) < 1e-6);
@@ -207,9 +213,11 @@ export function AddTray({ lines, car, forOrder, picked, onRemove, onClear, onSen
   }
 
   const ready = !busy && !creating && hoursOk && rateOk && (lines.length > 0 || h > 0);
-  const suggestion = (key: string, label: string, value: number, from: string, add = false) => (
+  const suggestion = (key: string, label: string, value: number, from: string, add = false, full = "") => (
     <li key={key} className="flex items-center justify-between gap-2">
-      <span className="min-w-0 truncate text-ink-600">{label}</span>
+      <span className={full ? "min-w-0 break-words text-ink-600" : "min-w-0 truncate text-ink-600"} title={full || undefined}>
+        {label}
+      </span>
       <button type="button" onClick={() => take(value, from, add)} className={`${btn} whitespace-nowrap`}>
         {add ? "+" : t("采用 ")}
         {value} h
@@ -296,7 +304,7 @@ export function AddTray({ lines, car, forOrder, picked, onRemove, onClear, onSen
               ))}
               {!alldata.components.length && <span>{t("没有找到“{part}”，换个英文零件名。", { part: lookup })}</span>}
             </div>
-            {alldata.operations && <ul className="space-y-1">{alldata.operations.map((o, i) => suggestion(`${i}`, `${o.addOn ? t("加项 · ") : ""}${o.name}`, o.hours, "ALLDATA", o.addOn))}</ul>}
+            {alldata.operations && <ul className="space-y-1">{shownOperations(alldata.operations, position).map((o, i) => suggestion(`${i}`, `${o.addOn ? t("加项 · ") : ""}${o.label}`, o.hours, "ALLDATA", o.addOn, o.name))}</ul>}
             {alldata.operations?.length === 0 && <p>{t("ALLDATA 这个零件没有工时。")}</p>}
           </div>
         )}
