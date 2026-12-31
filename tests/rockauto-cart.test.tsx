@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PartsLookup } from "@/components/workbench/PartsLookup";
 
-const bridge = vi.hoisted(() => ({ calls: [] as Array<[string, unknown]>, cart: { status: "ok", inCart: 1 } as Record<string, unknown> }));
+const bridge = vi.hoisted(() => ({ calls: [] as Array<[string, unknown]>, cart: { status: "ok", inCart: 1 } as Record<string, unknown>, pages: null as unknown }));
 const option = (partNumber: string) => ({ brand: "Wix", partNumber, description: "Oil filter", note: "", cost: 8, list: 14, perCar: 1, stock: 3, local: true, eta: "今天到" });
 
 vi.mock("@/lib/workbench/alldata-bridge", async (original) => ({
@@ -15,12 +15,14 @@ vi.mock("@/lib/workbench/alldata-bridge", async (original) => ({
     const listing = (i: number) =>
       `<tbody id="listingcontainer[${i}]"><span class="listing-final-manufacturer">WIX</span><span class="listing-final-partnumber">51356</span><span id="dprice[${i}][v]">CAD$7.70</span></tbody>`;
     // The side cart repeats the listing.
+    if (bridge.pages) return { pages: bridge.pages };
     return { pages: [{ part: "51356", recognised: true, html: listing(4) + listing(9) }] };
   },
 }));
 
 beforeEach(() => {
   bridge.calls.length = 0;
+  bridge.pages = null;
 });
 
 describe("RockAuto on the parts screen", () => {
@@ -55,6 +57,28 @@ describe("RockAuto on the parts screen", () => {
     expect(offers).toHaveTextContent("已排进列表");
     // The labor card asks ALLDATA for hours on its own.
     expect(bridge.calls.filter(([op]) => op !== "laborTimes")).toEqual([["rockautoSearch", { parts: ["51356"] }]]);
+    vi.unstubAllGlobals();
+  });
+
+  // RockAuto answered WorldPac's alternator number "AL-5651" with AL-KO shocks and steering dampers.
+  it("leaves out other kinds of part that only share the number", async () => {
+    const listing = (i: number, brand: string, part: string, category: string) =>
+      `<tbody id="listingcontainer[${i}]"><span class="listing-final-manufacturer">${brand}</span><span class="listing-final-partnumber">${part}</span><span>Category: ${category}</span><span id="dprice[${i}][v]">CAD$44.50</span></tbody>`;
+    bridge.pages = [
+      {
+        part: "AL-5651",
+        recognised: true,
+        html: listing(1, "AL-KO", "813119", "Shock / Strut") + listing(2, "AL-KO", "813085", "Steering Damper") + listing(3, "REMY", "94840", "Alternator / Generator"),
+      },
+    ];
+    const alternator = { ...option("AL-5651"), brand: "OE Plus", description: "Alternator, Remanufactured" };
+    vi.stubGlobal("fetch", async () => Response.json({ vehicle: "F-150", vehicleKey: "k", parts: { name: "Alternator", categoryCode: "c", options: [alternator] } }));
+    render(<PartsLookup onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText("VIN"), "DEM00000000000001");
+    await userEvent.type(screen.getByLabelText("零件名称（可带前/后）或零件号"), "alternator{Enter}");
+    expect(await screen.findByTestId("rockauto-row")).toHaveTextContent("REMY");
+    expect(screen.getAllByTestId("rockauto-row")).toHaveLength(1);
+    expect(screen.getByRole("group", { name: "RockAuto AL-5651" })).toHaveTextContent("1 个结果");
     vi.unstubAllGlobals();
   });
 });
