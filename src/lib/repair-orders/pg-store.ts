@@ -17,7 +17,7 @@ import { laborRowsOf, type LaborRow } from "./labor";
 import type { FleetLedgerRow, FleetLink, Order, OrderEvent, OrderStatus, OrderSummary, Shelf, OrderVersion, Payment, PaymentMethod } from "./order";
 import { AGENT_PREFIX } from "./agent-proposal";
 import { SAVE_EVENTS, type MetricsRow } from "./metrics";
-import { handover, mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore, LABOR_HISTORY } from "./store";
+import { handover, mergedCustomer, mergedNote, OrderError, plateKey, shelfWanted, type Change, type ImportedOrder, type NewOrder, type OrderListQuery, type OrderStore, LABOR_HISTORY, type AgentOrder, type AgentTx } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -230,38 +230,47 @@ export class PgOrderStore implements OrderStore {
   async saveCustomer(input: CustomerInput, by: string, id?: string): Promise<CustomerRecord | null> {
     if (id && !UUID.test(id)) return null;
     return this.tx(async (c) => {
-      const values = [input.name, input.phone, phoneKey(input.phone), input.email, input.address, input.pstNumber, input.gstExempt, input.pstExempt, input.laborRateCents, input.notes, input.active];
-      const { rows } = id
-        ? await c.query<{ id: string }>(
-            `UPDATE repair_customer SET name=$2, phone=$3, phone_key=$4, email=$5, address=$6, pst_number=$7, gst_exempt=$8, pst_exempt=$9, labor_rate_cents=$10, notes=$11, active=$12, updated_at=now()
-              WHERE id=$1 RETURNING id`,
-            [id, ...values],
-          )
-        : await c.query<{ id: string }>(
-            `INSERT INTO repair_customer (tenant_id, name, phone, phone_key, email, address, pst_number, gst_exempt, pst_exempt, labor_rate_cents, notes, active, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-            [this.config.tenantId, ...values, by],
-          );
-      return rows[0] ? this.loadCustomer(c, rows[0].id) : null;
+      const saved = await this.writeCustomer(c, input, by, id);
+      return saved ? this.loadCustomer(c, saved) : null;
     });
+  }
+
+  private async writeCustomer(c: Client, input: CustomerInput, by: string, id?: string): Promise<string | null> {
+    if (id && !UUID.test(id)) return null;
+    const values = [input.name, input.phone, phoneKey(input.phone), input.email, input.address, input.pstNumber, input.gstExempt, input.pstExempt, input.laborRateCents, input.notes, input.active];
+    const { rows } = id
+      ? await c.query<{ id: string }>(
+          `UPDATE repair_customer SET name=$2, phone=$3, phone_key=$4, email=$5, address=$6, pst_number=$7, gst_exempt=$8, pst_exempt=$9, labor_rate_cents=$10, notes=$11, active=$12, updated_at=now()
+              WHERE id=$1 RETURNING id`,
+          [id, ...values],
+        )
+      : await c.query<{ id: string }>(
+          `INSERT INTO repair_customer (tenant_id, name, phone, phone_key, email, address, pst_number, gst_exempt, pst_exempt, labor_rate_cents, notes, active, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+          [this.config.tenantId, ...values, by],
+        );
+    return rows[0]?.id ?? null;
   }
 
   async saveVehicle(customerId: string, input: VehicleInput, by: string, id?: string): Promise<CustomerRecord | null> {
     if (!UUID.test(customerId) || (id && !UUID.test(id))) return null;
     return this.tx(async (c) => {
-      if (!(await this.loadCustomer(c, customerId))) return null;
-      const values = [input.description, input.plate, input.vin, input.odometer, input.active];
-      let savedVehicleId = id;
-      if (id) {
-        const done = await c.query(`UPDATE repair_vehicle SET description=$3, plate=$4, vin=$5, odometer=$6, active=$7, updated_at=now() WHERE id=$1 AND customer_id=$2 RETURNING id`, [id, customerId, ...values]);
-        if (!done.rows[0]) return null;
-      } else {
-        const added = await c.query<{ id: string }>(`INSERT INTO repair_vehicle (tenant_id, customer_id, description, plate, vin, odometer, active, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [this.config.tenantId, customerId, ...values, by]);
-        savedVehicleId = added.rows[0]?.id;
-      }
+      const savedVehicleId = await this.writeVehicle(c, customerId, input, by, id);
+      if (!savedVehicleId) return null;
       const record = await this.loadCustomer(c, customerId);
       return record ? { ...record, savedVehicleId } : null;
     });
+  }
+
+  private async writeVehicle(c: Client, customerId: string, input: VehicleInput, by: string, id?: string): Promise<string | null> {
+    if (!UUID.test(customerId) || (id && !UUID.test(id)) || !(await this.loadCustomer(c, customerId))) return null;
+    const values = [input.description, input.plate, input.vin, input.odometer, input.active];
+    if (id) {
+      const done = await c.query(`UPDATE repair_vehicle SET description=$3, plate=$4, vin=$5, odometer=$6, active=$7, updated_at=now() WHERE id=$1 AND customer_id=$2 RETURNING id`, [id, customerId, ...values]);
+      return done.rows[0] ? id : null;
+    }
+    const added = await c.query<{ id: string }>(`INSERT INTO repair_vehicle (tenant_id, customer_id, description, plate, vin, odometer, active, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [this.config.tenantId, customerId, ...values, by]);
+    return added.rows[0]?.id ?? null;
   }
 
   /** Both records, locked in id order; null unless each exists and is active. */
@@ -447,7 +456,10 @@ export class PgOrderStore implements OrderStore {
   }
 
   async create(input: NewOrder, by: string): Promise<Order> {
-    return this.tx(async (c) => {
+    return this.tx((c) => this.insertOrder(c, input, by));
+  }
+
+  private async insertOrder(c: Client, input: NewOrder, by: string): Promise<Order> {
       const tid = this.config.tenantId;
       await c.query(`INSERT INTO repair_order_counter (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING`, [tid]);
       const { rows } = await c.query<{ n: number }>(`UPDATE repair_order_counter SET next_number = next_number + 1 WHERE tenant_id = $1 RETURNING next_number - 1 AS n`, [tid]);
@@ -462,7 +474,6 @@ export class PgOrderStore implements OrderStore {
       await this.addVersion(c, id, 1, input.doc, input.note, by);
       await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,'created',$3,$4)`, [tid, id, JSON.stringify({ source: input.source }), by]);
       return (await this.load(c, id, false))!;
-    });
   }
 
   async findBySource(source: string): Promise<string | null> {
@@ -502,7 +513,13 @@ export class PgOrderStore implements OrderStore {
     return this.tx(async (c) => {
       const order = await this.load(c, id, true);
       if (!order) throw new OrderError("not_found", "没有这张工单");
-      const change = decide(order);
+      return this.writeChange(c, order, by, decide(order));
+    });
+  }
+
+  /** Writes what was decided for an order this transaction holds locked. */
+  private async writeChange(c: Client, order: Order, by: string, change: Change): Promise<Order> {
+      const id = order.id;
       const tid = this.config.tenantId;
       const sets: string[] = ["updated_at = now()"];
       const params: unknown[] = [id];
@@ -554,7 +571,65 @@ export class PgOrderStore implements OrderStore {
         await c.query(`INSERT INTO repair_order_event (tenant_id, order_id, kind, detail, created_by) VALUES ($1,$2,$3,$4,$5)`, [tid, id, event.kind, JSON.stringify(event.detail), by]);
       }
       return (await this.load(c, id, false))!;
-    });
+  }
+
+  async agent<T>(work: (tx: AgentTx) => Promise<T>): Promise<T> {
+    return this.tx((c) => work(this.agentTx(c)));
+  }
+
+  private agentTx(c: Client): AgentTx {
+    const tid = this.config.tenantId;
+    // updated_at to the microsecond, whatever the session's time zone.
+    const revision = async (table: "repair_order" | "repair_customer", id: string) =>
+      (await c.query<{ r: string }>(`SELECT extract(epoch FROM updated_at)::text AS r FROM ${table} WHERE id = $1 FOR UPDATE`, [id])).rows[0]?.r;
+    const written = async (order: Order): Promise<AgentOrder> => ({ order, revision: (await revision("repair_order", order.id))! });
+    return {
+      claim: async (requestId) => {
+        // chebot takes this very lock before it decides a request was never done.
+        await c.query(`SELECT pg_advisory_xact_lock(hashtextextended('repair-agent:' || $1::uuid || ':' || $2::uuid, 0))`, [tid, requestId]);
+        return (await c.query(`SELECT 1 FROM repair_agent_done WHERE tenant_id = $1 AND request_id = $2`, [tid, requestId])).rows.length > 0;
+      },
+      expired: async (deadline) => (await c.query<{ late: boolean }>(`SELECT clock_timestamp() >= $1::timestamptz AS late`, [deadline])).rows[0].late,
+      order: async (id) => {
+        if (!UUID.test(id)) return null;
+        const r = await revision("repair_order", id);
+        const order = r ? await this.load(c, id, true) : null;
+        return order ? { order, revision: r! } : null;
+      },
+      change: async (order, by, change) => written(await this.writeChange(c, order, by, change)),
+      create: async (input, by) => written(await this.insertOrder(c, input, by)),
+      find: async (search, limit) => {
+        const q = search.trim();
+        const bare = plateKey(q);
+        const { rows } = await c.query<{ id: string }>(
+          `SELECT k.id FROM repair_customer k
+            WHERE k.active AND (k.name ILIKE $1
+               OR EXISTS (SELECT 1 FROM repair_vehicle v WHERE v.tenant_id = k.tenant_id AND v.customer_id = k.id AND v.active
+                            AND (($2 <> '' AND regexp_replace(v.plate, '[\\s-]', '', 'g') ILIKE $2) OR ($3 <> '' AND right(v.vin, 6) ILIKE $3))))
+            ORDER BY k.updated_at DESC LIMIT $4`,
+          [likeEscape(q), bare.length >= 3 ? likeEscape(bare) : "", q.length >= 4 ? likeEscape(q) : "", limit],
+        );
+        return rows.map((r) => r.id);
+      },
+      customer: async (id) => {
+        if (!UUID.test(id)) return null;
+        const r = await revision("repair_customer", id);
+        if (!r) return null;
+        // Locked before they are read, so each car's details and revision are of the same moment.
+        const cars = await c.query<{ id: string; r: string }>(`SELECT id, extract(epoch FROM updated_at)::text AS r FROM repair_vehicle WHERE customer_id = $1 AND active FOR UPDATE`, [id]);
+        const record = await this.loadCustomer(c, id);
+        if (!record) return null;
+        return { record, revision: r, vehicleRevisions: Object.fromEntries(cars.rows.map((v) => [v.id, v.r])) };
+      },
+      saveCustomer: (input, by, id) => this.writeCustomer(c, input, by, id),
+      saveVehicle: (customerId, input, by, id) => this.writeVehicle(c, customerId, input, by, id),
+      done: async (row) => {
+        await c.query(
+          `INSERT INTO repair_agent_done (tenant_id, request_id, agent_key_id, tool, before, after, result) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [tid, row.requestId, row.keyId, row.tool, row.before === null ? null : JSON.stringify(row.before), JSON.stringify(row.after), JSON.stringify(row.result)],
+        );
+      },
+    };
   }
 
   async fleetLedger(): Promise<FleetLedgerRow[]> {

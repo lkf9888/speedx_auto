@@ -189,7 +189,7 @@ function cancelLinks(order: Order, approval: boolean, pay: boolean) {
 }
 
 /** Refuses whatever would let the customer's open payment page take more than is then owed. */
-function holding(inner: (order: Order) => Change, now: Date) {
+export function holding(inner: (order: Order) => Change, now: Date) {
   return (order: Order): Change => {
     const change = inner(order);
     const held = openCharge(order.events, now);
@@ -205,12 +205,12 @@ function holding(inner: (order: Order) => Change, now: Date) {
 }
 
 /** Archived and binned orders are read-only until someone brings them back. */
-function onDesk(order: Order) {
+export function onDesk(order: Order) {
   const shelf = shelfOf(order.events);
   if (shelf) refuse("invalid", shelf === "archived" ? "这张单已归档，先恢复再操作" : "这张单在回收站，先恢复再操作");
 }
 
-function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
+export function decide(action: string, body: Record<string, unknown>, user: StaffUser) {
   return (order: Order): Change => {
     const shelf = shelfOf(order.events);
     if (action === "restore") {
