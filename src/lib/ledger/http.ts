@@ -1,6 +1,6 @@
 /**
  * /api/workbench/ledger — 账款 (Kevin, 2026-12-30).
- *   GET  ?kind=customer|staff              accounts with their balances
+ *   GET  [?kind=customer|staff]            accounts with their balances; without a kind, all the user may see
  *   POST {kind, name, ...}                 new account
  * /api/workbench/ledger/[id]
  *   GET                                    the account, its entries and history
@@ -79,10 +79,12 @@ const answer = (book: AccountBook, owner: boolean) => ({
 export function handleLedger(request: Request, deps: LedgerDeps = defaultDeps): Promise<Response> {
   return handle(request, deps, async ({ user, store, owner }) => {
     if (request.method === "GET") {
-      const kind = (new URL(request.url).searchParams.get("kind") ?? "customer") as AccountKind;
-      if (!ACCOUNT_KINDS.includes(kind)) refuse("invalid", "账户类型不对");
+      const kind = new URL(request.url).searchParams.get("kind") as AccountKind | null;
+      if (kind !== null && !ACCOUNT_KINDS.includes(kind)) refuse("invalid", "账户类型不对");
       if (kind === "staff" && !owner) ownerOnly();
-      return json({ accounts: await store.list(kind), owner });
+      const kinds = kind ? [kind] : ACCOUNT_KINDS.filter((k) => owner || k !== "staff");
+      const accounts = (await Promise.all(kinds.map((k) => store.list(k)))).flat().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      return json({ accounts, owner });
     }
     if (request.method !== "POST") return json({ error: "method" }, 405);
     const input = readAccount(await readBody(request));

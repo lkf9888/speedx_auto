@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withCoupon } from "@/lib/repair-chat/agent";
 import { deliverCoupon } from "@/lib/repair-chat/coupon-delivery";
 import {
@@ -202,6 +202,15 @@ describe("sending the code", () => {
 });
 
 describe("the chat flow", () => {
+  // The coupons here are issued on NOW; the route reads the real clock, which passed their last day on 2027-01-01.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const origin = "https://speedxrental.com";
   const post = (path: string, body: unknown) => new Request(`${origin}${path}`, { method: "POST", headers: { "Content-Type": "application/json", origin }, body: JSON.stringify(body) });
 

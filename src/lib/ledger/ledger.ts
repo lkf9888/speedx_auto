@@ -12,11 +12,34 @@ export const ACCOUNT_KINDS: readonly AccountKind[] = ["customer", "staff"];
 
 export type EntryType = "opening" | "charge" | "payment" | "discount" | "wage" | "expense" | "advance" | "adjustment";
 
-/** What each kind of account takes, and which way it moves the balance: 0 = either way. */
+/**
+ * What each kind of account takes, and which way it moves the balance: 0 = either way.
+ * `payment` is money to or from the account that lowers what is owed (a customer pays
+ * us, we pay staff). `advance` is money the shop hands out: on a customer account
+ * (付款: a refund, cash paid for them) they owe more; on a staff account (预支) the
+ * shop owes them less.
+ */
 export const ENTRY_SIGN: Record<AccountKind, Partial<Record<EntryType, 1 | -1 | 0>>> = {
-  customer: { charge: 1, payment: -1, discount: -1, adjustment: 0, opening: 0 },
+  customer: { payment: -1, charge: 1, advance: 1, discount: -1, adjustment: 0, opening: 0 },
   staff: { wage: 1, expense: 1, payment: -1, advance: -1, adjustment: 0, opening: 0 },
 };
+
+/** The types offered first on a new entry; the others are behind 其他. */
+export const MAIN_TYPES: Record<AccountKind, readonly EntryType[]> = {
+  customer: ["payment", "charge", "advance"],
+  staff: ["wage", "expense", "payment", "advance"],
+};
+
+/** Money that changes hands, as opposed to a line that only moves the balance. */
+export const isCash = (type: EntryType): boolean => type === "payment" || type === "advance";
+
+/**
+ * The amount as a line shows it (Kevin, 2026-12-31: money in is +, money out is −).
+ * Stored amounts stay what they do to the balance; on a customer account money in
+ * lowers it and money out raises it, so the two are opposite. Staff accounts already
+ * agree: what is paid to staff is stored negative.
+ */
+export const shownCents = (kind: AccountKind, type: EntryType, amountCents: number): number => (kind === "customer" && isCash(type) ? -amountCents : amountCents);
 
 /** What any signed-in staff member may add to a customer account; the rest is the owner's. */
 export const STAFF_ENTRY_TYPES: readonly EntryType[] = ["charge", "payment"];
@@ -135,7 +158,7 @@ export function readEntry(raw: unknown, kind: AccountKind): EntryInput | { error
     description: line(row.description, 300),
     internalNote: line(row.internalNote, 500),
     ref: line(row.ref, 80),
-    method: (type === "payment" || type === "advance") && PAY_METHODS.includes(method) ? method : "",
+    method: isCash(type) && PAY_METHODS.includes(method) ? method : "",
   };
 }
 
