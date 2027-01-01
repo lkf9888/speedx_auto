@@ -111,6 +111,8 @@ export function EntryForm({ book, entry, onSaved, onClose }: { book: Book; entry
   const after = signed === null ? null : totals(book.entries).balanceCents - (entry?.amountCents ?? 0) + signed;
 
   function add(list: FileList | File[]) {
+    // The upload has already taken its list; a file added now would be dropped without a word.
+    if (busy) return;
     const room = MAX_FILES_PER_ENTRY - (entry?.files.length ?? 0) - pending.length;
     const incoming = [...list];
     const good = incoming.filter((f) => /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type) && (f.type !== "application/pdf" || f.size <= MAX_FILE_BYTES));

@@ -86,6 +86,8 @@ export function NewAccount({ accounts, owner, onDone, onOpen }: { accounts: Acco
   if (chosen)
     return (
       <AccountForm
+        // Another person starts the form afresh, or the link to the saved customer would be lost.
+        key={chosen.fields.customerId || chosen.fields.email || "new"}
         kind={kind}
         owner={owner}
         initial={chosen.fields}
