@@ -593,9 +593,9 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
 
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2">
-        <b className="text-base">🔩 {t("查询和订购零件")}</b>
-        <div role="tablist" aria-label={t("查询类型")} className="ml-2 mr-auto flex flex-wrap gap-1 whitespace-nowrap">
+      <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2 max-sm:flex-wrap max-sm:justify-start">
+        <b className="text-base max-sm:whitespace-nowrap">🔩 {t("查询和订购零件")}</b>
+        <div role="tablist" aria-label={t("查询类型")} className="ml-2 mr-auto flex flex-wrap gap-1 whitespace-nowrap max-sm:order-2 max-sm:ml-0 max-sm:w-full">
           {(
             [
               ["parts", t("新零件查询")],
@@ -615,13 +615,13 @@ export function PartsLookup({ onClose, embedded = false, initialVin = "", forOrd
             setTab("parts");
             setHistory((was) => (was ? null : readHistory<Snapshot>()));
           }}
-          className={btn}
+          className={`${btn} max-sm:order-3 max-sm:whitespace-nowrap`}
         >
           🕘 {t("查询历史")}
         </button>
-        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)]">{t("查到后点“加入清单”")}</span>}
+        {onAdd && <span className="rounded-full bg-[color:var(--cm-accent-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--cm-accent-d)] max-sm:order-3 max-sm:whitespace-nowrap">{t("查到后点“加入清单”")}</span>}
         {!embedded && (
-          <button type="button" onClick={onClose} aria-label={t("关闭零件查询")} className="rounded px-2 text-lg text-ink-500 hover:text-ink-900">
+          <button type="button" onClick={onClose} aria-label={t("关闭零件查询")} className="rounded px-2 text-lg text-ink-500 hover:text-ink-900 max-sm:order-1 max-sm:ml-auto">
             ×
           </button>
         )}
