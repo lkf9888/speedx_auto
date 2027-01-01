@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleLedger, handleLedgerAccount, handleLedgerFile, handleLedgerFiles, type LedgerDeps } from "@/lib/ledger/http";
-import { fileType, readEntry, statement, toCents, totals, type LedgerEntry } from "@/lib/ledger/ledger";
+import { fileType, readEntry, shownCents, statement, toCents, totals, type LedgerEntry } from "@/lib/ledger/ledger";
 import { MemoryLedgerStore } from "@/lib/ledger/store";
 
 const owner = { email: "boss@x.test", role: "owner" as const };
@@ -31,6 +31,29 @@ describe("ledger amounts", () => {
     expect(toCents("1.005")).toBeNull();
     expect(toCents("-5")).toBeNull();
     expect([toCents("12,50"), toCents("1,00"), toCents("12,345.6")]).toEqual([null, null, 1234560]);
+  });
+
+  it("shows money in as plus and money out as minus, without changing what a line does to the balance", async () => {
+    // 付款 on a customer account: money leaves the shop, so they owe more.
+    expect("error" in readEntry(entry("advance", 100), "customer")).toBe(false);
+    expect("error" in readEntry(entry("advance", -100), "customer")).toBe(true);
+    expect([shownCents("customer", "payment", -100), shownCents("customer", "advance", 100), shownCents("customer", "charge", 100)]).toEqual([100, -100, 100]);
+    expect([shownCents("staff", "payment", -100), shownCents("staff", "wage", 100)]).toEqual([-100, 100]);
+    const store = new MemoryLedgerStore();
+    const id = await account(store);
+    await act(store, id, { action: "add", entryId: crypto.randomUUID(), entry: entry("payment", -5000) }, staff);
+    expect((await act(store, id, { action: "add", entryId: crypto.randomUUID(), entry: entry("advance", 5000) }, staff)).status).toBe(403);
+    await act(store, id, { action: "add", entryId: crypto.randomUUID(), entry: entry("advance", 5000) });
+    expect(totals((await book(store, id)).entries)).toMatchObject({ balanceCents: 0, lastPaymentOn: "2026-12-10" });
+  });
+
+  it("lists both kinds together for the owner and only customers for staff", async () => {
+    const store = new MemoryLedgerStore();
+    await account(store, "staff");
+    await account(store);
+    const names = async (user: typeof owner | typeof staff) => ((await (await handleLedger(get(), deps(store, user))).json()).accounts as Array<{ name: string }>).map((a) => a.name);
+    expect(await names(owner)).toEqual(["ABC", "Jason"]);
+    expect(await names(staff)).toEqual(["ABC"]);
   });
 
   it("keeps cents exact and carries the earlier balance into a statement", async () => {
